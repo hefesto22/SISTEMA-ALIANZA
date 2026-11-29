@@ -224,7 +224,7 @@ class FacturaResource extends Resource
     }
 
     /**
-     * Las rutas para el filtro: "CO22 · RUTA CENTRO" (bodega: las suyas).
+     * Las rutas para el filtro: "Ruta CO22", sin el nombre de la zona (bodega: las suyas).
      *
      * @return array<int, string>
      */
@@ -238,7 +238,7 @@ class FacturaResource extends Resource
             ->orderBy('bodega_id')
             ->orderBy('numero')
             ->get(['id', 'bodega_id', 'numero', 'nombre'])
-            ->mapWithKeys(fn (Ruta $ruta): array => [$ruta->id => $ruta->codigo().' · '.$ruta->nombre])
+            ->mapWithKeys(fn (Ruta $ruta): array => [$ruta->id => 'Ruta '.$ruta->codigo()])
             ->all();
     }
 

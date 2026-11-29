@@ -162,11 +162,11 @@ test('la sublista de productos lleva cajas y unidades en su columna y los regalo
         ->and($d['total'])->toBe(round($ana->total + $marlon->total + $otra->total, 2))
         // Por ruta, con su subtotal.
         ->and(array_map(fn (array $r): array => [$r['ruta'], array_column($r['facturas'], 'numero'), $r['total']], $d['rutas']))->toBe([
-            ['Ruta CO22 · CENTRO', [$ana->numero], round($ana->total, 2)],
-            ['Ruta CO30 · NORTE', [$marlon->numero, $otra->numero], round($marlon->total + $otra->total, 2)],
+            ['Ruta CO22', [$ana->numero], round($ana->total, 2)],
+            ['Ruta CO30', [$marlon->numero, $otra->numero], round($marlon->total + $otra->total, 2)],
         ])
         ->and($d['opciones'])->toBe([
-            'rutas'       => ["ruta:{$this->r22->id}" => 'Ruta CO22 · CENTRO', "ruta:{$this->r30->id}" => 'Ruta CO30 · NORTE'],
+            'rutas'       => ["ruta:{$this->r22->id}" => 'Ruta CO22', "ruta:{$this->r30->id}" => 'Ruta CO30'],
             'vendedores'  => ["vendedor:{$this->ana->id}" => 'HO32 · ANA PEREZ', "vendedor:{$this->marlon->id}" => 'HO46 · MARLON HENRIQUEZ'],
             'conductores' => [],
         ]);
@@ -174,7 +174,7 @@ test('la sublista de productos lleva cajas y unidades en su columna y los regalo
     // De una ruta: solo las de MARLON, sin regalos.
     $norte = Sublista::delManifiesto($this->admin, $manifiesto, "ruta:{$this->r30->id}");
 
-    expect([$norte['facturas'], $norte['filtroNombre'], $norte['regalos'], $norte['total']])->toBe([2, 'Ruta CO30 · NORTE', [], round($marlon->total + $otra->total, 2)]);
+    expect([$norte['facturas'], $norte['filtroNombre'], $norte['regalos'], $norte['total']])->toBe([2, 'Ruta CO30', [], round($marlon->total + $otra->total, 2)]);
 
     // De un vendedor: solo la de ANA. Un filtro que no es de ese manifiesto: todo.
     expect(Sublista::delManifiesto($this->admin, $manifiesto, "vendedor:{$this->ana->id}")['facturas'])->toBe(1)
@@ -213,7 +213,7 @@ test('las hojas salen con el manifiesto, totales, tablas y verificación; se fil
 
     $this->get(route('manifiestos.hoja', [$manifiesto, 'facturas']))
         ->assertOk()
-        ->assertSeeInOrder(['Sublista de facturas', 'MAN-COP-00001', 'Ruta CO22 · CENTRO', $ana->numero, 'BONIF.', 'Ruta CO30 · NORTE', $marlon->numero, 'Total general'])
+        ->assertSeeInOrder(['Sublista de facturas', 'MAN-COP-00001', 'Ruta CO22', $ana->numero, 'BONIF.', 'Ruta CO30', $marlon->numero, 'Total general'])
         ->assertSee('Todas las rutas');
 
     $this->get(route('manifiestos.hoja', [$manifiesto, 'facturas', 'filtro' => "ruta:{$this->r30->id}"]))
@@ -231,7 +231,7 @@ test('las hojas salen con el manifiesto, totales, tablas y verificación; se fil
         ->set('activeTab', EstadoPedido::Impreso->value)
         ->assertSee('MAN-COP-00001')
         ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
-        ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001', 'Sublista de productos', 'Sublista de facturas', 'Resumen del manifiesto', 'Ruta CO30 · NORTE', 'HO32 · ANA PEREZ']);
+        ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001', 'Sublista de productos', 'Sublista de facturas', 'Resumen del manifiesto', 'Ruta CO30', 'HO32 · ANA PEREZ']);
 
     // El vendedor no las ve; el encargado de otra bodega, tampoco.
     $this->actingAs($this->ana)
@@ -284,9 +284,9 @@ test('arriba de los cuadros se filtra por bodega, ruta, vendedor o conductor; Ca
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
         ->set('rutaDeCuadros', (string) $this->r30->id)
-        ->assertSee('Los cuadros cuentan solo lo de Ruta CO30 · NORTE.')
+        ->assertSee('Los cuadros cuentan solo lo de Ruta CO30.')
         ->mountAction('cargarDias', $dias)
-        ->assertMountedActionModalSee(['Solo las de Ruta CO30 · NORTE', 'Sale con', '2 facturas']);
+        ->assertMountedActionModalSee(['Solo las de Ruta CO30', 'Sale con', '2 facturas']);
 
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
@@ -342,7 +342,7 @@ test('la hoja de alisto se puede sacar de una ruta (la que va a llevar al factur
 
     $this->get(route('pedidos.alisto', ['ids' => $ids, 'filtro' => "ruta:{$this->r30->id}"]))
         ->assertOk()
-        ->assertSee('Ruta CO30 · NORTE')
+        ->assertSee('Ruta CO30')
         ->assertSee((string) $deMarlon->numero)
         ->assertDontSee((string) $deAna->numero);
 

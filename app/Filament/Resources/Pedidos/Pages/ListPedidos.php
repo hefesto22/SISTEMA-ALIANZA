@@ -57,7 +57,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 
@@ -837,14 +836,14 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Ruta CO22 · CENTRO · HO46 · MARLON …" (lo escogido, sin la bodega), o null.
+     * "Ruta CO22 · HO46 · MARLON …" (lo escogido, sin la bodega), o null.
      */
     private function nombreDelFiltro(): ?string
     {
         $filtro = $this->filtroDeCuadros();
         $opciones = $this->opcionesDeCuadros();
         $partes = array_filter([
-            $filtro->ruta === null ? null : 'Ruta '.($opciones['rutas'][$filtro->ruta] ?? $filtro->ruta),
+            $filtro->ruta === null ? null : ($opciones['rutas'][$filtro->ruta] ?? null),
             $filtro->vendedor === null ? null : ($opciones['vendedores'][$filtro->vendedor] ?? null),
             $filtro->conductor === null ? null : 'Conductor '.($opciones['conductores'][$filtro->conductor] ?? $filtro->conductor),
         ]);
@@ -886,7 +885,7 @@ class ListPedidos extends ListRecords
                 ->orderBy('bodega_id')
                 ->orderBy('numero')
                 ->get(['id', 'bodega_id', 'numero', 'nombre'])
-                ->mapWithKeys(fn (Ruta $ruta): array => [$ruta->id => $ruta->codigo().' · '.Str::limit($ruta->nombre, 40, '…')])
+                ->mapWithKeys(fn (Ruta $ruta): array => [$ruta->id => 'Ruta '.$ruta->codigo()])
                 ->all(),
             'vendedores' => User::query()
                 ->whereIn('id', Pedido::query()->visiblePara($usuario)->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega))->select('vendedor_id'))

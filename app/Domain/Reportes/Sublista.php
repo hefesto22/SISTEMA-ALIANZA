@@ -14,7 +14,6 @@ use App\Models\PedidoItem;
 use App\Models\Ruta;
 use App\Models\User;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 
 /**
  * Sublistas de un manifiesto (las facturas de un día de una bodega: "Hojas"
@@ -202,11 +201,11 @@ final class Sublista
     }
 
     /**
-     * "Ruta CO22 · CENTRO" (los nombres largos, con los municipios, se cortan).
+     * "Ruta CO22": solo el código, sin el nombre de la zona.
      */
     private static function nombreDeRuta(Ruta $ruta): string
     {
-        return 'Ruta '.$ruta->codigo().' · '.Str::limit($ruta->nombre, 48, '…');
+        return 'Ruta '.$ruta->codigo();
     }
 
     /**
