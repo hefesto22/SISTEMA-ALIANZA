@@ -37,15 +37,18 @@ use stdClass;
  *    camión.
  *  - idsPorImprimir() e idsPendientes(): los pedidos de un cuadro, para
  *    imprimirlos o validarlos de un solo.
+ *
+ * Con un FiltroDeCuadros (bodega, ruta, vendedor o conductor) los cuadros
+ * cuentan solo lo que pasa.
  */
 final class DiasDeFacturacion
 {
     /**
      * @return array{dias: list<DiaDeFacturacion>, hayMas: bool}
      */
-    public static function porImprimir(User $usuario, int $limite): array
+    public static function porImprimir(User $usuario, int $limite, ?FiltroDeCuadros $filtro = null): array
     {
-        return self::pedidosPorDia($usuario, $limite, EstadoPedido::PorImprimir);
+        return self::pedidosPorDia($usuario, $limite, EstadoPedido::PorImprimir, $filtro ?? new FiltroDeCuadros);
     }
 
     /**
@@ -53,18 +56,17 @@ final class DiasDeFacturacion
      *
      * @return array{dias: list<DiaDeFacturacion>, hayMas: bool}
      */
-    public static function pendientes(User $usuario, int $limite): array
+    public static function pendientes(User $usuario, int $limite, ?FiltroDeCuadros $filtro = null): array
     {
-        return self::pedidosPorDia($usuario, $limite, EstadoPedido::Pendiente);
+        return self::pedidosPorDia($usuario, $limite, EstadoPedido::Pendiente, $filtro ?? new FiltroDeCuadros);
     }
 
     /**
      * @return array{dias: list<DiaDeFacturacion>, hayMas: bool}
      */
-    private static function pedidosPorDia(User $usuario, int $limite, EstadoPedido $estado): array
+    private static function pedidosPorDia(User $usuario, int $limite, EstadoPedido $estado, FiltroDeCuadros $filtro): array
     {
-        $filas = Pedido::query()
-            ->visiblePara($usuario)
+        $filas = $filtro->pedidos(Pedido::query()->visiblePara($usuario))
             ->where('pedidos.estado', $estado)
             ->toBase()
             ->selectRaw('DATE(pedidos.fecha) AS dia, pedidos.bodega_id, COUNT(*) AS cuantas, COALESCE(SUM(pedidos.total), 0) AS total, COUNT(DISTINCT pedidos.vendedor_id) AS vendedores, SUM(CASE WHEN pedidos.impresiones > 0 THEN 1 ELSE 0 END) AS reimpresiones')
@@ -95,14 +97,14 @@ final class DiasDeFacturacion
     /**
      * @return array{dias: list<DiaDeFacturacion>, hayMas: bool}
      */
-    public static function impresas(User $usuario, int $limite, ?bool $cargadas = null): array
+    public static function impresas(User $usuario, int $limite, ?bool $cargadas = null, ?FiltroDeCuadros $filtro = null): array
     {
         $vigente = EstadoFactura::Vigente->value;
+        $filtro ??= new FiltroDeCuadros;
 
         // Las que quedan para cargar se juntan una sola vez (no dependen de cada fila).
         // Las de ventas en bodega que el cliente se llevó no pasan por el camión: no cuentan.
-        $dias = Factura::query()
-            ->visiblesPara($usuario)
+        $dias = $filtro->facturas(Factura::query()->visiblesPara($usuario))
             ->whereDoesntHave('pedido', fn (Builder $pedido): Builder => $pedido->where('se_lo_lleva', true))
             ->toBase()
             ->leftJoinSub(FacturasParaCargar::paraCargar()->select('facturas.id AS id'), 'por_cargar', 'por_cargar.id', '=', 'facturas.id')
@@ -162,9 +164,9 @@ final class DiasDeFacturacion
      *
      * @return list<int>
      */
-    public static function idsPorImprimir(User $usuario, string $dia, int $bodegaId): array
+    public static function idsPorImprimir(User $usuario, string $dia, int $bodegaId, ?FiltroDeCuadros $filtro = null): array
     {
-        return self::ids($usuario, $dia, $bodegaId, EstadoPedido::PorImprimir);
+        return self::ids($usuario, $dia, $bodegaId, EstadoPedido::PorImprimir, $filtro ?? new FiltroDeCuadros);
     }
 
     /**
@@ -173,20 +175,19 @@ final class DiasDeFacturacion
      *
      * @return list<int>
      */
-    public static function idsPendientes(User $usuario, string $dia, int $bodegaId): array
+    public static function idsPendientes(User $usuario, string $dia, int $bodegaId, ?FiltroDeCuadros $filtro = null): array
     {
-        return self::ids($usuario, $dia, $bodegaId, EstadoPedido::Pendiente);
+        return self::ids($usuario, $dia, $bodegaId, EstadoPedido::Pendiente, $filtro ?? new FiltroDeCuadros);
     }
 
     /**
      * @return list<int>
      */
-    private static function ids(User $usuario, string $dia, int $bodegaId, EstadoPedido $estado): array
+    private static function ids(User $usuario, string $dia, int $bodegaId, EstadoPedido $estado, FiltroDeCuadros $filtro): array
     {
         return array_values(array_map(
             intval(...),
-            Pedido::query()
-                ->visiblePara($usuario)
+            $filtro->pedidos(Pedido::query()->visiblePara($usuario))
                 ->where('pedidos.estado', $estado)
                 ->whereDate('pedidos.fecha', $dia)
                 ->where('pedidos.bodega_id', $bodegaId)

@@ -8,6 +8,7 @@ use App\Domain\Cargas\ArmarCarga;
 use App\Domain\Cargas\FacturasParaCargar;
 use App\Domain\Cargas\HojaDeCarga;
 use App\Domain\Devoluciones\Reposiciones;
+use App\Domain\Facturacion\FiltroDeCuadros;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoFactura;
 use App\Filament\Support\Acceso;
@@ -182,20 +183,21 @@ final class CargaForm
     /**
      * Las de esos días que todavía se pueden cargar, en una carga que sale
      * el día $fecha (hoy si no se dice): "Cargar camión" de Impresos, con
-     * uno o varios días escogidos.
+     * uno o varios días (manifiestos) escogidos; con $filtro, solo las de
+     * esa ruta o ese vendedor.
      *
      * @param list<string> $dias "2026-11-17", "2026-11-18"
      *
      * @return Collection<int, Factura>
      */
-    public static function deLosDias(int $bodegaId, array $dias, ?string $fecha = null): Collection
+    public static function deLosDias(int $bodegaId, array $dias, ?string $fecha = null, ?FiltroDeCuadros $filtro = null): Collection
     {
         if ($dias === []) {
             return new Collection;
         }
 
         return FacturasParaCargar::de($bodegaId, $fecha, desde: min($dias))
-            ->filter(fn (Factura $factura): bool => in_array($factura->fecha_emision->toDateString(), $dias, true))
+            ->filter(fn (Factura $factura): bool => in_array($factura->fecha_emision->toDateString(), $dias, true) && ($filtro === null || $filtro->pasa($factura)))
             ->values();
     }
 

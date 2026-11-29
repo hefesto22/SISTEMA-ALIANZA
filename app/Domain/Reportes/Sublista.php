@@ -6,6 +6,7 @@ namespace App\Domain\Reportes;
 
 use App\Domain\Facturacion\DiaDeFacturacion;
 use App\Domain\Facturacion\ResumenDelDia;
+use App\Models\CargaFactura;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
@@ -27,9 +28,9 @@ use Illuminate\Support\Str;
  * con cuántas facturas los llevan. Solo las facturas vigentes del manifiesto
  * que el usuario ve y que van en el camión: las anuladas no salen y las
  * ventas en bodega que el cliente se llevó tampoco (se dice cuántas). Se
- * puede sacar de todo el manifiesto, de una ruta ("ruta:3") o de un vendedor
- * ("vendedor:7"); las opciones del filtro son las rutas y vendedores que
- * tienen facturas en él.
+ * puede sacar de todo el manifiesto, de una ruta ("ruta:3"), de un vendedor
+ * ("vendedor:7") o de un conductor ("conductor:9": las que llevó en alguna
+ * carga); las opciones del filtro son los que tienen facturas en él.
  *
  * Hoja: App\Http\Controllers\ManifiestoController.
  *
@@ -37,6 +38,7 @@ use Illuminate\Support\Str;
  * @phpstan-type SublistaProducto array{codigo: string, descripcion: string, udc: string, cajas: SublistaCajas, unidades: int, total: float, facturas: int}
  * @phpstan-type SublistaFactura array{numero: string, cliente: string, codigo: string, vendedor: string, total: float, regalo: bool}
  * @phpstan-type SublistaRuta array{ruta: string, facturas: list<SublistaFactura>, total: float}
+ * @phpstan-type SublistaOpciones array{rutas: array<string, string>, vendedores: array<string, string>, conductores: array<string, string>}
  * @phpstan-type SublistaDatos array{
  *     manifiesto: string,
  *     dia: string,
@@ -60,7 +62,7 @@ use Illuminate\Support\Str;
  *     anuladas: int,
  *     enBodega: int,
  *     numeros: string|null,
- *     opciones: array{rutas: array<string, string>, vendedores: array<string, string>},
+ *     opciones: SublistaOpciones,
  * }
  */
 final class Sublista
@@ -79,6 +81,7 @@ final class Sublista
                 'pedido.ruta.bodega',
                 'pedido.items.presentacion.unidadMedida',
                 'pedido.items.producto:id,codigo,descripcion',
+                'renglonesDeCarga.carga.repartidor:id,name,codigo',
             ])
             ->orderBy('facturas.numero')
             ->get();
@@ -89,7 +92,7 @@ final class Sublista
         $vigentes = $vigentes->reject(fn (Factura $factura): bool => $factura->pedido->se_lo_lleva)->values();
         $opciones = self::opciones($vigentes);
         $filtro = self::filtroValido($filtro, $opciones);
-        $facturas = $vigentes->filter(fn (Factura $factura): bool => self::pasa($factura->pedido, $filtro))->values();
+        $facturas = $vigentes->filter(fn (Factura $factura): bool => self::pasa($factura, $filtro))->values();
 
         [$productos, $regalos] = self::productos($facturas);
         $primera = $facturas->first();
@@ -103,7 +106,7 @@ final class Sublista
             'fechaCorta'     => $manifiesto->fecha->format('d/m/Y'),
             'bodega'         => $manifiesto->bodega->nombre,
             'filtro'         => $filtro,
-            'filtroNombre'   => $filtro === null ? 'Todas las rutas' : ($opciones['rutas'][$filtro] ?? $opciones['vendedores'][$filtro] ?? ''),
+            'filtroNombre'   => $filtro === null ? 'Todas las rutas' : ($opciones['rutas'][$filtro] ?? $opciones['vendedores'][$filtro] ?? $opciones['conductores'][$filtro] ?? ''),
             'rutas'          => self::porRuta($facturas),
             'productos'      => $productos,
             'regalos'        => $regalos,
@@ -126,14 +129,14 @@ final class Sublista
     /**
      * Solo las opciones del filtro de un manifiesto (para el modal de sus hojas).
      *
-     * @return array{rutas: array<string, string>, vendedores: array<string, string>}
+     * @return SublistaOpciones
      */
     public static function opcionesDelManifiesto(User $usuario, Manifiesto $manifiesto): array
     {
         $facturas = Factura::query()
             ->visiblesPara($usuario)
             ->where('facturas.manifiesto_id', $manifiesto->id)
-            ->with(['pedido.vendedor:id,name,codigo', 'pedido.ruta.bodega'])
+            ->with(['pedido.vendedor:id,name,codigo', 'pedido.ruta.bodega', 'renglonesDeCarga.carga.repartidor:id,name,codigo'])
             ->get()
             ->reject(fn (Factura $factura): bool => $factura->estaAnulada() || $factura->pedido->se_lo_lleva);
 
@@ -141,17 +144,19 @@ final class Sublista
     }
 
     /**
-     * Las rutas y vendedores que tienen facturas en el manifiesto, para escoger uno:
-     * ["ruta:3" => "Ruta CO2", "vendedor:7" => "HO46 · MARLON …"].
+     * Las rutas, vendedores y conductores que tienen facturas en el
+     * manifiesto, para escoger uno: ["ruta:3" => "Ruta CO2", "vendedor:7" =>
+     * "HO46 · MARLON …", "conductor:9" => "JOSE RAMIREZ"].
      *
-     * @param Collection<int, Factura> $facturas
+     * @param Collection<int, Factura> $facturas con renglonesDeCarga.carga.repartidor
      *
-     * @return array{rutas: array<string, string>, vendedores: array<string, string>}
+     * @return SublistaOpciones
      */
     private static function opciones(Collection $facturas): array
     {
         $rutas = [];
         $vendedores = [];
+        $conductores = [];
 
         foreach ($facturas as $factura) {
             $pedido = $factura->pedido;
@@ -162,31 +167,37 @@ final class Sublista
             }
 
             $vendedores['vendedor:'.$pedido->vendedor_id] = self::vendedor($pedido);
+
+            foreach ($factura->renglonesDeCarga as $renglon) {
+                $conductores['conductor:'.$renglon->carga->repartidor_id] = self::persona($renglon->carga->repartidor);
+            }
         }
 
         asort($rutas, SORT_NATURAL);
         asort($vendedores);
+        asort($conductores);
 
-        return ['rutas' => $rutas, 'vendedores' => $vendedores];
+        return ['rutas' => $rutas, 'vendedores' => $vendedores, 'conductores' => $conductores];
     }
 
     /**
      * El filtro si es uno de los que hay en el manifiesto; si no, ninguno (todo).
      *
-     * @param array{rutas: array<string, string>, vendedores: array<string, string>} $opciones
+     * @param SublistaOpciones $opciones
      */
     private static function filtroValido(?string $filtro, array $opciones): ?string
     {
-        return $filtro !== null && (isset($opciones['rutas'][$filtro]) || isset($opciones['vendedores'][$filtro])) ? $filtro : null;
+        return $filtro !== null && (isset($opciones['rutas'][$filtro]) || isset($opciones['vendedores'][$filtro]) || isset($opciones['conductores'][$filtro])) ? $filtro : null;
     }
 
-    private static function pasa(Pedido $pedido, ?string $filtro): bool
+    private static function pasa(Factura $factura, ?string $filtro): bool
     {
         return match (true) {
-            $filtro === null                      => true,
-            str_starts_with($filtro, 'ruta:')     => 'ruta:'.$pedido->ruta_id === $filtro,
-            str_starts_with($filtro, 'vendedor:') => 'vendedor:'.$pedido->vendedor_id === $filtro,
-            default                               => true,
+            $filtro === null                       => true,
+            str_starts_with($filtro, 'ruta:')      => 'ruta:'.$factura->pedido->ruta_id === $filtro,
+            str_starts_with($filtro, 'vendedor:')  => 'vendedor:'.$factura->pedido->vendedor_id === $filtro,
+            str_starts_with($filtro, 'conductor:') => $factura->renglonesDeCarga->contains(fn (CargaFactura $renglon): bool => 'conductor:'.$renglon->carga->repartidor_id === $filtro),
+            default                                => true,
         };
     }
 
@@ -203,7 +214,15 @@ final class Sublista
      */
     private static function vendedor(Pedido $pedido): string
     {
-        return trim(($pedido->vendedor->codigo ?? '').' · '.$pedido->vendedor->name, ' ·');
+        return self::persona($pedido->vendedor);
+    }
+
+    /**
+     * "HO46 · MARLON JOSUE HENRIQUEZ VILLEDA" (sin código, solo el nombre).
+     */
+    private static function persona(User $usuario): string
+    {
+        return filled($usuario->codigo) ? $usuario->codigo.' · '.$usuario->name : $usuario->name;
     }
 
     private static function llevaRegalo(Pedido $pedido): bool

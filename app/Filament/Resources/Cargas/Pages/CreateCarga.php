@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Cargas\Pages;
 
 use App\Domain\Cargas\FacturasParaCargar;
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Facturacion\FiltroDeCuadros;
 use App\Domain\Reportes\Periodo;
 use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Cargas\Schemas\CargaForm;
@@ -27,7 +28,9 @@ use Illuminate\Database\Eloquent\Model;
  * ?dias=2026-11-25,2026-11-26&bodega=2 (o ?dia=2026-11-26): la bodega y las
  * facturas de esos días que todavía se pueden cargar vienen marcadas (si un
  * día es de antes, "Impresas desde" empieza en el más viejo), y también los
- * cambios por entregar de las rutas de esas facturas.
+ * cambios por entregar de las rutas de esas facturas. Con &ruta=3 o
+ * &vendedor=7 (el filtro de los cuadros) vienen marcadas solo las de esa
+ * ruta o ese vendedor.
  */
 class CreateCarga extends CreateRecord
 {
@@ -61,7 +64,8 @@ class CreateCarga extends CreateRecord
             $desde = FacturasParaCargar::anteriores($bodega, $desde)['ultimo'] ?? $desde;
         }
 
-        $facturas = $bodega !== null ? CargaForm::deLosDias($bodega, $dias) : new Collection;
+        $filtro = new FiltroDeCuadros(ruta: self::numero('ruta'), vendedor: self::numero('vendedor'));
+        $facturas = $bodega !== null ? CargaForm::deLosDias($bodega, $dias, null, $filtro) : new Collection;
         $cambios = $bodega !== null && $facturas->isNotEmpty() ? CargaForm::cambiosDeLasRutas($bodega, $facturas) : new Collection;
 
         $this->callHook('beforeFill');
@@ -98,6 +102,16 @@ class CreateCarga extends CreateRecord
         ksort($dias);
 
         return array_values($dias);
+    }
+
+    /**
+     * Un número de la dirección (?ruta=3), o null.
+     */
+    private static function numero(string $clave): ?int
+    {
+        $valor = request()->query($clave);
+
+        return is_string($valor) && ctype_digit($valor) ? (int) $valor : null;
     }
 
     private static function bodegaConFacturas(): ?int

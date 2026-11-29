@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Domain\Facturacion\DiasDeFacturacion;
+use App\Domain\Facturacion\FiltroDeCuadros;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Domain\Reportes\Sublista;
@@ -11,6 +13,7 @@ use App\Enums\Rol;
 use App\Filament\Resources\Facturas\Pages\ListFacturas;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Models\Bodega;
+use App\Models\Carga;
 use App\Models\Cliente;
 use App\Models\Factura;
 use App\Models\Manifiesto;
@@ -163,8 +166,9 @@ test('la sublista de productos lleva cajas y unidades en su columna y los regalo
             ['Ruta CO30 · NORTE', [$marlon->numero, $otra->numero], round($marlon->total + $otra->total, 2)],
         ])
         ->and($d['opciones'])->toBe([
-            'rutas'      => ["ruta:{$this->r22->id}" => 'Ruta CO22 · CENTRO', "ruta:{$this->r30->id}" => 'Ruta CO30 · NORTE'],
-            'vendedores' => ["vendedor:{$this->ana->id}" => 'HO32 · ANA PEREZ', "vendedor:{$this->marlon->id}" => 'HO46 · MARLON HENRIQUEZ'],
+            'rutas'       => ["ruta:{$this->r22->id}" => 'Ruta CO22 · CENTRO', "ruta:{$this->r30->id}" => 'Ruta CO30 · NORTE'],
+            'vendedores'  => ["vendedor:{$this->ana->id}" => 'HO32 · ANA PEREZ', "vendedor:{$this->marlon->id}" => 'HO46 · MARLON HENRIQUEZ'],
+            'conductores' => [],
         ]);
 
     // De una ruta: solo las de MARLON, sin regalos.
@@ -259,6 +263,68 @@ test('"Ver" de un manifiesto deja sus pedidos y en Facturas se busca y se filtra
         ->assertCanSeeTableRecords([$ana, $marlon, $otra])
         ->filterTable('manifiesto_id', $manifiesto->id)
         ->assertCanSeeTableRecords([$ana, $marlon, $otra]);
+});
+
+test('arriba de los cuadros se filtra por bodega, ruta, vendedor o conductor; Cargar camión lleva solo lo de esa ruta', function (): void {
+    [, $marlon, $otra] = facturasDeManifiesto($this);
+    $manifiesto = Manifiesto::query()->sole();
+    $chofer = User::factory()->create(['bodega_id' => $this->bodega->id, 'name' => 'JOSE RAMIREZ']);
+    $chofer->assignRole(Rol::Bodega->value);
+
+    // Los cuadros de la ruta 30: solo las 2 de MARLON.
+    $norte = DiasDeFacturacion::impresas($this->encargado, 12, false, new FiltroDeCuadros(ruta: $this->r30->id))['dias'];
+
+    expect([count($norte), $norte[0]->cuantas, $norte[0]->total, $norte[0]->manifiesto])->toBe([1, 2, round($marlon->total + $otra->total, 2), 'MAN-COP-00001']);
+
+    $this->actingAs($this->encargado);
+
+    // Cargar camión con la ruta 30 escogida arriba: lleva solo esas dos.
+    $dias = ['dias' => [today()->toDateString()], 'bodega' => $this->bodega->id];
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->set('rutaDeCuadros', (string) $this->r30->id)
+        ->assertSee('Los cuadros cuentan solo lo de Ruta CO30 · NORTE.')
+        ->mountAction('cargarDias', $dias)
+        ->assertMountedActionModalSee(['Solo las de Ruta CO30 · NORTE', 'Sale con', '2 facturas']);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->set('rutaDeCuadros', (string) $this->r30->id)
+        ->callAction('cargarDias', data: ['repartidor_id' => $chofer->id], arguments: $dias)
+        ->assertHasNoActionErrors()
+        ->assertRedirect();
+
+    $carga = Carga::query()->latest('id')->firstOrFail();
+
+    expect($carga->renglones()->pluck('factura_id')->all())->toEqualCanonicalizing([$marlon->id, $otra->id]);
+
+    // En Cargado, por conductor: el cuadro cuenta las que llevó, y sus hojas abren con él.
+    $deJose = DiasDeFacturacion::impresas($this->encargado, 12, true, new FiltroDeCuadros(conductor: $chofer->id))['dias'];
+
+    expect([count($deJose), $deJose[0]->cuantas, $deJose[0]->cargadas()])->toBe([1, 2, 2])
+        ->and(Sublista::delManifiesto($this->encargado, $manifiesto, "conductor:{$chofer->id}")['facturas'])->toBe(2)
+        ->and(Sublista::opcionesDelManifiesto($this->encargado, $manifiesto)['conductores'])->toBe(["conductor:{$chofer->id}" => 'JOSE RAMIREZ']);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', ListPedidos::CARGADO)
+        ->set('conductorDeCuadros', (string) $chofer->id)
+        ->assertSee('Los cuadros cuentan solo lo de Conductor JOSE RAMIREZ.')
+        ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
+        ->assertMountedActionModalSee('Un conductor');
+
+    // Administración, por bodega: otra bodega sin facturas no trae nada.
+    $otraBodega = Bodega::factory()->create();
+
+    expect(DiasDeFacturacion::impresas($this->admin, 12, null, new FiltroDeCuadros(bodega: $otraBodega->id))['dias'])->toBe([])
+        ->and(DiasDeFacturacion::impresas($this->admin, 12, null, new FiltroDeCuadros(bodega: $this->bodega->id))['dias'])->toHaveCount(1);
+
+    // Pendiente, por vendedor: validar o alistar el cuadro lleva solo los de ese vendedor.
+    $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($this->suave)->id, 1]]);
+    pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->suave)->id, 1]]);
+
+    expect(DiasDeFacturacion::idsPendientes($this->encargado, today()->toDateString(), $this->bodega->id, new FiltroDeCuadros(vendedor: $this->ana->id)))->toBe([$deAna->id])
+        ->and(DiasDeFacturacion::pendientes($this->encargado, 12, new FiltroDeCuadros(vendedor: $this->ana->id))['dias'][0]->cuantas)->toBe(1);
 });
 
 test('la hoja de alisto se puede sacar de una ruta (la que va a llevar al facturar) o de un vendedor', function (): void {

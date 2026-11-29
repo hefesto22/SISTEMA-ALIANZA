@@ -11,6 +11,7 @@ use App\Domain\Devoluciones\OrdenesDeCambio;
 use App\Domain\Devoluciones\Reposiciones;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\DiasDeFacturacion;
+use App\Domain\Facturacion\FiltroDeCuadros;
 use App\Domain\Facturacion\ResumenDelDia;
 use App\Domain\Reportes\Periodo;
 use App\Domain\Reportes\Sublista;
@@ -33,6 +34,8 @@ use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Reposicion;
+use App\Models\Ruta;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\CheckboxList;
@@ -54,6 +57,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 
@@ -92,6 +96,22 @@ class ListPedidos extends ListRecords
     #[Url(as: 'vista')]
     public ?string $vista = null;
 
+    /** Filtro de los cuadros por día (FiltroDeCuadros): la bodega, solo administración. */
+    #[Url(as: 'bodega')]
+    public ?string $bodegaDeCuadros = null;
+
+    /** La ruta (Impreso y Cargado). */
+    #[Url(as: 'ruta')]
+    public ?string $rutaDeCuadros = null;
+
+    /** El vendedor. */
+    #[Url(as: 'vendedor')]
+    public ?string $vendedorDeCuadros = null;
+
+    /** El conductor, el que sale con la carga (Cargado). */
+    #[Url(as: 'conductor')]
+    public ?string $conductorDeCuadros = null;
+
     public int $cuadros = self::CUADROS;
 
     /** @var list<int>|null */
@@ -106,7 +126,7 @@ class ListPedidos extends ListRecords
     /**
      * Lo de paraCargar() por días y bodega, para no buscarlo varias veces en la misma petición.
      *
-     * @var array<string, array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>}>
+     * @var array<string, array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>, cambios: array<int, string>, notas: array<int, string>, marcados: list<string>, filtro: string|null}>
      */
     private array $yaCalculadas = [];
 
@@ -116,6 +136,9 @@ class ListPedidos extends ListRecords
      * @var array<int, Manifiesto|null>
      */
     private array $manifiestos = [];
+
+    /** @var array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>, conductores: array<int, string>}|null */
+    private ?array $opcionesDeCuadros = null;
 
     protected function getHeaderActions(): array
     {
@@ -187,6 +210,43 @@ class ListPedidos extends ListRecords
         }
     }
 
+    /**
+     * Al cambiar la bodega del filtro, la ruta, el vendedor y el conductor
+     * (que son de una bodega) se quitan; con cualquier cambio vuelven los
+     * primeros cuadros.
+     */
+    public function updatedBodegaDeCuadros(): void
+    {
+        $this->rutaDeCuadros = null;
+        $this->vendedorDeCuadros = null;
+        $this->conductorDeCuadros = null;
+        $this->cuadros = self::CUADROS;
+    }
+
+    public function updatedRutaDeCuadros(): void
+    {
+        $this->cuadros = self::CUADROS;
+    }
+
+    public function updatedVendedorDeCuadros(): void
+    {
+        $this->cuadros = self::CUADROS;
+    }
+
+    public function updatedConductorDeCuadros(): void
+    {
+        $this->cuadros = self::CUADROS;
+    }
+
+    public function quitarFiltroDeCuadros(): void
+    {
+        $this->bodegaDeCuadros = null;
+        $this->rutaDeCuadros = null;
+        $this->vendedorDeCuadros = null;
+        $this->conductorDeCuadros = null;
+        $this->cuadros = self::CUADROS;
+    }
+
     public function masDias(): void
     {
         $this->cuadros = min($this->cuadros + self::CUADROS, 366);
@@ -220,6 +280,21 @@ class ListPedidos extends ListRecords
 
         if (Acceso::veTodo() && is_numeric($bodega)) {
             $filtros['bodega_id'] = ['value' => (string) $bodega];
+        }
+
+        // Lo escogido arriba de los cuadros pasa a los filtros de la tabla.
+        $filtro = $this->filtroDeCuadros();
+
+        if ($filtro->vendedor !== null) {
+            $filtros['vendedor_id'] = ['value' => (string) $filtro->vendedor];
+        }
+
+        if ($filtro->ruta !== null) {
+            $filtros['ruta'] = ['value' => (string) $filtro->ruta];
+        }
+
+        if ($filtro->conductor !== null) {
+            $filtros['conductor'] = ['value' => (string) $filtro->conductor];
         }
 
         $this->tableFilters = $filtros;
@@ -344,6 +419,7 @@ class ListPedidos extends ListRecords
                         ['clave' => 'resumen', 'nombre' => 'Resumen del manifiesto', 'url' => $url('resumen'), 'filtra' => false],
                     ],
                     'hoja'     => 'productos',
+                    'filtro'   => $this->filtroDeCuadros()->deHojas(),
                     'opciones' => $usuario === null ? [] : Sublista::opcionesDelManifiesto($usuario, $manifiesto),
                     'marco'    => VistaImpresion::MARCO,
                 ]);
@@ -430,16 +506,18 @@ class ListPedidos extends ListRecords
                     ->color('gray')
                     ->icon(Heroicon::OutlinedListBullet)
                     ->visible($this->paraCargar($arguments)['cuantas'] > 0)
-                    ->url(CargaResource::getUrl('create', [
-                        'dias'   => implode(',', $this->paraCargar($arguments)['dias']),
-                        'bodega' => $this->paraCargar($arguments)['bodega'],
-                    ])),
+                    ->url(CargaResource::getUrl('create', array_filter([
+                        'dias'     => implode(',', $this->paraCargar($arguments)['dias']),
+                        'bodega'   => $this->paraCargar($arguments)['bodega'],
+                        'ruta'     => $this->filtroDeCuadros()->ruta,
+                        'vendedor' => $this->filtroDeCuadros()->vendedor,
+                    ], fn (mixed $valor): bool => $valor !== null))),
             ])
             ->action(function (array $data, array $arguments, Action $action): void {
                 $usuario = Acceso::usuario() ?? abort(403);
                 $carga = $this->paraCargar($arguments);
                 $fecha = max(Periodo::dia($data['fecha'] ?? null) ?? today()->toDateString(), $carga['hasta'] ?? today()->toDateString());
-                $facturas = $carga['bodega'] === null ? [] : CargaForm::deLosDias($carga['bodega'], $carga['dias'], $fecha)->modelKeys();
+                $facturas = $carga['bodega'] === null ? [] : CargaForm::deLosDias($carga['bodega'], $carga['dias'], $fecha, $this->filtroDeCuadros())->modelKeys();
 
                 if ($facturas === []) {
                     Notification::make()->title('Esos manifiestos ya no tienen facturas para cargar.')->warning()->send();
@@ -615,27 +693,33 @@ class ListPedidos extends ListRecords
         $cargar = $impresos && ! $cargados && $porDia && Gate::allows('create', Carga::class);
         $cuadros = ['dias' => [], 'hayMas' => false];
 
+        $filtro = $this->filtroDeCuadros();
+
         // Impreso: los días que tienen facturas por cargar; Cargado: los que tienen cargadas.
         if ($porDia && $usuario !== null) {
             $cuadros = match (true) {
-                $impresos   => DiasDeFacturacion::impresas($usuario, $this->cuadros, $cargados),
-                $porValidar => DiasDeFacturacion::pendientes($usuario, $this->cuadros),
-                default     => DiasDeFacturacion::porImprimir($usuario, $this->cuadros),
+                $impresos   => DiasDeFacturacion::impresas($usuario, $this->cuadros, $cargados, $filtro),
+                $porValidar => DiasDeFacturacion::pendientes($usuario, $this->cuadros, $filtro),
+                default     => DiasDeFacturacion::porImprimir($usuario, $this->cuadros, $filtro),
             };
         }
 
         return [
-            'porDia'     => $porDia,
-            'porValidar' => $porValidar,
-            'impresos'   => $impresos,
-            'cargados'   => $cargados,
-            'dias'       => $cuadros['dias'],
-            'hayMas'     => $cuadros['hayMas'],
-            'veTodo'     => Acceso::veTodo(),
-            'imprime'    => Acceso::puede('Validar:Pedido'),
-            'resumen'    => Gate::allows('viewAny', Factura::class),
-            'cargar'     => $cargar,
-            'valida'     => Acceso::puede('Validar:Pedido'),
+            'filtros'         => $porDia ? $this->opcionesDeCuadros() : null,
+            'filtro'          => $filtro,
+            'filtrando'       => ! $filtro->vacio(),
+            'nombreDelFiltro' => $this->nombreDelFiltro(),
+            'porDia'          => $porDia,
+            'porValidar'      => $porValidar,
+            'impresos'        => $impresos,
+            'cargados'        => $cargados,
+            'dias'            => $cuadros['dias'],
+            'hayMas'          => $cuadros['hayMas'],
+            'veTodo'          => Acceso::veTodo(),
+            'imprime'         => Acceso::puede('Validar:Pedido'),
+            'resumen'         => Gate::allows('viewAny', Factura::class),
+            'cargar'          => $cargar,
+            'valida'          => Acceso::puede('Validar:Pedido'),
         ];
     }
 
@@ -646,11 +730,11 @@ class ListPedidos extends ListRecords
      *
      * @param array<string, mixed> $arguments
      *
-     * @return array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>, cambios: array<int, string>, notas: array<int, string>, marcados: list<string>}
+     * @return array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>, cambios: array<int, string>, notas: array<int, string>, marcados: list<string>, filtro: string|null}
      */
     private function paraCargar(array $arguments): array
     {
-        $clave = md5((string) json_encode([$arguments['dias'] ?? null, $arguments['bodega'] ?? null]));
+        $clave = md5((string) json_encode([$arguments['dias'] ?? null, $arguments['bodega'] ?? null, $this->filtroDeCuadros()]));
 
         return $this->yaCalculadas[$clave] ??= $this->calcularParaCargar($arguments);
     }
@@ -658,7 +742,7 @@ class ListPedidos extends ListRecords
     /**
      * @param array<string, mixed> $arguments
      *
-     * @return array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>, cambios: array<int, string>, notas: array<int, string>, marcados: list<string>}
+     * @return array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>, cambios: array<int, string>, notas: array<int, string>, marcados: list<string>, filtro: string|null}
      */
     private function calcularParaCargar(array $arguments): array
     {
@@ -677,7 +761,7 @@ class ListPedidos extends ListRecords
 
         ksort($dias);
         $dias = array_values($dias);
-        $facturas = $bodega === null ? new Collection : CargaForm::deLosDias($bodega, $dias);
+        $facturas = $bodega === null ? new Collection : CargaForm::deLosDias($bodega, $dias, null, $this->filtroDeCuadros());
         /** @var array<string, string> $manifiestos */
         $manifiestos = $bodega === null || $dias === [] ? [] : Manifiesto::query()
             ->where('bodega_id', $bodega)
@@ -712,6 +796,7 @@ class ListPedidos extends ListRecords
             'cambios'  => $cambios->mapWithKeys(fn (Reposicion $cambio): array => [$cambio->id => $cambio->etiqueta()])->all(),
             'notas'    => $cambios->filter(fn (Reposicion $cambio): bool => $cambio->nota !== null)->mapWithKeys(fn (Reposicion $cambio): array => [$cambio->id => (string) $cambio->nota])->all(),
             'marcados' => $marcados,
+            'filtro'   => $this->nombreDelFiltro(),
         ];
     }
 
@@ -728,7 +813,94 @@ class ListPedidos extends ListRecords
 
         return 'Cargar camión'
             .($dias === 1 ? ' · '.$carga['porDia'][0]['titulo'] : ' · '.$dias.' manifiestos')
+            .($carga['filtro'] === null ? '' : ' · '.$carga['filtro'])
             .(Acceso::veTodo() && $carga['nombre'] !== '' ? ' · '.$carga['nombre'] : '');
+    }
+
+    /**
+     * Lo escogido arriba de los cuadros, solo lo que aplica a la pestaña: la
+     * bodega (administración), el vendedor, la ruta (Impreso y Cargado) y el
+     * conductor (Cargado).
+     */
+    private function filtroDeCuadros(): FiltroDeCuadros
+    {
+        $numero = fn (?string $valor): ?int => $valor !== null && ctype_digit($valor) ? (int) $valor : null;
+        $cargados = $this->activeTab === self::CARGADO;
+        $impresos = $cargados || $this->activeTab === EstadoPedido::Impreso->value;
+
+        return new FiltroDeCuadros(
+            bodega: Acceso::veTodo() ? $numero($this->bodegaDeCuadros) : null,
+            ruta: $impresos ? $numero($this->rutaDeCuadros) : null,
+            vendedor: $numero($this->vendedorDeCuadros),
+            conductor: $cargados ? $numero($this->conductorDeCuadros) : null,
+        );
+    }
+
+    /**
+     * "Ruta CO22 · CENTRO · HO46 · MARLON …" (lo escogido, sin la bodega), o null.
+     */
+    private function nombreDelFiltro(): ?string
+    {
+        $filtro = $this->filtroDeCuadros();
+        $opciones = $this->opcionesDeCuadros();
+        $partes = array_filter([
+            $filtro->ruta === null ? null : 'Ruta '.($opciones['rutas'][$filtro->ruta] ?? $filtro->ruta),
+            $filtro->vendedor === null ? null : ($opciones['vendedores'][$filtro->vendedor] ?? null),
+            $filtro->conductor === null ? null : 'Conductor '.($opciones['conductores'][$filtro->conductor] ?? $filtro->conductor),
+        ]);
+
+        return $partes === [] ? null : implode(' · ', $partes);
+    }
+
+    /**
+     * Las opciones de arriba de los cuadros: las bodegas (administración) y,
+     * de la bodega escogida (o de la suya), las rutas, los vendedores con
+     * pedidos y los conductores que han salido con una carga.
+     *
+     * @return array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>, conductores: array<int, string>}
+     */
+    private function opcionesDeCuadros(): array
+    {
+        if ($this->opcionesDeCuadros !== null) {
+            return $this->opcionesDeCuadros;
+        }
+
+        $usuario = Acceso::usuario();
+
+        if ($usuario === null) {
+            return $this->opcionesDeCuadros = ['bodegas' => [], 'rutas' => [], 'vendedores' => [], 'conductores' => []];
+        }
+
+        $veTodo = $usuario->veTodasLasBodegas();
+        $bodega = $veTodo ? $this->filtroDeCuadros()->bodega : $usuario->bodega_id;
+        $persona = fn (User $u): string => filled($u->codigo) ? $u->codigo.' · '.$u->name : $u->name;
+
+        /** @var array<int, string> $bodegas */
+        $bodegas = $veTodo ? Bodega::query()->orderBy('nombre')->pluck('nombre', 'id')->all() : [];
+
+        return $this->opcionesDeCuadros = [
+            'bodegas' => $bodegas,
+            'rutas'   => Ruta::query()
+                ->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega))
+                ->with('bodega:id,codigo,prefijo_ruta')
+                ->orderBy('bodega_id')
+                ->orderBy('numero')
+                ->get(['id', 'bodega_id', 'numero', 'nombre'])
+                ->mapWithKeys(fn (Ruta $ruta): array => [$ruta->id => $ruta->codigo().' · '.Str::limit($ruta->nombre, 40, '…')])
+                ->all(),
+            'vendedores' => User::query()
+                ->whereIn('id', Pedido::query()->visiblePara($usuario)->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega))->select('vendedor_id'))
+                ->orderBy('name')
+                ->get(['id', 'name', 'codigo'])
+                ->mapWithKeys(fn (User $u): array => [$u->id => $persona($u)])
+                ->all(),
+            'conductores' => User::query()
+                ->whereIn('id', Carga::query()->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega))->select('repartidor_id'))
+                ->orderBy('name')
+                ->get(['id', 'name', 'codigo'])
+                ->mapWithKeys(fn (User $u): array => [$u->id => $persona($u)])
+                ->all(),
+        ];
     }
 
     private function tieneVistaPorDia(): bool
@@ -758,7 +930,7 @@ class ListPedidos extends ListRecords
             return [];
         }
 
-        return DiasDeFacturacion::idsPorImprimir($usuario, $dia, (int) $bodega);
+        return DiasDeFacturacion::idsPorImprimir($usuario, $dia, (int) $bodega, $this->filtroDeCuadros());
     }
 
     /**
@@ -841,7 +1013,7 @@ class ListPedidos extends ListRecords
             return [];
         }
 
-        return DiasDeFacturacion::idsPendientes($usuario, $dia, (int) $bodega);
+        return DiasDeFacturacion::idsPendientes($usuario, $dia, (int) $bodega, $this->filtroDeCuadros());
     }
 
     /**

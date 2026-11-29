@@ -7,14 +7,19 @@
     La usan ListPedidos::hojasManifiestoAction (Impreso y Cargado) y
     HojaDeAlistoAction (Pendiente).
     Datos: $hojas (list<array{clave, nombre, url, filtra: bool}>, la url ya con
-    embebido=1), $hoja (la que abre), $opciones (['rutas' => [clave =>
-    nombre], 'vendedores' => [...]]) y $marco.
+    embebido=1), $hoja (la que abre), $filtro (con qué abre: "ruta:3", el de
+    arriba de los cuadros, o ''), $opciones (['rutas' => [clave => nombre],
+    'vendedores' => [...], 'conductores' => [...]]) y $marco.
 --}}
 @php
     /** @var list<array{clave: string, nombre: string, url: string, filtra: bool}> $hojas */
     $rutas = $opciones['rutas'] ?? [];
     $vendedores = $opciones['vendedores'] ?? [];
-    $hayFiltro = $rutas !== [] || $vendedores !== [];
+    $conductores = $opciones['conductores'] ?? [];
+    $hayFiltro = $rutas !== [] || $vendedores !== [] || $conductores !== [];
+    $filtro ??= '';
+    // Solo si es una de las opciones (si no, todo).
+    $filtro = isset($rutas[$filtro]) || isset($vendedores[$filtro]) || isset($conductores[$filtro]) ? $filtro : '';
 @endphp
 
 <div
@@ -23,7 +28,7 @@
     x-data="{
         hojas: @js($hojas),
         hoja: @js($hoja),
-        filtro: '',
+        filtro: @js($filtro),
         cargando: true,
         actual() {
             return this.hojas.find((h) => h.clave === this.hoja) ?? this.hojas[0];
@@ -71,6 +76,13 @@
                     @if ($vendedores !== [])
                         <optgroup label="Un vendedor">
                             @foreach ($vendedores as $clave => $nombre)
+                                <option value="{{ $clave }}">{{ $nombre }}</option>
+                            @endforeach
+                        </optgroup>
+                    @endif
+                    @if ($conductores !== [])
+                        <optgroup label="Un conductor">
+                            @foreach ($conductores as $clave => $nombre)
                                 <option value="{{ $clave }}">{{ $nombre }}</option>
                             @endforeach
                         </optgroup>

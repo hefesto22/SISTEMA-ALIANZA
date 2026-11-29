@@ -14,9 +14,13 @@ use App\Filament\Resources\Pedidos\Actions\ValidarDespachoAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
+use App\Models\Carga;
+use App\Models\CargaFactura;
 use App\Models\Cliente;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
+use App\Models\Ruta;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -148,6 +152,26 @@ class PedidosTable
                         ->when($data['el'] ?? null, fn (Builder $q, mixed $fecha): Builder => $q->whereHas('factura', fn (Builder $f): Builder => $f->whereDate('fecha_emision', $fecha))))
                     ->indicateUsing(fn (array $data): ?string => filled($data['el'] ?? null) ? 'Facturadas el '.self::dma($data['el']) : null)
                     ->visible(! $esVendedor),
+                SelectFilter::make('ruta')
+                    ->label('Ruta')
+                    ->options(fn (): array => self::rutas())
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                        ? $query->where('pedidos.ruta_id', (int) $data['value'])
+                        : $query)
+                    ->visible(! $esVendedor),
+                // El que salió con la carga: los que llevó en alguna.
+                SelectFilter::make('conductor')
+                    ->label('Conductor')
+                    ->options(fn (): array => self::conductores())
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                        ? $query->whereHas('facturas', fn (Builder $f): Builder => $f->whereIn(
+                            'facturas.id',
+                            CargaFactura::query()->whereIn('carga_id', Carga::query()->where('repartidor_id', (int) $data['value'])->select('id'))->select('factura_id'),
+                        ))
+                        : $query)
+                    ->visible(! $esVendedor),
                 // El "Ver" de un cuadro de Impreso o Cargado: las de la factura vigente de ese manifiesto.
                 SelectFilter::make('manifiesto')
                     ->label('Manifiesto')
@@ -250,6 +274,50 @@ class PedidosTable
     private static function dma(mixed $fecha): string
     {
         return is_string($fecha) ? Carbon::parse($fecha)->format('d/m/Y') : '';
+    }
+
+    /**
+     * Las rutas de las bodegas que esta persona ve: "CO22 · CENTRO".
+     *
+     * @return array<int, string>
+     */
+    private static function rutas(): array
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario === null) {
+            return [];
+        }
+
+        return Ruta::query()
+            ->when(! $usuario->veTodasLasBodegas(), fn (Builder $q): Builder => $q->where('bodega_id', $usuario->bodega_id ?? 0))
+            ->with('bodega:id,codigo,prefijo_ruta')
+            ->orderBy('bodega_id')
+            ->orderBy('numero')
+            ->get(['id', 'bodega_id', 'numero', 'nombre'])
+            ->mapWithKeys(fn (Ruta $ruta): array => [$ruta->id => $ruta->codigo().' · '.$ruta->nombre])
+            ->all();
+    }
+
+    /**
+     * Los que han salido con una carga de las bodegas que esta persona ve.
+     *
+     * @return array<int, string>
+     */
+    private static function conductores(): array
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario === null) {
+            return [];
+        }
+
+        return User::query()
+            ->whereIn('id', Carga::query()->when(! $usuario->veTodasLasBodegas(), fn (Builder $q): Builder => $q->where('bodega_id', $usuario->bodega_id ?? 0))->select('repartidor_id'))
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->mapWithKeys(fn (User $conductor): array => [$conductor->id => $conductor->name])
+            ->all();
     }
 
     /**

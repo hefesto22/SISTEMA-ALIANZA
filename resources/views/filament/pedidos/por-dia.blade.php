@@ -15,6 +15,10 @@
         casilla: se marcan varios manifiestos de una bodega y la barra de abajo
         carga el camión con todos.
       - Cargado (los manifiestos con facturas que ya van en una carga): Ver · Hojas.
+    Arriba, junto a Por día / Uno por uno, se filtran los cuadros
+    (ListPedidos::filtroDeCuadros): la bodega (administración), el vendedor,
+    la ruta (Impreso y Cargado) y el conductor (Cargado). Los cuadros cuentan
+    solo eso, y Ver, Hojas, Cargar camión, Imprimir y Validar salen con eso.
     Por día la tabla no se dibuja y con ella no salen los modales de las
     acciones: aquí se ponen (x-filament-actions::modals).
     Datos: ListPedidos::datosPorDia().
@@ -32,6 +36,11 @@
     $resumen ??= false;
     $cargar ??= false;
     $cargados ??= false;
+    $filtros ??= null;
+    $filtrando ??= false;
+    $nombreDelFiltro ??= null;
+    /** @var \App\Domain\Facturacion\FiltroDeCuadros|null $filtro */
+    $filtro ??= null;
 @endphp
 
 <style>
@@ -46,6 +55,18 @@
     .dark .pd-vista.activa { color: var(--primary-400); }
     .pd-icono { width: 1.1rem; height: 1.1rem; }
     .pd-ayuda { margin: 0; font-size: 0.875rem; color: var(--pd-tenue); }
+    /* Filtro de los cuadros */
+    .pd-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 0.75rem; padding: 0.75rem 0.9rem; border-radius: 0.75rem; border: 1px solid var(--pd-borde); background: var(--pd-fondo); }
+    .pd-filtro { display: grid; gap: 0.25rem; min-width: 0; flex: 1 1 11rem; max-width: 18rem; }
+    .pd-filtro > span { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--pd-tenue); }
+    .pd-filtro select { width: 100%; padding: 0.45rem 2rem 0.45rem 0.65rem; border-radius: 0.5rem; border: 1px solid var(--gray-300); font-size: 0.875rem; color: var(--gray-950); background-color: #fff; }
+    .dark .pd-filtro select { border-color: rgb(255 255 255 / 0.15); color: #fff; background-color: var(--gray-900); }
+    .pd-filtro.activo select { border-color: var(--primary-500); box-shadow: 0 0 0 1px var(--primary-500); }
+    .pd-quitar { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.45rem 0.6rem; border-radius: 0.5rem; font-size: 0.85rem; font-weight: 600; color: var(--primary-600); }
+    .dark .pd-quitar { color: var(--primary-400); }
+    .pd-quitar:hover { background: color-mix(in oklab, var(--primary-500) 10%, transparent); }
+    .pd-filtrado { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--primary-600); }
+    .dark .pd-filtrado { color: var(--primary-400); }
     .pd-cuadros { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
     /* El cuadro es una columna: los botones quedan siempre abajo, parejos entre cuadros. */
     .pd-cuadro { min-width: 0; display: flex; flex-direction: column; gap: 0.9rem; padding: 1.1rem 1.25rem 1.2rem; border-radius: 0.75rem; border: 1px solid var(--pd-borde); background: var(--pd-fondo); transition: border-color 0.15s, box-shadow 0.15s; }
@@ -155,9 +176,73 @@
         @endif
     </div>
 
+    @if ($porDia && $filtros !== null)
+        @php
+            $hayOpciones = $filtros['bodegas'] !== [] || $filtros['vendedores'] !== [] || ($impresos && $filtros['rutas'] !== []) || ($cargados && $filtros['conductores'] !== []);
+        @endphp
+        @if ($hayOpciones)
+            <div class="pd-filtros" role="group" aria-label="Filtrar los cuadros">
+                @if ($veTodo && $filtros['bodegas'] !== [])
+                    <label @class(['pd-filtro', 'activo' => ($filtro->bodega ?? null) !== null])>
+                        <span>Bodega</span>
+                        <select wire:model.live="bodegaDeCuadros">
+                            <option value="">Todas las bodegas</option>
+                            @foreach ($filtros['bodegas'] as $id => $nombre)
+                                <option value="{{ $id }}">{{ $nombre }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                @endif
+                @if ($impresos && $filtros['rutas'] !== [])
+                    <label @class(['pd-filtro', 'activo' => ($filtro->ruta ?? null) !== null])>
+                        <span>Ruta</span>
+                        <select wire:model.live="rutaDeCuadros">
+                            <option value="">Todas las rutas</option>
+                            @foreach ($filtros['rutas'] as $id => $nombre)
+                                <option value="{{ $id }}">{{ $nombre }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                @endif
+                @if ($filtros['vendedores'] !== [])
+                    <label @class(['pd-filtro', 'activo' => ($filtro->vendedor ?? null) !== null])>
+                        <span>Vendedor</span>
+                        <select wire:model.live="vendedorDeCuadros">
+                            <option value="">Todos los vendedores</option>
+                            @foreach ($filtros['vendedores'] as $id => $nombre)
+                                <option value="{{ $id }}">{{ $nombre }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                @endif
+                @if ($cargados && $filtros['conductores'] !== [])
+                    <label @class(['pd-filtro', 'activo' => ($filtro->conductor ?? null) !== null])>
+                        <span>Conductor</span>
+                        <select wire:model.live="conductorDeCuadros">
+                            <option value="">Todos los conductores</option>
+                            @foreach ($filtros['conductores'] as $id => $nombre)
+                                <option value="{{ $id }}">{{ $nombre }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                @endif
+                @if ($filtrando)
+                    <button type="button" class="pd-quitar" wire:click="quitarFiltroDeCuadros">
+                        {{ svg('heroicon-o-x-mark', 'pd-icono') }}
+                        Quitar filtro
+                    </button>
+                @endif
+            </div>
+            @if ($filtrando && filled($nombreDelFiltro))
+                <p class="pd-filtrado">Los cuadros cuentan solo lo de {{ $nombreDelFiltro }}.</p>
+            @endif
+        @endif
+    @endif
+
     @if ($porDia)
         @if ($dias === [])
             <div class="pd-vacio">{{ match (true) {
+                $filtrando => 'No hay nada con ese filtro en esta pestaña. Quítelo o escoja otro.',
                 $cargados => 'Todavía no hay facturas en una carga del camión.',
                 $impresos => 'No hay facturas por cargar: todas las impresas ya van en una carga.',
                 $porValidar => 'No hay pedidos por validar.',

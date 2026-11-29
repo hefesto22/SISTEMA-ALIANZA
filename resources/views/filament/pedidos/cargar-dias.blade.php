@@ -1,11 +1,12 @@
 {{--
     Arriba del modal "Cargar camión" de Impresos (ListPedidos::cargarDiasAction):
     cuántas facturas lleva de cada manifiesto escogido (un día de la bodega;
-    las que todavía se pueden cargar) y con cuánto sale. Abajo del modal van quién sale, la fecha y el camión.
+    las que todavía se pueden cargar; con el filtro de arriba de los
+    cuadros, solo las de esa ruta o ese vendedor) y con cuánto sale. Abajo del modal van quién sale, la fecha y el camión.
     Datos: $carga = ListPedidos::paraCargar().
 --}}
 @php
-    /** @var array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>} $carga */
+    /** @var array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>, filtro: string|null} $carga */
 @endphp
 
 <style>
@@ -19,10 +20,15 @@
     .cd-dias li.cd-suma { background: var(--cd-suave); font-weight: 700; }
     .cd-dias li.cd-suma span { color: inherit; }
     .cd-ayuda { margin: 0; font-size: 0.8rem; color: var(--cd-tenue); }
+    .cd-filtro { margin: 0; padding: 0.55rem 0.8rem; border-radius: 0.6rem; font-size: 0.85rem; font-weight: 600; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 10%, transparent); }
+    .dark .cd-filtro { color: var(--primary-300); }
     .cd-nada { padding: 1.25rem 1rem; text-align: center; font-size: 0.875rem; color: var(--cd-tenue); border: 1px dashed var(--cd-borde); border-radius: 0.75rem; }
 </style>
 
 <div class="cd">
+    @if ($carga['filtro'] !== null)
+        <p class="cd-filtro">Solo las de {{ $carga['filtro'] }} (el filtro de arriba de los cuadros).</p>
+    @endif
     @if ($carga['cuantas'] === 0)
         <div class="cd-nada">
             Esos manifiestos ya no tienen facturas para cargar: las que quedan ya van en otra carga o su día ya salió en su ruta.
