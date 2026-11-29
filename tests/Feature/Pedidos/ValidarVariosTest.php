@@ -203,7 +203,7 @@ test('la hoja de alisto dice lo que se saca de cada producto y a qué pedido va;
     $this->get(route('pedidos.alisto', ['ids' => implode(',', $ids)]))
         ->assertOk()
         ->assertSee('Hoja de alisto')
-        ->assertSee('2 pedidos del '.today()->format('d/m/Y'))
+        ->assertSeeInOrder(['Pedidos del', today()->format('d/m/Y'), '2 por validar'])
         ->assertSee($this->jabon->descripcion)
         ->assertSee((string) $dos->numero)
         ->assertSee('Apartado')
