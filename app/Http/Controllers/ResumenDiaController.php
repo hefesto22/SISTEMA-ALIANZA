@@ -13,9 +13,10 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * Hoja del resumen de facturas de un día (botón "Resumen del día" de la
- * pestaña Impresos de Pedidos), para imprimir o guardar como PDF. Con
- * embebido=1 es la vista de impresión del modal (sin la barra de arriba).
+ * Hoja del resumen de facturas de un día ("Resumen del día" dentro de
+ * "Hojas del día", en Impreso y Cargado de Pedidos), para imprimir o guardar
+ * como PDF. Con embebido=1 es la vista de impresión del modal (sin la barra
+ * de arriba).
  *
  * Uso: /facturas/resumen-dia?dia=2026-11-18&bodega=2
  */

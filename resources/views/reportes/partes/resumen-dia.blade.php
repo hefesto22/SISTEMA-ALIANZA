@@ -1,5 +1,5 @@
 {{--
-    Cuerpo del resumen de facturas de un día (botón "Resumen del día" de Impresos).
+    Cuerpo del resumen de facturas de un día ("Resumen del día" dentro de "Hojas del día").
     Hoja: App\Http\Controllers\ResumenDiaController.
     Datos: $d = App\Domain\Facturacion\ResumenDelDia::datos().
 --}}

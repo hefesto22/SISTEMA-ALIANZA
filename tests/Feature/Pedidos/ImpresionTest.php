@@ -607,7 +607,7 @@ test('Por imprimir e Impresos se ven por día: Imprimir las N de un día, Ver lo
 
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
-        ->assertSee('Resumen del día')
+        ->assertSee('Hojas del día')
         ->call('verDia', today()->toDateString(), $this->bodega->id)
         ->assertCanSeeTableRecords([$ayerUno, $ayerDos]);
 

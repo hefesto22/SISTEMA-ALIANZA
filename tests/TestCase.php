@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests;
 
 use Database\Seeders\RolesSistemaSeeder;
+use Illuminate\Database\ConcurrencyErrorDetector;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Testing\Attributes\Seeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -66,16 +68,52 @@ abstract class TestCase extends BaseTestCase
         return parent::setUpTraits();
     }
 
+    /**
+     * Antes de borrar corta las otras conexiones a esta misma base. Con
+     * --parallel cada proceso tiene la suya (alianza_hozana_test_test_N), así
+     * que otra conexión ahí es de una corrida anterior que quedó viva o de
+     * otra que se lanzó al mismo tiempo; si sigue escribiendo mientras se
+     * borran las tablas, Postgres corta a una de las dos con "deadlock
+     * detected". Si aun así pasa, se vuelve a cortar y se intenta otra vez.
+     */
     private function borrarTablasUnaPorUna(): void
     {
         if (DB::getDriverName() !== 'pgsql') {
             return;
         }
 
+        $this->cortarOtrasConexiones();
+
         foreach (DB::select('SELECT tablename FROM pg_tables WHERE schemaname = current_schema()') as $fila) {
             if (is_object($fila) && isset($fila->tablename) && is_string($fila->tablename)) {
-                DB::statement('DROP TABLE IF EXISTS "'.str_replace('"', '""', $fila->tablename).'" CASCADE');
+                $this->borrarTabla($fila->tablename);
             }
         }
+    }
+
+    private function borrarTabla(string $tabla, int $intento = 1): void
+    {
+        try {
+            DB::statement('DROP TABLE IF EXISTS "'.str_replace('"', '""', $tabla).'" CASCADE');
+        } catch (QueryException $e) {
+            if ($intento >= 3 || ! (new ConcurrencyErrorDetector)->causedByConcurrencyError($e)) {
+                throw $e;
+            }
+
+            $this->cortarOtrasConexiones();
+            $this->borrarTabla($tabla, $intento + 1);
+        }
+    }
+
+    /**
+     * Las otras conexiones del mismo usuario a la base de pruebas de este proceso.
+     */
+    private function cortarOtrasConexiones(): void
+    {
+        DB::select(
+            'SELECT pg_terminate_backend(pid) FROM pg_stat_activity'
+            .' WHERE datname = current_database() AND pid <> pg_backend_pid()'
+            ." AND usename = current_user AND backend_type = 'client backend'"
+        );
     }
 }

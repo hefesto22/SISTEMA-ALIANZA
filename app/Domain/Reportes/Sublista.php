@@ -89,6 +89,8 @@ final class Sublista
         $facturas = $vigentes->filter(fn (Factura $factura): bool => self::pasa($factura->pedido, $filtro))->values();
 
         [$productos, $regalos] = self::productos($facturas);
+        $primera = $facturas->first();
+        $ultima = $facturas->last();
 
         return [
             'dia'            => $dia,
@@ -110,7 +112,7 @@ final class Sublista
             'unidadesRegalo' => (int) array_sum(array_column($regalos, 'unidades')),
             'total'          => round((float) $facturas->sum('total'), 2),
             'anuladas'       => $anuladas,
-            'numeros'        => $facturas->isEmpty() ? null : DiaDeFacturacion::rango((string) $facturas->first()?->numero, (string) $facturas->last()?->numero),
+            'numeros'        => $primera === null || $ultima === null ? null : DiaDeFacturacion::rango((string) $primera->numero, (string) $ultima->numero),
             'opciones'       => $opciones,
         ];
     }
