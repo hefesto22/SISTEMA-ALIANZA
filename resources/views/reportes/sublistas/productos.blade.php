@@ -1,0 +1,109 @@
+{{--
+    Sublista de productos: un renglón por producto con lo que se cobra en
+    cajas (con su presentación, "CJ48") y en unidades sueltas, cada una en su
+    columna, y el total con ISV; abajo el total general. En papel lleva una
+    columna «Recib.» para anotar lo que se recibió y una casilla para ir
+    marcando. Los regalos de las promociones van aparte (no están sumados).
+    Hoja: resources/views/reportes/sublista.blade.php (SublistaController, ?hoja=productos).
+    Datos: $d = App\Domain\Reportes\Sublista::delDia().
+--}}
+@php
+    /** @var array<string, mixed> $d */
+    $productos = $d['productos'];
+    $regalos = $d['regalos'];
+    $cajas = function (array $fila): string {
+        if (count($fila['cajas']) === 1) {
+            return number_format($fila['cajas'][0]['cantidad']);
+        }
+
+        return implode(' · ', array_map(fn (array $caja): string => number_format($caja['cantidad']).' '.$caja['sigla'], $fila['cajas']));
+    };
+@endphp
+
+<section class="seccion">
+    <h2>
+        Productos
+        <small>Lo que se cobra en las {{ number_format($d['facturas']) }} {{ $d['facturas'] === 1 ? 'factura' : 'facturas' }}{{ $regalos === [] ? '' : '; las bonificaciones van aparte, abajo' }}</small>
+    </h2>
+
+    @if ($productos === [])
+        <div class="vacio">No hay facturas vigentes {{ $d['filtro'] === null ? 'ese día' : 'de '.$d['filtroNombre'].' ese día' }}.</div>
+    @else
+        <div class="sl-ancha">
+            <table class="sl">
+                <thead>
+                    <tr>
+                        <th class="num">#</th>
+                        <th>Código</th>
+                        <th>Descripción</th>
+                        <th class="udc">UDC</th>
+                        <th class="n">Cajas</th>
+                        <th class="n">Unid.</th>
+                        <th class="n">Total (L)</th>
+                        <th class="c">Recib.</th>
+                        <th class="c">&#10003;</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($productos as $i => $p)
+                        <tr class="fila">
+                            <td class="num">{{ $i + 1 }}</td>
+                            <td class="cod">{{ $p['codigo'] }}</td>
+                            <td class="desc">{{ $p['descripcion'] }}</td>
+                            <td class="udc">{{ $p['udc'] }}</td>
+                            <td class="cant">{{ $p['cajas'] === [] ? '' : $cajas($p) }}</td>
+                            <td class="cant">{{ $p['unidades'] > 0 ? number_format($p['unidades']) : '' }}</td>
+                            <td class="dinero">{{ number_format($p['total'], 2) }}</td>
+                            <td class="escribir"></td>
+                            <td class="marca"><span class="casilla"></span></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="4">Total general · {{ number_format(count($productos)) }} {{ count($productos) === 1 ? 'producto' : 'productos' }}</td>
+                        <td class="n">{{ number_format($d['cajas']) }}</td>
+                        <td class="n">{{ number_format($d['unidades']) }}</td>
+                        <td class="n">L {{ number_format($d['total'], 2) }}</td>
+                        <td colspan="2"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    @endif
+</section>
+
+@if ($regalos !== [])
+    <section class="regalos">
+        <h2>Bonificaciones · regalos de promoción · {{ count($regalos) }} {{ count($regalos) === 1 ? 'producto' : 'productos' }}</h2>
+        <table class="sl">
+            <thead>
+                <tr>
+                    <th class="num">#</th>
+                    <th>Código</th>
+                    <th>Descripción</th>
+                    <th class="udc">UDC</th>
+                    <th class="n">Cajas</th>
+                    <th class="n">Unid.</th>
+                    <th class="n">Facturas</th>
+                    <th class="c">&#10003;</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($regalos as $i => $p)
+                    <tr>
+                        <td class="num">{{ $i + 1 }}</td>
+                        <td class="cod">{{ $p['codigo'] }}</td>
+                        <td class="desc">{{ $p['descripcion'] }}</td>
+                        <td class="udc">{{ $p['udc'] }}</td>
+                        <td class="cant">{{ $p['cajas'] === [] ? '' : $cajas($p) }}</td>
+                        <td class="cant">{{ $p['unidades'] > 0 ? number_format($p['unidades']) : '' }}</td>
+                        <td class="n">{{ number_format($p['facturas']) }}</td>
+                        <td class="marca"><span class="casilla"></span></td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+        <p class="nota"><b>Van sin costo (L 0.00) y no están sumadas arriba.</b> Se sacan aparte, cada una con su factura (en la sublista de facturas, las que dicen BONIF.).</p>
+    </section>
+@endif

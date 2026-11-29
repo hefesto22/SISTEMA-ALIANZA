@@ -6,12 +6,14 @@
         de la bodega para apartarlo; ListPedidos::alistoDiaAction) · Validar los N
         (todos de un solo, del más viejo al más nuevo; ListPedidos::validarDiaAction).
       - Por imprimir: Ver (las tarjetas de ese día) · Imprimir las N (modal con la vista previa).
-      - Impreso (los días con facturas por cargar): Ver · Resumen del día (la hoja
-        para cuadrar) · Cargar camión (las facturas de ese día que todavía se pueden
-        cargar; ListPedidos::cargarDiasAction). Cada cuadro dice cuántas van cargadas
-        y cuántas faltan, y trae una casilla: se marcan varios días de una bodega y
-        la barra de abajo carga el camión con todos.
-      - Cargado (los días con facturas que ya van en una carga): Ver · Resumen del día.
+      - Impreso (los días con facturas por cargar): Ver · Hojas del día (la
+        sublista de productos, la de facturas y el resumen para cuadrar;
+        ListPedidos::hojasDiaAction) · Cargar camión (las facturas de ese día
+        que todavía se pueden cargar; ListPedidos::cargarDiasAction). Cada
+        cuadro dice cuántas van cargadas y cuántas faltan, y trae una casilla:
+        se marcan varios días de una bodega y la barra de abajo carga el
+        camión con todos.
+      - Cargado (los días con facturas que ya van en una carga): Ver · Hojas del día.
     Por día la tabla no se dibuja y con ella no salen los modales de las
     acciones: aquí se ponen (x-filament-actions::modals).
     Datos: ListPedidos::datosPorDia().
@@ -254,8 +256,8 @@
                                     Ver
                                 </x-filament::button>
                                 @if ($impresos && $resumen)
-                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('resumenDia', {{ $argumentos }})">
-                                        Resumen del día
+                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasDia', {{ $argumentos }})">
+                                        Hojas del día
                                     </x-filament::button>
                                 @elseif ($porValidar && $valida)
                                     <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-clipboard-document-list" wire:click="mountAction('alistoDia', {{ $argumentos }})">
@@ -307,7 +309,7 @@
             @endif
         @endif
 
-        {{-- Por día no se dibuja la tabla, que es la que trae los modales de las acciones (Hoja de alisto, Validar, Imprimir, Resumen del día). --}}
+        {{-- Por día no se dibuja la tabla, que es la que trae los modales de las acciones (Hoja de alisto, Validar, Imprimir, Hojas del día). --}}
         <x-filament-actions::modals />
     @endif
 </div>

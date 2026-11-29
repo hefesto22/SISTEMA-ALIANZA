@@ -13,6 +13,7 @@ use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\DiasDeFacturacion;
 use App\Domain\Facturacion\ResumenDelDia;
 use App\Domain\Reportes\Periodo;
+use App\Domain\Reportes\Sublista;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoPedido;
 use App\Enums\FormatoFactura;
@@ -298,29 +299,40 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Resumen del día" de un cuadro de Impresos: la hoja con las facturas de
-     * ese día y su total, para imprimir o guardar como PDF.
+     * "Hojas del día" de un cuadro de Impreso o Cargado: la sublista de
+     * productos, la de facturas (de todo el día, de una ruta o de un
+     * vendedor) y el resumen para cuadrar, en un modal con la hoja como papel
+     * y "Imprimir o guardar PDF".
      */
-    public function resumenDiaAction(): Action
+    public function hojasDiaAction(): Action
     {
-        return Action::make('resumenDia')
+        return Action::make('hojasDia')
             ->visible(fn (): bool => Gate::allows('viewAny', Factura::class))
-            ->modalHeading(fn (array $arguments): string => 'Facturas del '.ResumenDelDia::fechaLarga(Periodo::dia($arguments['dia'] ?? null) ?? today()->toDateString()))
-            ->modalDescription('Vista de impresión. Para el PDF, en la ventana de imprimir escoja «Guardar como PDF».')
+            ->modalHeading(fn (array $arguments): string => 'Hojas del '.ResumenDelDia::fechaLarga(Periodo::dia($arguments['dia'] ?? null) ?? today()->toDateString()))
+            ->modalDescription('Escoja la hoja y de qué sacarla: todo el día, una ruta o un vendedor. Para el PDF, en la ventana de imprimir escoja «Guardar como PDF».')
             ->modalIcon(Heroicon::OutlinedDocumentText)
             ->modalWidth(Width::SevenExtraLarge)
-            ->modalContent(fn (array $arguments): Hoja => view('filament.reportes.vista-impresion', [
-                'url' => route('facturas.resumen-dia', [
-                    'dia'      => Periodo::dia($arguments['dia'] ?? null),
-                    'bodega'   => is_numeric($arguments['bodega'] ?? null) ? (int) $arguments['bodega'] : null,
-                    'embebido' => 1,
-                ]),
-                'marco' => VistaImpresion::MARCO,
-            ]))
+            ->modalContent(function (array $arguments): Hoja {
+                $dia = Periodo::dia($arguments['dia'] ?? null) ?? today()->toDateString();
+                $bodega = is_numeric($arguments['bodega'] ?? null) ? (int) $arguments['bodega'] : null;
+                $usuario = Acceso::usuario();
+                $datos = ['dia' => $dia, 'bodega' => $bodega, 'embebido' => 1];
+
+                return view('filament.reportes.hojas', [
+                    'hojas' => [
+                        ['clave' => 'productos', 'nombre' => 'Sublista de productos', 'url' => route('facturas.sublista', [...$datos, 'hoja' => 'productos']), 'filtra' => true],
+                        ['clave' => 'facturas', 'nombre' => 'Sublista de facturas', 'url' => route('facturas.sublista', [...$datos, 'hoja' => 'facturas']), 'filtra' => true],
+                        ['clave' => 'resumen', 'nombre' => 'Resumen del día', 'url' => route('facturas.resumen-dia', $datos), 'filtra' => false],
+                    ],
+                    'hoja'     => 'productos',
+                    'opciones' => $usuario === null ? [] : Sublista::opcionesDelDia($usuario, $dia, $bodega),
+                    'marco'    => VistaImpresion::MARCO,
+                ]);
+            })
             ->modalSubmitAction(false)
             ->modalCancelActionLabel('Cerrar')
             ->extraModalFooterActions([
-                Action::make('imprimirResumen')
+                Action::make('imprimirHojas')
                     ->label('Imprimir o guardar PDF')
                     ->icon(Heroicon::OutlinedPrinter)
                     ->alpineClickHandler("document.getElementById('".VistaImpresion::MARCO."')?.contentWindow?.print()"),

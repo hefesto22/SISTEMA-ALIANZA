@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Pedidos\Actions;
 
+use App\Domain\Reportes\Sublista;
 use App\Enums\EstadoPedido;
 use App\Filament\Support\Acceso;
 use App\Filament\Support\VistaImpresion;
@@ -34,7 +35,7 @@ final class HojaDeAlistoAction
     public static function modal(Action $action): Action
     {
         return $action
-            ->modalDescription('Para ir sacando y apartando lo de estos pedidos. Marque «Apartado» y anote en «Faltó» lo que no encontró; al validar lo pone en «¿Faltó algo al alistar?». Para el PDF, en la ventana de imprimir escoja «Guardar como PDF».')
+            ->modalDescription('Para ir sacando y apartando lo de estos pedidos, de todos o de una ruta o un vendedor. Marque «Apartado» y anote en «Faltó» lo que no encontró; al validar lo pone en «¿Faltó algo al alistar?». Para el PDF, en la ventana de imprimir escoja «Guardar como PDF».')
             ->modalIcon(Heroicon::OutlinedClipboardDocumentList)
             ->modalWidth(Width::SevenExtraLarge)
             ->modalSubmitAction(false)
@@ -48,15 +49,20 @@ final class HojaDeAlistoAction
     }
 
     /**
-     * La hoja de esos pedidos, como vista de impresión.
+     * La hoja de esos pedidos, como vista de impresión, con "Sacar de" (todos,
+     * una ruta o un vendedor de los que tienen esos pedidos).
      *
      * @param list<int> $ids
      */
     public static function vista(array $ids): View
     {
-        return view('filament.reportes.vista-impresion', [
-            'url'   => route('pedidos.alisto', ['ids' => implode(',', $ids), 'embebido' => 1]),
-            'marco' => VistaImpresion::MARCO,
+        $opciones = Sublista::opcionesDePedidos(Pedido::query()->whereKey($ids)->with(['cliente', 'vendedor:id,name,codigo'])->get());
+
+        return view('filament.reportes.hojas', [
+            'hojas'    => [['clave' => 'alisto', 'nombre' => 'Hoja de alisto', 'url' => route('pedidos.alisto', ['ids' => implode(',', $ids), 'embebido' => 1]), 'filtra' => true]],
+            'hoja'     => 'alisto',
+            'opciones' => ['rutas' => $opciones['rutas'], 'vendedores' => $opciones['vendedores']],
+            'marco'    => VistaImpresion::MARCO,
         ]);
     }
 

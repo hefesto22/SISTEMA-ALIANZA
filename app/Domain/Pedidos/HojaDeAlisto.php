@@ -29,9 +29,9 @@ use Illuminate\Support\Str;
  *
  * Los pedidos van del más viejo al más nuevo, como al validar.
  *
- * @phpstan-type HojaVenta array{presentacionId: int, sigla: string, cantidad: int}
+ * @phpstan-type HojaVenta array{presentacionId: int, sigla: string, cantidad: int, base: bool}
  * @phpstan-type HojaRenglon array{productoId: int, codigo: string, descripcion: string, sale: list<HojaVenta>, para: list<string>}
- * @phpstan-type HojaBodega array{bodegaId: int, bodega: string, pedidos: list<array{numero: string, cliente: string, fecha: string, total: float}>, total: float, desde: string, hasta: string, productos: list<HojaRenglon>, regalos: list<HojaRenglon>, faltan: list<string>}
+ * @phpstan-type HojaBodega array{bodegaId: int, bodega: string, pedidos: list<array{numero: string, cliente: string, vendedor: string, fecha: string, total: float}>, total: float, desde: string, hasta: string, productos: list<HojaRenglon>, regalos: list<HojaRenglon>, faltan: list<string>}
  * @phpstan-type HojaParte array<int, list<array{0: int, 1: int, 2: string}>>
  * @phpstan-type HojaProducto array{producto: Producto, cobra: array<int, int>, regalo: array<int, int>, paraCobra: HojaParte, paraRegalo: HojaParte}
  */
@@ -52,7 +52,7 @@ final class HojaDeAlisto
         }
 
         $pedidos = Pedido::query()
-            ->with('cliente')
+            ->with(['cliente', 'vendedor:id,name,codigo'])
             ->whereKey($ids)
             ->where('estado', EstadoPedido::Pendiente)
             ->orderBy('fecha')
@@ -81,10 +81,11 @@ final class HojaDeAlisto
 
             foreach ($deLaBodega as $pedido) {
                 $filas[] = [
-                    'numero'  => (string) $pedido->numero,
-                    'cliente' => $pedido->cliente->nombre,
-                    'fecha'   => $pedido->fecha->format('d/m/Y'),
-                    'total'   => $pedido->total,
+                    'numero'   => (string) $pedido->numero,
+                    'cliente'  => $pedido->cliente->nombre,
+                    'vendedor' => trim(($pedido->vendedor->codigo ?? '').' · '.$pedido->vendedor->name, ' ·'),
+                    'fecha'    => $pedido->fecha->format('d/m/Y'),
+                    'total'    => $pedido->total,
                 ];
 
                 foreach ($items->get($pedido->id, collect()) as $item) {
@@ -219,6 +220,7 @@ final class HojaDeAlisto
                     'presentacionId' => $presentacion->id,
                     'sigla'          => $presentacion->sigla(),
                     'cantidad'       => $cantidades[$presentacion->id],
+                    'base'           => $presentacion->es_base || $presentacion->contenido <= 1,
                 ];
             }
         }
