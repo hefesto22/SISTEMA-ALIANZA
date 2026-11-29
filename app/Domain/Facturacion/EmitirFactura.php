@@ -9,6 +9,7 @@ use App\Domain\Exceptions\ReglaNegocioException;
 use App\Models\Cai;
 use App\Models\DatosFiscales;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Ruta;
 use App\Models\User;
@@ -23,6 +24,9 @@ use App\Models\User;
  *
  * Si el pedido tenía una factura anulada (se corrigió después de impreso),
  * la nueva queda como la que la sustituye.
+ *
+ * Va en el manifiesto de ese día de su bodega; la primera del día lo abre
+ * con el siguiente número (Manifiesto::delDia).
  */
 final class EmitirFactura
 {
@@ -48,7 +52,10 @@ final class EmitirFactura
         $cai->siguiente = $correlativo + 1;
         $cai->save();
 
-        $factura = Factura::query()->create(self::datos($pedido, $cai, $correlativo) + ['emitida_por' => $usuario->id]);
+        $factura = Factura::query()->create(self::datos($pedido, $cai, $correlativo) + [
+            'emitida_por'   => $usuario->id,
+            'manifiesto_id' => Manifiesto::delDia($pedido->bodega_id)->id,
+        ]);
 
         // La ruta del pedido queda fija desde su primera factura.
         if ($pedido->ruta_id === null) {

@@ -30,6 +30,7 @@ use App\Models\Bodega;
 use App\Models\Carga;
 use App\Models\CargaReposicion;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Reposicion;
 use Filament\Actions\Action;
@@ -63,11 +64,12 @@ use Livewire\Attributes\Url;
  * un cuadro por día y bodega (DiasDeFacturacion) para sacar la hoja de
  * alisto de los pendientes de un día (alistoDia) y validarlos todos de un
  * solo (validarDia), imprimir de un solo todas
- * las de un día, o ver cuántas facturas salieron, con qué números y por
- * cuánto, y sacar el resumen del día. En Impresos se escogen uno o varios
- * días de una bodega y se carga el camión con ellos de un solo
- * (cargarDias). "Uno por uno" vuelve a las tarjetas de cada pedido
- * (?vista=lista).
+ * las de un día. En Impreso y Cargado cada cuadro es un manifiesto (las
+ * facturas de un día de una bodega, MAN-COP-00012): cuántas salieron, con
+ * qué números y por cuánto, y sus hojas (sublistas y resumen,
+ * hojasManifiesto). En Impresos se escogen uno o varios manifiestos de una
+ * bodega y se carga el camión con ellos de un solo (cargarDias). "Uno por
+ * uno" vuelve a las tarjetas de cada pedido (?vista=lista).
  */
 class ListPedidos extends ListRecords
 {
@@ -81,7 +83,7 @@ class ListPedidos extends ListRecords
      */
     public const CARGADO = 'cargado';
 
-    /** Cuadros que se ven de entrada; "Ver más días" suma otros tantos. */
+    /** Cuadros que se ven de entrada; "Ver más" suma otros tantos. */
     private const CUADROS = 12;
 
     protected static string $resource = PedidoResource::class;
@@ -107,6 +109,13 @@ class ListPedidos extends ListRecords
      * @var array<string, array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>}>
      */
     private array $yaCalculadas = [];
+
+    /**
+     * Los manifiestos ya buscados en esta petición (el modal de sus hojas los pide varias veces).
+     *
+     * @var array<int, Manifiesto|null>
+     */
+    private array $manifiestos = [];
 
     protected function getHeaderActions(): array
     {
@@ -185,9 +194,10 @@ class ListPedidos extends ListRecords
 
     /**
      * "Ver" de un cuadro: las tarjetas de ese día (y esa bodega), con los
-     * filtros de siempre (Fecha en Por imprimir, Facturada el en Impreso y Cargado).
+     * filtros de siempre (Fecha en Pendiente y Por imprimir; en Impreso y
+     * Cargado, su manifiesto o, si no tiene, Facturada el).
      */
-    public function verDia(string $dia, int|string $bodega): void
+    public function verDia(string $dia, int|string $bodega, int|string|null $manifiesto = null): void
     {
         $dia = Periodo::dia($dia);
 
@@ -198,7 +208,12 @@ class ListPedidos extends ListRecords
         $filtros = $this->tableFilters ?? [];
 
         if (in_array($this->activeTab, [EstadoPedido::Impreso->value, self::CARGADO], true)) {
-            $filtros['facturada'] = ['el' => $dia];
+            if (is_numeric($manifiesto)) {
+                $filtros['manifiesto'] = ['value' => (string) $manifiesto];
+                $filtros['facturada'] = ['el' => null];
+            } else {
+                $filtros['facturada'] = ['el' => $dia];
+            }
         } else {
             $filtros['fecha'] = ['desde' => $dia, 'hasta' => $dia];
         }
@@ -299,33 +314,37 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Hojas del día" de un cuadro de Impreso o Cargado: la sublista de
-     * productos, la de facturas (de todo el día, de una ruta o de un
-     * vendedor) y el resumen para cuadrar, en un modal con la hoja como papel
-     * y "Imprimir o guardar PDF".
+     * "Hojas" de un cuadro de Impreso o Cargado (argumento manifiesto): la
+     * sublista de productos, la de facturas (de todo el manifiesto, de una
+     * ruta o de un vendedor) y el resumen para cuadrar, en un modal con la
+     * hoja como papel y "Imprimir o guardar PDF".
      */
-    public function hojasDiaAction(): Action
+    public function hojasManifiestoAction(): Action
     {
-        return Action::make('hojasDia')
+        return Action::make('hojasManifiesto')
             ->visible(fn (): bool => Gate::allows('viewAny', Factura::class))
-            ->modalHeading(fn (array $arguments): string => 'Hojas del '.ResumenDelDia::fechaLarga(Periodo::dia($arguments['dia'] ?? null) ?? today()->toDateString()))
-            ->modalDescription('Escoja la hoja y de qué sacarla: todo el día, una ruta o un vendedor. Para el PDF, en la ventana de imprimir escoja «Guardar como PDF».')
+            ->modalHeading(fn (array $arguments): string => 'Manifiesto '.($this->manifiesto($arguments)?->codigo ?? ''))
+            ->modalDescription(function (array $arguments): string {
+                $manifiesto = $this->manifiesto($arguments);
+
+                return ($manifiesto === null ? '' : mb_ucfirst(ResumenDelDia::fechaLarga($manifiesto->fecha->toDateString())).' · '.$manifiesto->bodega->nombre.'. ')
+                    .'Escoja la hoja y de qué sacarla: todo el manifiesto, una ruta o un vendedor. Para el PDF, en la ventana de imprimir escoja «Guardar como PDF».';
+            })
             ->modalIcon(Heroicon::OutlinedDocumentText)
             ->modalWidth(Width::SevenExtraLarge)
             ->modalContent(function (array $arguments): Hoja {
-                $dia = Periodo::dia($arguments['dia'] ?? null) ?? today()->toDateString();
-                $bodega = is_numeric($arguments['bodega'] ?? null) ? (int) $arguments['bodega'] : null;
+                $manifiesto = $this->manifiesto($arguments) ?? abort(404);
                 $usuario = Acceso::usuario();
-                $datos = ['dia' => $dia, 'bodega' => $bodega, 'embebido' => 1];
+                $url = fn (string $hoja): string => route('manifiestos.hoja', ['manifiesto' => $manifiesto->id, 'hoja' => $hoja, 'embebido' => 1]);
 
                 return view('filament.reportes.hojas', [
                     'hojas' => [
-                        ['clave' => 'productos', 'nombre' => 'Sublista de productos', 'url' => route('facturas.sublista', [...$datos, 'hoja' => 'productos']), 'filtra' => true],
-                        ['clave' => 'facturas', 'nombre' => 'Sublista de facturas', 'url' => route('facturas.sublista', [...$datos, 'hoja' => 'facturas']), 'filtra' => true],
-                        ['clave' => 'resumen', 'nombre' => 'Resumen del día', 'url' => route('facturas.resumen-dia', $datos), 'filtra' => false],
+                        ['clave' => 'productos', 'nombre' => 'Sublista de productos', 'url' => $url('productos'), 'filtra' => true],
+                        ['clave' => 'facturas', 'nombre' => 'Sublista de facturas', 'url' => $url('facturas'), 'filtra' => true],
+                        ['clave' => 'resumen', 'nombre' => 'Resumen del manifiesto', 'url' => $url('resumen'), 'filtra' => false],
                     ],
                     'hoja'     => 'productos',
-                    'opciones' => $usuario === null ? [] : Sublista::opcionesDelDia($usuario, $dia, $bodega),
+                    'opciones' => $usuario === null ? [] : Sublista::opcionesDelManifiesto($usuario, $manifiesto),
                     'marco'    => VistaImpresion::MARCO,
                 ]);
             })
@@ -337,6 +356,23 @@ class ListPedidos extends ListRecords
                     ->icon(Heroicon::OutlinedPrinter)
                     ->alpineClickHandler("document.getElementById('".VistaImpresion::MARCO."')?.contentWindow?.print()"),
             ]);
+    }
+
+    /**
+     * El manifiesto de los argumentos de una acción, si el usuario lo ve.
+     *
+     * @param array<string, mixed> $arguments
+     */
+    private function manifiesto(array $arguments): ?Manifiesto
+    {
+        $usuario = Acceso::usuario();
+        $id = $arguments['manifiesto'] ?? null;
+
+        if ($usuario === null || ! is_numeric($id)) {
+            return null;
+        }
+
+        return $this->manifiestos[(int) $id] ??= Manifiesto::query()->visiblesPara($usuario)->with('bodega')->find((int) $id);
     }
 
     /**
@@ -406,7 +442,7 @@ class ListPedidos extends ListRecords
                 $facturas = $carga['bodega'] === null ? [] : CargaForm::deLosDias($carga['bodega'], $carga['dias'], $fecha)->modelKeys();
 
                 if ($facturas === []) {
-                    Notification::make()->title('Esos días ya no tienen facturas para cargar.')->warning()->send();
+                    Notification::make()->title('Esos manifiestos ya no tienen facturas para cargar.')->warning()->send();
                     $action->halt();
                 }
 
@@ -642,13 +678,20 @@ class ListPedidos extends ListRecords
         ksort($dias);
         $dias = array_values($dias);
         $facturas = $bodega === null ? new Collection : CargaForm::deLosDias($bodega, $dias);
+        /** @var array<string, string> $manifiestos */
+        $manifiestos = $bodega === null || $dias === [] ? [] : Manifiesto::query()
+            ->where('bodega_id', $bodega)
+            ->whereIn('fecha', $dias)
+            ->get(['fecha', 'codigo'])
+            ->mapWithKeys(fn (Manifiesto $manifiesto): array => [$manifiesto->fecha->toDateString() => $manifiesto->codigo])
+            ->all();
         $porDia = [];
 
         foreach ($dias as $dia) {
             $delDia = $facturas->filter(fn (Factura $factura): bool => $factura->fecha_emision->toDateString() === $dia);
             $porDia[] = [
                 'dia'     => $dia,
-                'titulo'  => mb_ucfirst(Carbon::parse($dia)->translatedFormat('l d/m/Y')),
+                'titulo'  => implode(' · ', array_filter([$manifiestos[$dia] ?? null, mb_ucfirst(Carbon::parse($dia)->translatedFormat('l d/m/Y'))])),
                 'cuantas' => $delDia->count(),
                 'total'   => round((float) $delDia->sum('total'), 2),
             ];
@@ -673,7 +716,8 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Cargar camión · 3 días · OCOTEPEQUE".
+     * "Cargar camión · MAN-COP-00012 · Miércoles 18/11/2026" o "Cargar
+     * camión · 3 manifiestos · OCOTEPEQUE".
      *
      * @param array<string, mixed> $arguments
      */
@@ -683,7 +727,7 @@ class ListPedidos extends ListRecords
         $dias = count($carga['dias']);
 
         return 'Cargar camión'
-            .($dias === 1 ? ' · '.mb_strtolower($carga['porDia'][0]['titulo']) : ' · '.$dias.' días')
+            .($dias === 1 ? ' · '.$carga['porDia'][0]['titulo'] : ' · '.$dias.' manifiestos')
             .(Acceso::veTodo() && $carga['nombre'] !== '' ? ' · '.$carga['nombre'] : '');
     }
 

@@ -23,6 +23,7 @@ use App\Models\Bodega;
 use App\Models\Cai;
 use App\Models\Cliente;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\User;
@@ -605,21 +606,28 @@ test('Por imprimir e Impresos se ven por día: Imprimir las N de un día, Ver lo
         ->and($impresas[0]->cuantas)->toBe(2)
         ->and([$impresas[0]->desde, $impresas[0]->hasta])->toBe($numeros);
 
+    // Las dos van en el manifiesto de hoy de la bodega, el primero.
+    $manifiesto = Manifiesto::query()->sole();
+
+    expect([$manifiesto->codigo, $manifiesto->fecha->toDateString()])->toBe(['MAN-COP-00001', today()->toDateString()])
+        ->and([$impresas[0]->manifiestoId, $impresas[0]->manifiesto])->toBe([$manifiesto->id, 'MAN-COP-00001'])
+        ->and(Factura::query()->pluck('manifiesto_id')->unique()->values()->all())->toBe([$manifiesto->id]);
+
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
-        ->assertSee('Hojas del día')
-        ->call('verDia', today()->toDateString(), $this->bodega->id)
+        ->assertSee(['MAN-COP-00001', 'Hojas'])
+        ->call('verDia', today()->toDateString(), $this->bodega->id, $manifiesto->id)
         ->assertCanSeeTableRecords([$ayerUno, $ayerDos]);
 
-    // El resumen del día: las dos facturas y el total de las vigentes.
-    $this->get(route('facturas.resumen-dia', ['dia' => today()->toDateString(), 'bodega' => $this->bodega->id]))
+    // El resumen del manifiesto: las dos facturas y el total de las vigentes.
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'resumen']))
         ->assertOk()
-        ->assertSeeInOrder($numeros)
+        ->assertSeeInOrder(['MAN-COP-00001', 'Resumen del manifiesto', ...$numeros])
         ->assertSee('Total de las 2 vigentes');
 
     // El vendedor no ve el resumen.
     $this->actingAs($this->vendedor)
-        ->get(route('facturas.resumen-dia', ['dia' => today()->toDateString()]))
+        ->get(route('manifiestos.hoja', [$manifiesto, 'resumen']))
         ->assertForbidden();
 });
 
@@ -644,17 +652,25 @@ test('la factura que sustituye a una anulada cuenta el día en que se imprime; l
         [today()->subDay()->toDateString(), 0, 1, 0, 0.0],
     ]);
 
+    // Cada una en el manifiesto de su día: ayer el 1, hoy el 2.
+    $deAyer = Manifiesto::query()->whereDate('fecha', today()->subDay())->sole();
+    $deHoy = Manifiesto::query()->whereDate('fecha', today())->sole();
+
+    expect([$deAyer->numero, $deHoy->numero])->toBe([1, 2])
+        ->and([$anulada->fresh()?->manifiesto_id, $nueva->manifiesto_id])->toBe([$deAyer->id, $deHoy->id]);
+
     $this->actingAs($this->encargado);
 
-    // Hoy: la nueva dice a cuál sustituye y de qué día es.
-    $this->get(route('facturas.resumen-dia', ['dia' => today()->toDateString(), 'bodega' => $this->bodega->id]))
+    // Hoy: la nueva dice a cuál sustituye y de qué manifiesto es.
+    $this->get(route('manifiestos.hoja', [$deHoy, 'resumen']))
         ->assertOk()
-        ->assertSee("sustituye a {$anulada->numero} (del ".today()->subDay()->format('d/m').')');
+        ->assertSee("Sustituye a <span class=\"numero\">{$anulada->numero}</span> ({$deAyer->codigo}, ".today()->subDay()->format('d/m').')', false);
 
     // Ayer: la anulada, cuándo se anuló, cuál la sustituye y por qué.
-    $this->get(route('facturas.resumen-dia', ['dia' => today()->subDay()->toDateString(), 'bodega' => $this->bodega->id]))
+    $this->get(route('manifiestos.hoja', [$deAyer, 'resumen']))
         ->assertOk()
-        ->assertSee('Anulada el '.today()->subDay()->format('d/m'))
-        ->assertSee("la sustituye {$nueva->numero} (del ".today()->format('d/m').')')
+        ->assertSee('ANULADA')
+        ->assertSee(' el '.today()->subDay()->format('d/m'))
+        ->assertSee("La sustituye <span class=\"numero\">{$nueva->numero}</span> ({$deHoy->codigo}, ".today()->format('d/m').')', false)
         ->assertSee('PEDIDO CORREGIDO: NO HABÍA EN BODEGA');
 });

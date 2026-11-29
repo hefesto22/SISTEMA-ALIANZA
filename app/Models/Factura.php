@@ -28,6 +28,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $pedido_id
  * @property int $bodega_id
+ * @property int|null $manifiesto_id el manifiesto del día y la bodega en que se emitió
  * @property int $cai_id
  * @property string $numero
  * @property int $correlativo
@@ -58,6 +59,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Pedido $pedido
  * @property-read Bodega $bodega
+ * @property-read Manifiesto|null $manifiesto
  * @property-read Cai $autorizacion
  * @property-read Factura|null $reemplazaA
  * @property-read Factura|null $reemplazo
@@ -116,6 +118,16 @@ class Factura extends Model
     public function bodega(): BelongsTo
     {
         return $this->belongsTo(Bodega::class);
+    }
+
+    /**
+     * El manifiesto del día y la bodega en que se emitió (MAN-COP-00012).
+     *
+     * @return BelongsTo<Manifiesto, $this>
+     */
+    public function manifiesto(): BelongsTo
+    {
+        return $this->belongsTo(Manifiesto::class);
     }
 
     /**

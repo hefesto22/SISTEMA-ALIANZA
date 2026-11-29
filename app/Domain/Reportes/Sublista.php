@@ -6,38 +6,39 @@ namespace App\Domain\Reportes;
 
 use App\Domain\Facturacion\DiaDeFacturacion;
 use App\Domain\Facturacion\ResumenDelDia;
-use App\Models\Bodega;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Ruta;
 use App\Models\User;
-use Carbon\CarbonImmutable;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
- * Sublistas de un día de facturas ("Hojas del día" de las pestañas Impreso y
- * Cargado de Pedidos), para tabular, cargar el camión y verificar la entrega:
+ * Sublistas de un manifiesto (las facturas de un día de una bodega: "Hojas"
+ * de los cuadros de Pedidos > Impreso y Cargado), para tabular, cargar el
+ * camión y verificar la entrega:
  *  - de productos: un renglón por producto con lo que se cobra, en cajas y en
  *    unidades sueltas (cada una en su columna), y su total con ISV;
  *  - de facturas: por ruta, con el cliente, el vendedor y el total, y el
  *    subtotal de cada ruta.
  * Los regalos de las promociones no se suman: van aparte (bonificaciones),
- * con cuántas facturas los llevan. Solo las facturas vigentes del día y la
- * bodega que el usuario ve (las anuladas no salen; se dice cuántas); se puede
- * sacar de todo el día, de una ruta ("ruta:3") o de un vendedor
- * ("vendedor:7"). Las opciones del filtro son las rutas y vendedores que
- * tienen facturas ese día.
+ * con cuántas facturas los llevan. Solo las facturas vigentes del manifiesto
+ * que el usuario ve y que van en el camión: las anuladas no salen y las
+ * ventas en bodega que el cliente se llevó tampoco (se dice cuántas). Se
+ * puede sacar de todo el manifiesto, de una ruta ("ruta:3") o de un vendedor
+ * ("vendedor:7"); las opciones del filtro son las rutas y vendedores que
+ * tienen facturas en él.
  *
- * Hoja: App\Http\Controllers\SublistaController.
+ * Hoja: App\Http\Controllers\ManifiestoController.
  *
  * @phpstan-type SublistaCajas list<array{sigla: string, cantidad: int}>
  * @phpstan-type SublistaProducto array{codigo: string, descripcion: string, udc: string, cajas: SublistaCajas, unidades: int, total: float, facturas: int}
  * @phpstan-type SublistaFactura array{numero: string, cliente: string, codigo: string, vendedor: string, total: float, regalo: bool}
  * @phpstan-type SublistaRuta array{ruta: string, facturas: list<SublistaFactura>, total: float}
  * @phpstan-type SublistaDatos array{
+ *     manifiesto: string,
  *     dia: string,
  *     fecha: string,
  *     fechaCorta: string,
@@ -57,6 +58,7 @@ use Illuminate\Support\Str;
  *     unidadesRegalo: int,
  *     total: float,
  *     anuladas: int,
+ *     enBodega: int,
  *     numeros: string|null,
  *     opciones: array{rutas: array<string, string>, vendedores: array<string, string>},
  * }
@@ -66,12 +68,11 @@ final class Sublista
     /**
      * @return SublistaDatos
      */
-    public static function delDia(User $usuario, string $dia, ?int $bodegaId, ?string $filtro): array
+    public static function delManifiesto(User $usuario, Manifiesto $manifiesto, ?string $filtro): array
     {
-        $delDia = Factura::query()
+        $todas = Factura::query()
             ->visiblesPara($usuario)
-            ->whereDate('facturas.fecha_emision', $dia)
-            ->when($bodegaId !== null, fn (Builder $query): Builder => $query->where('facturas.bodega_id', $bodegaId))
+            ->where('facturas.manifiesto_id', $manifiesto->id)
             ->with([
                 'pedido.cliente:id,codigo,nombre',
                 'pedido.vendedor:id,name,codigo',
@@ -82,8 +83,10 @@ final class Sublista
             ->orderBy('facturas.numero')
             ->get();
 
-        $anuladas = $delDia->filter(fn (Factura $factura): bool => $factura->estaAnulada())->count();
-        $vigentes = $delDia->reject(fn (Factura $factura): bool => $factura->estaAnulada())->values();
+        $anuladas = $todas->filter(fn (Factura $factura): bool => $factura->estaAnulada())->count();
+        $vigentes = $todas->reject(fn (Factura $factura): bool => $factura->estaAnulada())->values();
+        $enBodega = $vigentes->filter(fn (Factura $factura): bool => $factura->pedido->se_lo_lleva)->count();
+        $vigentes = $vigentes->reject(fn (Factura $factura): bool => $factura->pedido->se_lo_lleva)->values();
         $opciones = self::opciones($vigentes);
         $filtro = self::filtroValido($filtro, $opciones);
         $facturas = $vigentes->filter(fn (Factura $factura): bool => self::pasa($factura->pedido, $filtro))->values();
@@ -91,12 +94,14 @@ final class Sublista
         [$productos, $regalos] = self::productos($facturas);
         $primera = $facturas->first();
         $ultima = $facturas->last();
+        $dia = $manifiesto->fecha->toDateString();
 
         return [
+            'manifiesto'     => $manifiesto->codigo,
             'dia'            => $dia,
             'fecha'          => ResumenDelDia::fechaLarga($dia),
-            'fechaCorta'     => CarbonImmutable::parse($dia)->format('d/m/Y'),
-            'bodega'         => $bodegaId === null ? 'Todas las bodegas' : (string) Bodega::query()->whereKey($bodegaId)->value('nombre'),
+            'fechaCorta'     => $manifiesto->fecha->format('d/m/Y'),
+            'bodega'         => $manifiesto->bodega->nombre,
             'filtro'         => $filtro,
             'filtroNombre'   => $filtro === null ? 'Todas las rutas' : ($opciones['rutas'][$filtro] ?? $opciones['vendedores'][$filtro] ?? ''),
             'rutas'          => self::porRuta($facturas),
@@ -112,31 +117,31 @@ final class Sublista
             'unidadesRegalo' => (int) array_sum(array_column($regalos, 'unidades')),
             'total'          => round((float) $facturas->sum('total'), 2),
             'anuladas'       => $anuladas,
+            'enBodega'       => $enBodega,
             'numeros'        => $primera === null || $ultima === null ? null : DiaDeFacturacion::rango((string) $primera->numero, (string) $ultima->numero),
             'opciones'       => $opciones,
         ];
     }
 
     /**
-     * Solo las opciones del filtro de un día (para el modal "Hojas del día").
+     * Solo las opciones del filtro de un manifiesto (para el modal de sus hojas).
      *
      * @return array{rutas: array<string, string>, vendedores: array<string, string>}
      */
-    public static function opcionesDelDia(User $usuario, string $dia, ?int $bodegaId): array
+    public static function opcionesDelManifiesto(User $usuario, Manifiesto $manifiesto): array
     {
         $facturas = Factura::query()
             ->visiblesPara($usuario)
-            ->whereDate('facturas.fecha_emision', $dia)
-            ->when($bodegaId !== null, fn (Builder $query): Builder => $query->where('facturas.bodega_id', $bodegaId))
+            ->where('facturas.manifiesto_id', $manifiesto->id)
             ->with(['pedido.vendedor:id,name,codigo', 'pedido.ruta.bodega'])
             ->get()
-            ->reject(fn (Factura $factura): bool => $factura->estaAnulada());
+            ->reject(fn (Factura $factura): bool => $factura->estaAnulada() || $factura->pedido->se_lo_lleva);
 
         return self::opciones($facturas);
     }
 
     /**
-     * Las rutas y vendedores que tienen facturas ese día, para escoger uno:
+     * Las rutas y vendedores que tienen facturas en el manifiesto, para escoger uno:
      * ["ruta:3" => "Ruta CO2", "vendedor:7" => "HO46 · MARLON …"].
      *
      * @param Collection<int, Factura> $facturas
@@ -166,7 +171,7 @@ final class Sublista
     }
 
     /**
-     * El filtro si es uno de los que hay ese día; si no, ninguno (todo el día).
+     * El filtro si es uno de los que hay en el manifiesto; si no, ninguno (todo).
      *
      * @param array{rutas: array<string, string>, vendedores: array<string, string>} $opciones
      */

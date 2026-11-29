@@ -18,6 +18,8 @@ use Carbon\CarbonImmutable;
  *    nueva cuenta el día en que se imprimió). De las vigentes, cuántas
  *    quedan $sinCargar en un camión (App\Domain\Cargas\FacturasParaCargar);
  *    las demás ya van en una carga o su día ya salió en su ruta (cargadas()).
+ *    Cada uno es un manifiesto: $manifiestoId y su código ($manifiesto,
+ *    MAN-COP-00012).
  */
 final readonly class DiaDeFacturacion
 {
@@ -35,6 +37,8 @@ final readonly class DiaDeFacturacion
         public ?string $hasta = null,
         public int $sustituciones = 0,
         public int $sinCargar = 0,
+        public ?int $manifiestoId = null,
+        public ?string $manifiesto = null,
     ) {}
 
     /**

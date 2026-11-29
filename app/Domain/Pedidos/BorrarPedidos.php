@@ -14,6 +14,7 @@ use App\Models\ComisionFactura;
 use App\Models\Devolucion;
 use App\Models\Existencia;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\MovimientoInventario;
 use App\Models\Pedido;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,6 +35,7 @@ use Illuminate\Support\Facades\DB;
  *    un periodo de comisiones cerrado. Salen de las cargas del camión (la
  *    carga que se queda sin facturas se borra). Una factura de un CAI del
  *    SAR no se borra nunca: se anula.
+ *  - El manifiesto que se queda sin facturas se borra.
  *  - Los CAI de prueba (facturas y notas de crédito) vuelven a su primer
  *    número libre y, si ya no queda ningún pedido, la numeración de los
  *    pedidos empieza otra vez en 1.
@@ -128,9 +130,13 @@ final class BorrarPedidos
                 ...Factura::query()->whereIn('pedido_id', $ids)->distinct()->pluck('cai_id')->all(),
                 ...Devolucion::query()->whereIn('pedido_id', $ids)->whereNotNull('cai_id')->distinct()->pluck('cai_id')->all(),
             ])));
+            $manifiestos = Factura::query()->whereIn('pedido_id', $ids)->whereNotNull('manifiesto_id')->distinct()->pluck('manifiesto_id')->all();
             $this->quitarDeCargas($ids);
             $facturas = (int) Factura::query()->whereIn('pedido_id', $ids)->delete();
             $pedidos = (int) Pedido::query()->whereKey($ids)->delete();
+
+            // El manifiesto que se queda sin facturas se borra (el número queda libre si era el último).
+            Manifiesto::query()->whereKey($manifiestos)->whereDoesntHave('facturas')->delete();
 
             $this->reiniciarNumeros($cais);
 

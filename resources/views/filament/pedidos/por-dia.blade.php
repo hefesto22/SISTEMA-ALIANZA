@@ -6,14 +6,15 @@
         de la bodega para apartarlo; ListPedidos::alistoDiaAction) · Validar los N
         (todos de un solo, del más viejo al más nuevo; ListPedidos::validarDiaAction).
       - Por imprimir: Ver (las tarjetas de ese día) · Imprimir las N (modal con la vista previa).
-      - Impreso (los días con facturas por cargar): Ver · Hojas del día (la
+      - Impreso (los manifiestos con facturas por cargar; cada cuadro es el
+        manifiesto de un día de una bodega, MAN-COP-00012): Ver · Hojas (la
         sublista de productos, la de facturas y el resumen para cuadrar;
-        ListPedidos::hojasDiaAction) · Cargar camión (las facturas de ese día
-        que todavía se pueden cargar; ListPedidos::cargarDiasAction). Cada
-        cuadro dice cuántas van cargadas y cuántas faltan, y trae una casilla:
-        se marcan varios días de una bodega y la barra de abajo carga el
-        camión con todos.
-      - Cargado (los días con facturas que ya van en una carga): Ver · Hojas del día.
+        ListPedidos::hojasManifiestoAction) · Cargar camión (las facturas del
+        manifiesto que todavía se pueden cargar; ListPedidos::cargarDiasAction).
+        Cada cuadro dice cuántas van cargadas y cuántas faltan, y trae una
+        casilla: se marcan varios manifiestos de una bodega y la barra de abajo
+        carga el camión con todos.
+      - Cargado (los manifiestos con facturas que ya van en una carga): Ver · Hojas.
     Por día la tabla no se dibuja y con ella no salen los modales de las
     acciones: aquí se ponen (x-filament-actions::modals).
     Datos: ListPedidos::datosPorDia().
@@ -54,6 +55,8 @@
     .pd-bodega { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--primary-600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .dark .pd-bodega { color: var(--primary-400); }
     .pd-dia { font-size: 1.05rem; font-weight: 700; line-height: 1.3; }
+    .pd-manifiesto { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.02rem; font-weight: 700; letter-spacing: 0.01em; line-height: 1.3; }
+    .pd-cuando { font-size: 0.8rem; font-weight: 500; color: var(--pd-tenue); font-variant-numeric: tabular-nums; }
     .pd-fecha { margin-inline-start: 0.35rem; font-size: 0.85rem; font-weight: 500; color: var(--pd-tenue); font-variant-numeric: tabular-nums; }
     .pd-hoy { margin-inline-start: auto; flex: none; font-size: 0.7rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; color: var(--primary-600); background: color-mix(in oklab, var(--primary-500) 14%, transparent); }
     .dark .pd-hoy { color: var(--primary-400); }
@@ -116,7 +119,7 @@
                 const dias = this.escogidos.length;
                 const facturas = this.marcados().reduce((suma, i) => suma + Number(i.dataset.cuantas), 0);
 
-                return (dias === 1 ? '1 día' : dias + ' días') + ' · ' + (facturas === 1 ? '1 factura' : facturas.toLocaleString('es-HN') + ' facturas') + ' para cargar';
+                return (dias === 1 ? '1 manifiesto' : dias + ' manifiestos') + ' · ' + (facturas === 1 ? '1 factura' : facturas.toLocaleString('es-HN') + ' facturas') + ' para cargar';
             },
             detalle() {
                 const marcados = this.marcados().sort((a, b) => a.value.localeCompare(b.value));
@@ -143,8 +146,8 @@
         @if ($porDia)
             <p class="pd-ayuda">
                 {{ match (true) {
-                    $cargados => 'Los días que ya tienen facturas en una carga del camión (o ya entregadas), por el día en que se emitieron.',
-                    $impresos => 'Los días que tienen facturas por cargar en el camión, por el día en que se emitieron: cuántas, por cuánto y con qué números.'.($cargar ? ' Marque uno o varios días para cargar el camión de un solo.' : ''),
+                    $cargados => 'Los manifiestos que ya tienen facturas en una carga del camión (o ya entregadas). Cada bodega abre uno por día, solo, con su número.',
+                    $impresos => 'Un manifiesto por día y bodega con las facturas que se imprimieron: cuántas, por cuánto, con qué números y cuántas faltan de cargar en el camión.'.($cargar ? ' Marque uno o varios para cargar el camión de un solo.' : ''),
                     $porValidar => 'Los pedidos por validar, por el día del pedido: saque la hoja de alisto para apartar lo de un día y valídelos todos de un solo. Para revisar o cambiar uno, use Uno por uno.',
                     default => 'Los pedidos listos para imprimir, por el día del pedido: imprima todas las de un día de un solo.',
                 } }}
@@ -167,6 +170,7 @@
                         $argumentos = \Illuminate\Support\Js::from(['dia' => $d->dia->format('Y-m-d'), 'bodega' => $d->bodegaId]);
                         $valor = $d->dia->format('Y-m-d').'|'.$d->bodegaId;
                         $pendientes = $d->sinCargar;
+                        $conManifiesto = $impresos && $d->manifiesto !== null;
                     @endphp
                     <article @class(['pd-cuadro', 'hoy' => $d->dia->isToday()]) wire:key="cuadro-{{ $d->clave() }}">
                         <header class="pd-cabeza">
@@ -178,21 +182,31 @@
                                         value="{{ $valor }}"
                                         x-model="escogidos"
                                         data-cuantas="{{ $pendientes }}"
-                                        data-corto="{{ $d->dia->format('d/m') }}"
+                                        data-corto="{{ $d->manifiesto ?? $d->dia->format('d/m') }}"
                                         data-bodega="{{ $veTodo ? $d->bodega : '' }}"
                                         @if ($pendientes === 0)
                                             disabled
-                                            title="Ya no quedan facturas de este día para cargar"
+                                            title="Ya no quedan facturas de este manifiesto para cargar"
                                         @else
                                             x-bind:disabled="otra({{ $d->bodegaId }})"
-                                            x-bind:title="otra({{ $d->bodegaId }}) ? 'Una carga lleva facturas de una sola bodega' : 'Escoger este día para cargar el camión'"
+                                            x-bind:title="otra({{ $d->bodegaId }}) ? 'Una carga lleva facturas de una sola bodega' : 'Escoger este manifiesto para cargar el camión'"
                                         @endif
                                     >
                                     <span class="pd-titulos">
                                         @if ($veTodo)
                                             <span class="pd-bodega" title="{{ $d->bodega }}">{{ $d->bodega }}</span>
                                         @endif
+                                        @if ($conManifiesto)
+                                            <span class="pd-manifiesto">{{ $d->manifiesto }}</span>
+                                            <span class="pd-cuando">{{ $d->nombre() }} · {{ $d->dia->format('d/m/Y') }}</span>
+                                        @else
+                                            @if ($conManifiesto)
+                                        <span class="pd-manifiesto">{{ $d->manifiesto }}</span>
+                                        <span class="pd-cuando">{{ $d->nombre() }} · {{ $d->dia->format('d/m/Y') }}</span>
+                                    @else
                                         <span class="pd-dia">{{ $d->nombre() }}<span class="pd-fecha">{{ $d->dia->format('d/m/Y') }}</span></span>
+                                    @endif
+                                        @endif
                                     </span>
                                 </label>
                             @else
@@ -252,12 +266,12 @@
 
                         <footer class="pd-pie">
                             <div class="pd-secundarios">
-                                <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-eye" wire:click="verDia('{{ $d->dia->format('Y-m-d') }}', {{ $d->bodegaId }})">
+                                <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-eye" wire:click="verDia('{{ $d->dia->format('Y-m-d') }}', {{ $d->bodegaId }}, {{ $d->manifiestoId ?? 'null' }})">
                                     Ver
                                 </x-filament::button>
-                                @if ($impresos && $resumen)
-                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasDia', {{ $argumentos }})">
-                                        Hojas del día
+                                @if ($conManifiesto && $resumen)
+                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasManifiesto', {{ \Illuminate\Support\Js::from(['manifiesto' => $d->manifiestoId]) }})" title="Sublista de productos, sublista de facturas y resumen del manifiesto">
+                                        Hojas
                                     </x-filament::button>
                                 @elseif ($porValidar && $valida)
                                     <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-clipboard-document-list" wire:click="mountAction('alistoDia', {{ $argumentos }})">
@@ -303,13 +317,13 @@
             @if ($hayMas)
                 <div class="pd-mas">
                     <x-filament::button color="gray" outlined icon="heroicon-o-chevron-down" wire:click="masDias">
-                        Ver más días
+                        {{ $impresos ? 'Ver más manifiestos' : 'Ver más días' }}
                     </x-filament::button>
                 </div>
             @endif
         @endif
 
-        {{-- Por día no se dibuja la tabla, que es la que trae los modales de las acciones (Hoja de alisto, Validar, Imprimir, Hojas del día). --}}
+        {{-- Por día no se dibuja la tabla, que es la que trae los modales de las acciones (Hoja de alisto, Validar, Imprimir, Hojas). --}}
         <x-filament-actions::modals />
     @endif
 </div>

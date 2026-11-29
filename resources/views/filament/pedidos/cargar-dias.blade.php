@@ -1,7 +1,7 @@
 {{--
     Arriba del modal "Cargar camión" de Impresos (ListPedidos::cargarDiasAction):
-    cuántas facturas lleva de cada día escogido (las que todavía se pueden
-    cargar) y con cuánto sale. Abajo del modal van quién sale, la fecha y el camión.
+    cuántas facturas lleva de cada manifiesto escogido (un día de la bodega;
+    las que todavía se pueden cargar) y con cuánto sale. Abajo del modal van quién sale, la fecha y el camión.
     Datos: $carga = ListPedidos::paraCargar().
 --}}
 @php
@@ -25,7 +25,7 @@
 <div class="cd">
     @if ($carga['cuantas'] === 0)
         <div class="cd-nada">
-            Esos días ya no tienen facturas para cargar: las que quedan ya van en otra carga o su día ya salió en su ruta.
+            Esos manifiestos ya no tienen facturas para cargar: las que quedan ya van en otra carga o su día ya salió en su ruta.
         </div>
     @else
         <ul class="cd-dias">
@@ -46,6 +46,6 @@
                 <span>{{ $carga['cuantas'] === 1 ? '1 factura' : number_format($carga['cuantas']).' facturas' }} · {{ lempiras($carga['total']) }}</span>
             </li>
         </ul>
-        <p class="cd-ayuda">Lleva todas las de esos días que no van en otra carga. Para dejar alguna, use «Escoger una por una».</p>
+        <p class="cd-ayuda">Lleva todas las de esos manifiestos que no van en otra carga. Para dejar alguna, use «Escoger una por una».</p>
     @endif
 </div>

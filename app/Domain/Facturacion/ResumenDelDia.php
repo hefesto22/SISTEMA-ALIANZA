@@ -4,30 +4,31 @@ declare(strict_types=1);
 
 namespace App\Domain\Facturacion;
 
-use App\Models\Bodega;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\User;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Resumen de las facturas de un día (y una bodega), para cuadrar: todas las
- * que se emitieron ese día en el orden de su número, con el total de las
- * vigentes. Las anuladas salen en la lista (su número se usó ese día) pero
- * no suman; cada una dice cuándo se anuló y cuál la sustituye, y la que
- * sustituye dice a cuál (con su día, si es de otro). Solo lo que el usuario
- * ve (Factura::visiblesPara).
+ * Resumen de las facturas de un manifiesto (un día de una bodega), para
+ * cuadrar: todas las que se emitieron ese día en el orden de su número, con
+ * el total de las vigentes, lo exento, lo gravado y el ISV. Las anuladas
+ * salen en la lista (su número se usó ese día) pero no suman; cada una dice
+ * cuándo se anuló y cuál la sustituye, y la que sustituye dice a cuál (con
+ * su manifiesto, si es de otro día). Solo lo que el usuario ve
+ * (Factura::visiblesPara).
  *
- * Hoja: App\Http\Controllers\ResumenDiaController.
+ * Hoja: App\Http\Controllers\ManifiestoController (?hoja=resumen).
  */
 final class ResumenDelDia
 {
     /**
      * @return array{
+     *     manifiesto: string,
      *     dia: string,
      *     fecha: string,
+     *     fechaCorta: string,
      *     bodega: string,
-     *     variasBodegas: bool,
      *     facturas: list<Factura>,
      *     vigentes: int,
      *     anuladas: int,
@@ -40,30 +41,32 @@ final class ResumenDelDia
      *     numeros: string|null,
      * }
      */
-    public static function datos(User $usuario, string $dia, ?int $bodegaId): array
+    public static function delManifiesto(User $usuario, Manifiesto $manifiesto): array
     {
         $facturas = Factura::query()
             ->visiblesPara($usuario)
-            ->whereDate('facturas.fecha_emision', $dia)
-            ->when($bodegaId !== null, fn (Builder $query): Builder => $query->where('facturas.bodega_id', $bodegaId))
+            ->where('facturas.manifiesto_id', $manifiesto->id)
             ->with([
                 'pedido:id,numero,vendedor_id',
-                'pedido.vendedor:id,name',
-                'reemplazo:id,reemplaza_a_id,numero,fecha_emision',
-                'reemplazaA:id,numero,fecha_emision',
-                'bodega:id,nombre',
+                'pedido.vendedor:id,name,codigo',
+                'reemplazo:id,reemplaza_a_id,numero,fecha_emision,manifiesto_id',
+                'reemplazo.manifiesto:id,codigo',
+                'reemplazaA:id,numero,fecha_emision,manifiesto_id',
+                'reemplazaA.manifiesto:id,codigo',
             ])
             ->orderBy('facturas.numero')
             ->get();
 
         $vigentes = $facturas->reject(fn (Factura $factura): bool => $factura->estaAnulada());
         $suma = fn (string $campo): float => round((float) $vigentes->sum($campo), 2);
+        $dia = $manifiesto->fecha->toDateString();
 
         return [
+            'manifiesto'    => $manifiesto->codigo,
             'dia'           => $dia,
             'fecha'         => self::fechaLarga($dia),
-            'bodega'        => $bodegaId === null ? 'Todas las bodegas' : (string) Bodega::query()->whereKey($bodegaId)->value('nombre'),
-            'variasBodegas' => $facturas->pluck('bodega_id')->unique()->count() > 1,
+            'fechaCorta'    => $manifiesto->fecha->format('d/m/Y'),
+            'bodega'        => $manifiesto->bodega->nombre,
             'facturas'      => array_values($facturas->all()),
             'vigentes'      => $vigentes->count(),
             'anuladas'      => $facturas->count() - $vigentes->count(),

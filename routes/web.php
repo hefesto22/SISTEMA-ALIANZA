@@ -26,8 +26,7 @@ use App\Http\Controllers\ImprimirOrdenDeCambioController;
 use App\Http\Controllers\ImprimirPedidoController;
 use App\Http\Controllers\ImprimirPedidosController;
 use App\Http\Controllers\ImprimirReporteController;
-use App\Http\Controllers\ResumenDiaController;
-use App\Http\Controllers\SublistaController;
+use App\Http\Controllers\ManifiestoController;
 use App\Http\Controllers\VistaPreviaFacturaController;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -53,13 +52,11 @@ Route::middleware(['panel:admin', Authenticate::class, AuthenticateSession::clas
     Route::get('alisto/pedidos', HojaDeAlistoController::class)
         ->name('pedidos.alisto');
 
-    // Resumen de las facturas de un día (?dia=2026-11-18&bodega=2), para cuadrar.
-    Route::get('facturas/resumen-dia', ResumenDiaController::class)
-        ->name('facturas.resumen-dia');
-
-    // Sublista de productos o de facturas de un día (?dia=&bodega=&hoja=productos|facturas&filtro=ruta:3|vendedor:7).
-    Route::get('facturas/sublista', SublistaController::class)
-        ->name('facturas.sublista');
+    // Hojas de un manifiesto (las facturas de un día de una bodega): sublista de
+    // productos o de facturas (&filtro=ruta:3|vendedor:7) y el resumen para cuadrar.
+    Route::get('manifiestos/{manifiesto}/{hoja}', ManifiestoController::class)
+        ->whereIn('hoja', array_keys(ManifiestoController::HOJAS))
+        ->name('manifiestos.hoja');
 
     // Nota de crédito o constancia de una devolución.
     Route::get('devoluciones/{devolucion}/imprimir', ImprimirDevolucionController::class)

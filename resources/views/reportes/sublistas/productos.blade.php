@@ -4,8 +4,8 @@
     columna, y el total con ISV; abajo el total general. En papel lleva una
     columna «Recib.» para anotar lo que se recibió y una casilla para ir
     marcando. Los regalos de las promociones van aparte (no están sumados).
-    Hoja: resources/views/reportes/sublista.blade.php (SublistaController, ?hoja=productos).
-    Datos: $d = App\Domain\Reportes\Sublista::delDia().
+    Hoja: resources/views/reportes/sublista.blade.php (ManifiestoController, hoja productos).
+    Datos: $d = App\Domain\Reportes\Sublista::delManifiesto().
 --}}
 @php
     /** @var array<string, mixed> $d */
@@ -23,11 +23,11 @@
 <section class="seccion">
     <h2>
         Productos
-        <small>Lo que se cobra en las {{ number_format($d['facturas']) }} {{ $d['facturas'] === 1 ? 'factura' : 'facturas' }}{{ $regalos === [] ? '' : '; las bonificaciones van aparte, abajo' }}</small>
+        <small>Lo que se cobra en {{ $d['facturas'] === 1 ? 'la factura' : 'las '.number_format($d['facturas']).' facturas' }} del manifiesto{{ $regalos === [] ? '' : '; las bonificaciones van aparte, abajo' }}</small>
     </h2>
 
     @if ($productos === [])
-        <div class="vacio">No hay facturas vigentes {{ $d['filtro'] === null ? 'ese día' : 'de '.$d['filtroNombre'].' ese día' }}.</div>
+        <div class="vacio">No hay facturas vigentes para el camión {{ $d['filtro'] === null ? 'en este manifiesto' : 'de '.$d['filtroNombre'].' en este manifiesto' }}.</div>
     @else
         <div class="sl-ancha">
             <table class="sl">
@@ -70,6 +70,12 @@
                 </tfoot>
             </table>
         </div>
+    @endif
+    @if ($d['enBodega'] > 0 || $d['anuladas'] > 0)
+        <p class="nota">Fuera de esta hoja: {{ implode(' y ', array_filter([
+            $d['anuladas'] > 0 ? ($d['anuladas'] === 1 ? '1 anulada' : $d['anuladas'].' anuladas') : null,
+            $d['enBodega'] > 0 ? ($d['enBodega'] === 1 ? '1 venta en bodega (el cliente se la llevó)' : $d['enBodega'].' ventas en bodega (el cliente se las llevó)') : null,
+        ])) }}.</p>
     @endif
 </section>
 

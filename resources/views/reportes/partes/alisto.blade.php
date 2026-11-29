@@ -47,10 +47,10 @@
 @endphp
 
 <style>
-    .sl .al-para { display: block; margin-top: 3px; font-size: 10px; line-height: 1.45; color: var(--sl-tenue); }
+    .sl .al-para { display: block; margin-top: 3px; font-size: 9.5px; font-weight: 400; line-height: 1.45; color: var(--tenue); }
     .sl .al-para span + span::before { content: " · "; color: #cbd5e1; }
     .sl td.al-falto { width: 4.2rem; }
-    .bodega { margin: 18px 0 8px; padding: 6px 10px; font-size: 13px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #fff; background: var(--sl-azul); border-radius: 4px; }
+    .bodega { margin: 18px 0 8px; padding: 6px 10px; font-size: 13px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #fff; background: var(--azul); border-radius: 4px; }
 </style>
 
 @forelse ($bodegas as $b)

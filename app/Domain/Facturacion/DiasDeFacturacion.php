@@ -9,6 +9,7 @@ use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
 use App\Models\Bodega;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -28,7 +29,8 @@ use stdClass;
  *    cuenta también las que se anularon después, porque sus números ya se
  *    usaron ese día. La que sustituye a una anulada cuenta el día en que se
  *    imprimió (lleva esa fecha y el número que seguía), aunque la anulada
- *    sea de un día antes. Dice cuántas quedan sin cargar en un camión y,
+ *    sea de un día antes. Cada cuadro es el manifiesto de ese día y esa
+ *    bodega (con su código). Dice cuántas quedan sin cargar en un camión y,
  *    para las pestañas Impreso y Cargado, solo trae los días que tienen
  *    facturas sin cargar ($cargadas = false) o ya cargadas (true). Las de
  *    ventas en bodega que el cliente se llevó no cuentan: no pasan por el
@@ -112,7 +114,8 @@ final class DiasDeFacturacion
                 .'COALESCE(SUM(GREATEST(facturas.impresiones - 1, 0)), 0) AS copias, '
                 .'MIN(facturas.numero) AS desde, MAX(facturas.numero) AS hasta, '
                 .'SUM(CASE WHEN facturas.estado = ? AND facturas.reemplaza_a_id IS NOT NULL THEN 1 ELSE 0 END) AS sustituciones, '
-                .'SUM(CASE WHEN por_cargar.id IS NULL THEN 0 ELSE 1 END) AS sin_cargar',
+                .'SUM(CASE WHEN por_cargar.id IS NULL THEN 0 ELSE 1 END) AS sin_cargar, '
+                .'MAX(facturas.manifiesto_id) AS manifiesto_id',
                 [$vigente, $vigente, $vigente, $vigente],
             )
             ->groupByRaw('DATE(facturas.fecha_emision), facturas.bodega_id');
@@ -127,15 +130,20 @@ final class DiasDeFacturacion
             ->get();
 
         $bodegas = self::bodegas($filas);
+        /** @var array<int, string> $manifiestos */
+        $manifiestos = Manifiesto::query()->whereKey($filas->pluck('manifiesto_id')->filter()->all())->pluck('codigo', 'id')->all();
         $dias = [];
 
         foreach ($filas->take($limite) as $fila) {
+            $manifiesto = $fila->manifiesto_id === null ? null : (int) $fila->manifiesto_id;
             $dias[] = new DiaDeFacturacion(
                 dia: CarbonImmutable::parse((string) $fila->dia),
                 bodegaId: (int) $fila->bodega_id,
                 bodega: $bodegas[(int) $fila->bodega_id] ?? '',
                 cuantas: (int) $fila->cuantas,
                 total: round((float) $fila->total, 2),
+                manifiestoId: $manifiesto,
+                manifiesto: $manifiesto === null ? null : ($manifiestos[$manifiesto] ?? null),
                 anuladas: (int) $fila->anuladas,
                 copias: (int) $fila->copias,
                 desde: (string) $fila->desde,

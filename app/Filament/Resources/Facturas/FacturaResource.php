@@ -10,6 +10,7 @@ use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Ruta;
 use BackedEnum;
@@ -71,6 +72,7 @@ class FacturaResource extends Resource
             'pedido.ruta:id,bodega_id,numero',
             'pedido.ruta.bodega:id,codigo,prefijo_ruta',
             'bodega:id,nombre',
+            'manifiesto:id,codigo',
             'reemplazaA:id,numero',
             'reemplazo:id,reemplaza_a_id,numero',
             'anulador:id,name',
@@ -113,6 +115,13 @@ class FacturaResource extends Resource
                     ->size(TextSize::Small)
                     ->color('gray')
                     ->visibleFrom('lg'),
+                TextColumn::make('manifiesto.codigo')
+                    ->label('Manifiesto')
+                    ->placeholder('—')
+                    ->fontFamily(FontFamily::Mono)
+                    ->size(TextSize::ExtraSmall)
+                    ->color('gray')
+                    ->visibleFrom('xl'),
                 TextColumn::make('ruta')
                     ->label('Ruta')
                     ->state(fn (Factura $record): ?string => $record->pedido->ruta?->codigo())
@@ -150,12 +159,16 @@ class FacturaResource extends Resource
             ->striped()
             ->paginated([25, 50, 100])
             ->defaultPaginationPageOption(25)
-            ->searchPlaceholder('Número de factura o pedido, cliente o RTN…')
+            ->searchPlaceholder('Número de factura, pedido o manifiesto, cliente o RTN…')
             ->filters([
                 SelectFilter::make('bodega_id')
                     ->label('Bodega')
                     ->relationship('bodega', 'nombre')
                     ->visible(fn (): bool => Acceso::veTodo()),
+                SelectFilter::make('manifiesto_id')
+                    ->label('Manifiesto')
+                    ->options(fn (): array => self::manifiestos())
+                    ->searchable(),
                 SelectFilter::make('ruta')
                     ->label('Ruta')
                     ->options(fn (): array => self::rutas())
@@ -230,7 +243,31 @@ class FacturaResource extends Resource
     }
 
     /**
-     * Número de factura o de pedido, cliente o RTN.
+     * Los manifiestos para el filtro, del más nuevo al más viejo:
+     * "MAN-COP-00012 · 18/11/2026" (bodega: los suyos).
+     *
+     * @return array<int, string>
+     */
+    private static function manifiestos(): array
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario === null) {
+            return [];
+        }
+
+        return Manifiesto::query()
+            ->visiblesPara($usuario)
+            ->orderByDesc('fecha')
+            ->orderByDesc('id')
+            ->limit(400)
+            ->get()
+            ->mapWithKeys(fn (Manifiesto $manifiesto): array => [$manifiesto->id => $manifiesto->etiqueta()])
+            ->all();
+    }
+
+    /**
+     * Número de factura, de pedido o de manifiesto, cliente o RTN.
      *
      * @param Builder<Model> $query
      *
@@ -244,7 +281,8 @@ class FacturaResource extends Resource
             ->where('facturas.numero', 'ilike', $like)
             ->orWhere('facturas.cliente_nombre', 'ilike', $like)
             ->orWhere('facturas.cliente_rtn', 'ilike', $like)
-            ->orWhereIn('facturas.pedido_id', Pedido::query()->where('numero', 'ilike', $like)->select('id')));
+            ->orWhereIn('facturas.pedido_id', Pedido::query()->where('numero', 'ilike', $like)->select('id'))
+            ->orWhereIn('facturas.manifiesto_id', Manifiesto::query()->where('codigo', 'ilike', $like)->select('id')));
     }
 
     /**

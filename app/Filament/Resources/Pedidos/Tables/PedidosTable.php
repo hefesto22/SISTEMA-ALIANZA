@@ -15,6 +15,7 @@ use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Cliente;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -147,6 +148,15 @@ class PedidosTable
                         ->when($data['el'] ?? null, fn (Builder $q, mixed $fecha): Builder => $q->whereHas('factura', fn (Builder $f): Builder => $f->whereDate('fecha_emision', $fecha))))
                     ->indicateUsing(fn (array $data): ?string => filled($data['el'] ?? null) ? 'Facturadas el '.self::dma($data['el']) : null)
                     ->visible(! $esVendedor),
+                // El "Ver" de un cuadro de Impreso o Cargado: las de la factura vigente de ese manifiesto.
+                SelectFilter::make('manifiesto')
+                    ->label('Manifiesto')
+                    ->options(fn (): array => self::manifiestos())
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                        ? $query->whereHas('factura', fn (Builder $f): Builder => $f->where('manifiesto_id', (int) $data['value']))
+                        : $query)
+                    ->visible(! $esVendedor),
             ])
             ->recordActions([
                 ViewAction::make()
@@ -243,7 +253,31 @@ class PedidosTable
     }
 
     /**
-     * Número de pedido o de factura, cliente (nombre o código) o vendedor.
+     * Los manifiestos de las bodegas que esta persona ve, del más nuevo al más
+     * viejo: "MAN-COP-00012 · 18/11/2026".
+     *
+     * @return array<int, string>
+     */
+    private static function manifiestos(): array
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario === null) {
+            return [];
+        }
+
+        return Manifiesto::query()
+            ->visiblesPara($usuario)
+            ->orderByDesc('fecha')
+            ->orderByDesc('id')
+            ->limit(400)
+            ->get()
+            ->mapWithKeys(fn (Manifiesto $manifiesto): array => [$manifiesto->id => $manifiesto->etiqueta()])
+            ->all();
+    }
+
+    /**
+     * Número de pedido, de factura o de manifiesto, cliente (nombre o código) o vendedor.
      *
      * @param Builder<Model> $query
      *
@@ -256,6 +290,7 @@ class PedidosTable
         return $query->where(function (Builder $q) use ($like): void {
             $q->where('numero', 'ilike', $like)
                 ->orWhereHas('facturas', fn (Builder $f): Builder => $f->where('numero', 'ilike', $like))
+                ->orWhereHas('facturas.manifiesto', fn (Builder $m): Builder => $m->where('codigo', 'ilike', $like))
                 ->orWhereHas('cliente', fn (Builder $c): Builder => $c->where('nombre', 'ilike', $like)->orWhere('codigo', 'ilike', $like))
                 ->orWhereHas('vendedor', fn (Builder $v): Builder => $v->where('name', 'ilike', $like)->orWhere('codigo', 'ilike', $like));
         });

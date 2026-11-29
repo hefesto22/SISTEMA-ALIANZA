@@ -3,8 +3,8 @@
     cada factura con el cliente, el vendedor y el total, y BONIF. si lleva
     regalos de promoción; al final de cada ruta su subtotal y abajo el total
     general. En papel, una casilla por factura para ir marcando.
-    Hoja: resources/views/reportes/sublista.blade.php (SublistaController, ?hoja=facturas).
-    Datos: $d = App\Domain\Reportes\Sublista::delDia().
+    Hoja: resources/views/reportes/sublista.blade.php (ManifiestoController, hoja facturas).
+    Datos: $d = App\Domain\Reportes\Sublista::delManifiesto().
 --}}
 @php
     /** @var array<string, mixed> $d */
@@ -15,11 +15,11 @@
 <section class="seccion">
     <h2>
         Facturas
-        <small>Vigentes{{ $d['numeros'] === null ? '' : ', números '.$d['numeros'] }}{{ $d['anuladas'] > 0 ? ' · las anuladas ('.$d['anuladas'].') no van' : '' }}</small>
+        <small>Las que van en el camión, por ruta{{ $d['anuladas'] > 0 ? ' · las anuladas ('.$d['anuladas'].') no van' : '' }}{{ $d['enBodega'] > 0 ? ' · ni las ventas en bodega ('.$d['enBodega'].')' : '' }}</small>
     </h2>
 
     @if ($rutas === [])
-        <div class="vacio">No hay facturas vigentes {{ $d['filtro'] === null ? 'ese día' : 'de '.$d['filtroNombre'].' ese día' }}.</div>
+        <div class="vacio">No hay facturas vigentes para el camión {{ $d['filtro'] === null ? 'en este manifiesto' : 'de '.$d['filtroNombre'].' en este manifiesto' }}.</div>
     @else
         <div class="sl-ancha">
             <table class="sl">

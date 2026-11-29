@@ -1,0 +1,287 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Pedidos\RecalcularPedido;
+use App\Domain\Pedidos\ValidarDespacho;
+use App\Domain\Reportes\Sublista;
+use App\Enums\EstadoPedido;
+use App\Enums\ModoImpresion;
+use App\Enums\Rol;
+use App\Filament\Resources\Facturas\Pages\ListFacturas;
+use App\Filament\Resources\Pedidos\Pages\ListPedidos;
+use App\Models\Bodega;
+use App\Models\Cliente;
+use App\Models\Factura;
+use App\Models\Manifiesto;
+use App\Models\Pedido;
+use App\Models\Presentacion;
+use App\Models\Producto;
+use App\Models\Promocion;
+use App\Models\Ruta;
+use App\Models\User;
+use Filament\Facades\Filament;
+use Livewire\Livewire;
+
+/**
+ * Manifiestos: cada bodega abre uno por día, solo, con la primera factura
+ * que imprime (MAN-COP-00001, MAN-COP-00002…). Sus hojas: la sublista de
+ * productos (cajas y unidades en su columna, los regalos aparte), la de
+ * facturas (por ruta, con subtotales), de todo, de una ruta o de un
+ * vendedor, y el resumen para cuadrar. Y la hoja de alisto con el mismo
+ * filtro.
+ */
+beforeEach(function (): void {
+    Filament::setCurrentPanel('admin');
+
+    $this->bodega = Bodega::factory()->create(['codigo' => 'COP']);
+    $this->admin = User::factory()->create();
+    $this->admin->assignRole(Rol::Administrador->value);
+    $this->encargado = User::factory()->create(['bodega_id' => $this->bodega->id]);
+    $this->encargado->assignRole(Rol::Bodega->value);
+    $this->ana = User::factory()->create(['bodega_id' => $this->bodega->id, 'name' => 'ANA PEREZ', 'codigo' => 'HO32']);
+    $this->ana->assignRole(Rol::Vendedor->value);
+    $this->marlon = User::factory()->create(['bodega_id' => $this->bodega->id, 'name' => 'MARLON HENRIQUEZ', 'codigo' => 'HO46']);
+    $this->marlon->assignRole(Rol::Vendedor->value);
+
+    // Jabón: UN y CJ12; 6+1 del mismo. Suavizante: solo UN.
+    $this->jabon = Producto::factory()->precio(8.0, 10.0)->conCaja(12)->create(['descripcion' => 'JABON DE PRUEBA']);
+    $this->suave = Producto::factory()->precio(5.0, 7.0)->create(['descripcion' => 'SUAVIZANTE DE PRUEBA']);
+    Promocion::factory()->para($this->jabon, $this->jabon)->state(['compra_unidades' => 6])->create();
+
+    $this->centro = Cliente::factory()->create(['bodega_id' => $this->bodega->id, 'nombre' => 'PULPERIA DEL CENTRO']);
+    $this->norte = Cliente::factory()->create(['bodega_id' => $this->bodega->id, 'nombre' => 'PULPERIA DEL NORTE']);
+    $this->r22 = Ruta::factory()->cubre($this->centro->municipio)->para($this->ana)->create(['bodega_id' => $this->bodega->id, 'numero' => 22, 'nombre' => 'Centro']);
+    $this->r30 = Ruta::factory()->cubre($this->norte->municipio)->para($this->marlon)->create(['bodega_id' => $this->bodega->id, 'numero' => 30, 'nombre' => 'Norte']);
+
+    facturacionLista();
+});
+
+/**
+ * @param list<array{0: int, 1: int}> $lineas [presentación, cantidad]
+ */
+function pedidoDeManifiesto(object $prueba, Cliente $cliente, User $vendedor, array $lineas): Pedido
+{
+    $pedido = Pedido::query()->create([
+        'bodega_id'   => $cliente->bodega_id,
+        'cliente_id'  => $cliente->id,
+        'vendedor_id' => $vendedor->id,
+        'fecha'       => now(),
+    ]);
+
+    foreach ($lineas as [$presentacion, $cantidad]) {
+        $pedido->items()->create(['producto_id' => Presentacion::query()->findOrFail($presentacion)->producto_id, 'presentacion_id' => $presentacion, 'cantidad' => $cantidad]);
+    }
+
+    return app(RecalcularPedido::class)->ejecutar($pedido);
+}
+
+/**
+ * Valida e imprime los pedidos y devuelve sus facturas.
+ *
+ * @param list<Pedido> $pedidos
+ *
+ * @return list<Factura>
+ */
+function imprimirParaManifiesto(object $prueba, array $pedidos): array
+{
+    foreach ($pedidos as $i => $pedido) {
+        $pedidos[$i] = app(ValidarDespacho::class)->ejecutar($pedido, [], $prueba->encargado);
+    }
+
+    imprimir($pedidos, $prueba->encargado, ModoImpresion::Originales);
+
+    return array_map(fn (Pedido $pedido): Factura => Factura::query()->where('pedido_id', $pedido->id)->sole(), $pedidos);
+}
+
+/**
+ * Tres facturas de hoy: la de ANA (ruta 22) lleva 1 CJ12 de jabón (12 UN: 2 de regalo) y 2 de suavizante;
+ * las de MARLON (ruta 30), 3 UN de jabón y 4 de suavizante, y 2 de suavizante.
+ *
+ * @return array{0: Factura, 1: Factura, 2: Factura}
+ */
+function facturasDeManifiesto(object $prueba): array
+{
+    [$ana, $marlon, $otra] = imprimirParaManifiesto($prueba, [
+        pedidoDeManifiesto($prueba, $prueba->centro, $prueba->ana, [[caja($prueba->jabon)->id, 1], [presentacion($prueba->suave)->id, 2]]),
+        pedidoDeManifiesto($prueba, $prueba->norte, $prueba->marlon, [[presentacion($prueba->jabon)->id, 3], [presentacion($prueba->suave)->id, 4]]),
+        pedidoDeManifiesto($prueba, $prueba->norte, $prueba->marlon, [[presentacion($prueba->suave)->id, 2]]),
+    ]);
+
+    return [$ana, $marlon, $otra];
+}
+
+test('cada bodega abre un manifiesto por día, solo, con su número seguido', function (): void {
+    $otraBodega = Bodega::factory()->create(['codigo' => 'OCO']);
+    $deOco = Cliente::factory()->create(['bodega_id' => $otraBodega->id]);
+    $vendedorOco = User::factory()->create(['bodega_id' => $otraBodega->id]);
+    $vendedorOco->assignRole(Rol::Vendedor->value);
+    $suave = fn (): array => [[presentacion($this->suave)->id, 1]];
+
+    // Anteayer y ayer en COP; hoy en COP (dos veces) y en OCO.
+    $this->travelTo(now()->subDays(2));
+    [$anteayer] = imprimirParaManifiesto($this, [pedidoDeManifiesto($this, $this->centro, $this->ana, $suave())]);
+    $this->travelBack();
+    $this->travelTo(now()->subDay());
+    [$ayer] = imprimirParaManifiesto($this, [pedidoDeManifiesto($this, $this->centro, $this->ana, $suave())]);
+    $this->travelBack();
+    [$hoyUno] = imprimirParaManifiesto($this, [pedidoDeManifiesto($this, $this->centro, $this->ana, $suave())]);
+    [$hoyDos] = imprimirParaManifiesto($this, [pedidoDeManifiesto($this, $this->norte, $this->marlon, $suave())]);
+    $this->encargado->update(['bodega_id' => $otraBodega->id]);
+    [$oco] = imprimirParaManifiesto($this, [pedidoDeManifiesto($this, $deOco, $vendedorOco, $suave())]);
+
+    $codigo = fn (Factura $factura): ?string => $factura->fresh()?->manifiesto?->codigo;
+
+    expect([$codigo($anteayer), $codigo($ayer), $codigo($hoyUno), $codigo($hoyDos), $codigo($oco)])
+        ->toBe(['MAN-COP-00001', 'MAN-COP-00002', 'MAN-COP-00003', 'MAN-COP-00003', 'MAN-OCO-00001'])
+        ->and(Manifiesto::query()->where('bodega_id', $this->bodega->id)->orderBy('numero')->get()->map(fn (Manifiesto $m): array => [$m->numero, $m->fecha->toDateString()])->all())
+        ->toBe([[1, today()->subDays(2)->toDateString()], [2, today()->subDay()->toDateString()], [3, today()->toDateString()]])
+        ->and(Manifiesto::delDia($this->bodega->id)->codigo)->toBe('MAN-COP-00003');
+});
+
+test('la sublista de productos lleva cajas y unidades en su columna y los regalos aparte; la de facturas va por ruta con subtotales', function (): void {
+    [$ana, $marlon, $otra] = facturasDeManifiesto($this);
+    $manifiesto = Manifiesto::query()->sole();
+
+    $d = Sublista::delManifiesto($this->admin, $manifiesto, null);
+    $productos = collect($d['productos'])->keyBy('descripcion');
+
+    expect([$d['manifiesto'], $d['facturas'], $d['clientes'], $d['vendedores'], $d['conRegalo'], $d['enBodega']])->toBe(['MAN-COP-00001', 3, 2, 2, 1, 0])
+        ->and($productos->keys()->all())->toBe(['JABON DE PRUEBA', 'SUAVIZANTE DE PRUEBA'])
+        // Jabón: 1 CJ12 de ANA y 3 UN de MARLON; sin el regalo.
+        ->and([$productos['JABON DE PRUEBA']['udc'], $productos['JABON DE PRUEBA']['cajas'], $productos['JABON DE PRUEBA']['unidades']])->toBe(['CJ12/UN', [['sigla' => 'CJ12', 'cantidad' => 1]], 3])
+        ->and([$productos['SUAVIZANTE DE PRUEBA']['udc'], $productos['SUAVIZANTE DE PRUEBA']['cajas'], $productos['SUAVIZANTE DE PRUEBA']['unidades']])->toBe(['UN', [], 8])
+        ->and([$d['cajas'], $d['unidades']])->toBe([1, 11])
+        // El regalo: 2 UN de jabón, en una factura.
+        ->and(array_map(fn (array $r): array => [$r['descripcion'], $r['unidades'], $r['facturas']], $d['regalos']))->toBe([['JABON DE PRUEBA', 2, 1]])
+        // Lo de los productos suma lo mismo que las facturas.
+        ->and(round(array_sum(array_column($d['productos'], 'total')), 2))->toBe($d['total'])
+        ->and($d['total'])->toBe(round($ana->total + $marlon->total + $otra->total, 2))
+        // Por ruta, con su subtotal.
+        ->and(array_map(fn (array $r): array => [$r['ruta'], array_column($r['facturas'], 'numero'), $r['total']], $d['rutas']))->toBe([
+            ['Ruta CO22 · CENTRO', [$ana->numero], round($ana->total, 2)],
+            ['Ruta CO30 · NORTE', [$marlon->numero, $otra->numero], round($marlon->total + $otra->total, 2)],
+        ])
+        ->and($d['opciones'])->toBe([
+            'rutas'      => ["ruta:{$this->r22->id}" => 'Ruta CO22 · CENTRO', "ruta:{$this->r30->id}" => 'Ruta CO30 · NORTE'],
+            'vendedores' => ["vendedor:{$this->ana->id}" => 'HO32 · ANA PEREZ', "vendedor:{$this->marlon->id}" => 'HO46 · MARLON HENRIQUEZ'],
+        ]);
+
+    // De una ruta: solo las de MARLON, sin regalos.
+    $norte = Sublista::delManifiesto($this->admin, $manifiesto, "ruta:{$this->r30->id}");
+
+    expect([$norte['facturas'], $norte['filtroNombre'], $norte['regalos'], $norte['total']])->toBe([2, 'Ruta CO30 · NORTE', [], round($marlon->total + $otra->total, 2)]);
+
+    // De un vendedor: solo la de ANA. Un filtro que no es de ese manifiesto: todo.
+    expect(Sublista::delManifiesto($this->admin, $manifiesto, "vendedor:{$this->ana->id}")['facturas'])->toBe(1)
+        ->and(Sublista::delManifiesto($this->admin, $manifiesto, 'ruta:999')['facturas'])->toBe(3);
+});
+
+test('la venta en bodega que el cliente se llevó no va en las sublistas del camión, pero sí en el resumen', function (): void {
+    [$ana] = facturasDeManifiesto($this);
+    $ana->pedido->forceFill(['se_lo_lleva' => true])->saveQuietly();
+    $manifiesto = Manifiesto::query()->sole();
+
+    $d = Sublista::delManifiesto($this->admin, $manifiesto, null);
+
+    expect([$d['facturas'], $d['enBodega'], $d['regalos']])->toBe([2, 1, []]);
+
+    $this->actingAs($this->encargado)
+        ->get(route('manifiestos.hoja', [$manifiesto, 'productos']))
+        ->assertOk()
+        ->assertSee('Fuera de esta hoja: 1 venta en bodega (el cliente se la llevó).');
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'resumen']))
+        ->assertOk()
+        ->assertSee($ana->numero)
+        ->assertSee('Total de las 3 vigentes');
+});
+
+test('las hojas salen con el manifiesto, totales, tablas y verificación; se filtran por ruta y solo las ve su bodega', function (): void {
+    [$ana, $marlon] = facturasDeManifiesto($this);
+    $manifiesto = Manifiesto::query()->sole();
+
+    $this->actingAs($this->encargado);
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'productos']))
+        ->assertOk()
+        ->assertSeeInOrder(['Sublista de productos', 'MAN-COP-00001', 'Total cajas', 'Total unidades', 'JABON DE PRUEBA', 'CJ12/UN', 'SUAVIZANTE DE PRUEBA', 'Total general', 'Bonificaciones', 'Verificación', 'Observaciones', 'Entregado por']);
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'facturas']))
+        ->assertOk()
+        ->assertSeeInOrder(['Sublista de facturas', 'MAN-COP-00001', 'Ruta CO22 · CENTRO', $ana->numero, 'BONIF.', 'Ruta CO30 · NORTE', $marlon->numero, 'Total general'])
+        ->assertSee('Todas las rutas');
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'facturas', 'filtro' => "ruta:{$this->r30->id}"]))
+        ->assertOk()
+        ->assertSee($marlon->numero)
+        ->assertDontSee($ana->numero);
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'resumen']))
+        ->assertOk()
+        ->assertSeeInOrder(['Resumen del manifiesto', 'MAN-COP-00001', $ana->numero, $marlon->numero, 'Total de las 3 vigentes', 'Cuadre', 'Total facturado']);
+
+    $this->get("/manifiestos/{$manifiesto->id}/otra")->assertNotFound();
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->assertSee('MAN-COP-00001')
+        ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
+        ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001', 'Sublista de productos', 'Sublista de facturas', 'Resumen del manifiesto', 'Ruta CO30 · NORTE', 'HO32 · ANA PEREZ']);
+
+    // El vendedor no las ve; el encargado de otra bodega, tampoco.
+    $this->actingAs($this->ana)
+        ->get(route('manifiestos.hoja', [$manifiesto, 'productos']))
+        ->assertForbidden();
+
+    $otro = User::factory()->create(['bodega_id' => Bodega::factory()->create()->id]);
+    $otro->assignRole(Rol::Bodega->value);
+
+    $this->actingAs($otro)
+        ->get(route('manifiestos.hoja', [$manifiesto, 'productos']))
+        ->assertNotFound();
+});
+
+test('"Ver" de un manifiesto deja sus pedidos y en Facturas se busca y se filtra por manifiesto', function (): void {
+    [$ana, $marlon, $otra] = facturasDeManifiesto($this);
+    $manifiesto = Manifiesto::query()->sole();
+
+    $this->actingAs($this->encargado);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->call('verDia', today()->toDateString(), $this->bodega->id, $manifiesto->id)
+        ->assertSet('vista', 'lista')
+        ->assertCanSeeTableRecords([$ana->pedido, $marlon->pedido, $otra->pedido]);
+
+    Livewire::test(ListFacturas::class)
+        ->searchTable('MAN-COP-00001')
+        ->assertCanSeeTableRecords([$ana, $marlon, $otra])
+        ->filterTable('manifiesto_id', $manifiesto->id)
+        ->assertCanSeeTableRecords([$ana, $marlon, $otra]);
+});
+
+test('la hoja de alisto se puede sacar de una ruta (la que va a llevar al facturar) o de un vendedor', function (): void {
+    $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($this->suave)->id, 2]]);
+    $deMarlon = pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->jabon)->id, 3]]);
+    $ids = $deAna->id.','.$deMarlon->id;
+
+    $this->actingAs($this->encargado);
+
+    $this->get(route('pedidos.alisto', ['ids' => $ids]))
+        ->assertOk()
+        ->assertSeeInOrder(['Hoja de alisto', 'Pedidos', 'Cajas', 'Unidades', 'Lo que se saca de la bodega'])
+        ->assertSee((string) $deAna->numero)
+        ->assertSee((string) $deMarlon->numero);
+
+    $this->get(route('pedidos.alisto', ['ids' => $ids, 'filtro' => "ruta:{$this->r30->id}"]))
+        ->assertOk()
+        ->assertSee('Ruta CO30 · NORTE')
+        ->assertSee((string) $deMarlon->numero)
+        ->assertDontSee((string) $deAna->numero);
+
+    $this->get(route('pedidos.alisto', ['ids' => $ids, 'filtro' => "vendedor:{$this->ana->id}"]))
+        ->assertOk()
+        ->assertSee((string) $deAna->numero)
+        ->assertDontSee((string) $deMarlon->numero);
+});

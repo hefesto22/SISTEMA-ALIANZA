@@ -1,10 +1,10 @@
 {{--
     Vista de impresión con opciones, dentro de un modal: arriba qué hoja
-    (si hay varias: Sublista de productos, de facturas, Resumen del día) y de
+    (si hay varias: Sublista de productos, de facturas, Resumen del manifiesto) y de
     qué sacarla (todo, una ruta o un vendedor); abajo la hoja como papel. Al
     cambiar algo se vuelve a cargar la hoja; "Imprimir o guardar PDF" del modal
     imprime este marco (App\Filament\Support\VistaImpresion::MARCO).
-    La usan ListPedidos::hojasDiaAction (Impreso y Cargado) y
+    La usan ListPedidos::hojasManifiestoAction (Impreso y Cargado) y
     HojaDeAlistoAction (Pendiente).
     Datos: $hojas (list<array{clave, nombre, url, filtra: bool}>, la url ya con
     embebido=1), $hoja (la que abre), $opciones (['rutas' => [clave =>

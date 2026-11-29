@@ -21,6 +21,7 @@ use App\Models\ComisionPeriodo;
 use App\Models\Devolucion;
 use App\Models\Existencia;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\MovimientoInventario;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
@@ -88,7 +89,8 @@ test('borra impresos y pendientes: lo que salió regresa, el kárdex cuadra y el
     expect(Existencia::de($this->bodega->id, $this->un->id))->toBe(5 + 48 - 6 + 2)
         ->and(Existencia::de($this->bodega->id, $this->cj48->id))->toBe(9)
         ->and(Factura::query()->orderBy('id')->pluck('estado')->all())->toBe([EstadoFactura::Anulada, EstadoFactura::Vigente])
-        ->and($this->cai->fresh()?->siguiente)->toBe($this->cai->rango_desde + 2);
+        ->and($this->cai->fresh()?->siguiente)->toBe($this->cai->rango_desde + 2)
+        ->and(Manifiesto::query()->count())->toBe(1);
 
     // Cada texto esperado no debe caber dentro de otro: el primero que coincide se queda con la línea.
     $this->artisan('pedidos:borrar')
@@ -104,6 +106,7 @@ test('borra impresos y pendientes: lo que salió regresa, el kárdex cuadra y el
     expect(Pedido::query()->count())->toBe(0)
         ->and(PedidoItem::query()->count())->toBe(0)
         ->and(Factura::query()->count())->toBe(0)
+        ->and(Manifiesto::query()->count())->toBe(0)
         ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(7)
         ->and(Existencia::de($this->bodega->id, $this->cj48->id))->toBe(10)
         ->and($kardex($this->un))->toBe([[TipoMovimiento::Compra, 5, 5], [TipoMovimiento::Ajuste, 2, 7]])
