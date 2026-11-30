@@ -27,6 +27,7 @@ use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\ViewColumn;
@@ -121,7 +122,8 @@ class PedidosTable
                     )
                     ->getOptionLabelFromRecordUsing(fn (Cliente $record): string => $record->etiqueta())
                     ->searchable(['nombre', 'codigo'])
-                    ->getSearchResultsUsing(fn (string $search): array => self::buscarClientes($search)),
+                    ->getSearchResultsUsing(fn (string $search): array => self::buscarClientes($search))
+                    ->modifyFormFieldUsing(fn (Select $field): Select => $field->searchDebounce(300)),
                 SelectFilter::make('bodega_id')
                     ->label('Bodega')
                     ->relationship('bodega', 'nombre')

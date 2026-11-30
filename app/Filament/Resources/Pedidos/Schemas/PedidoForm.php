@@ -107,14 +107,20 @@ class PedidoForm
                                     actual: $record instanceof Pedido ? $record->cliente_id : null,
                                 ),
                             )
-                            ->getOptionLabelFromRecordUsing(fn (Cliente $record): string => $record->etiqueta())
+                            // La lista va en dos renglones (nombre; código, municipio y dueño): con HTML,
+                            // todo lo del cliente va escapado.
+                            ->allowHtml()
+                            ->getOptionLabelFromRecordUsing(fn (Cliente $record): string => e($record->etiqueta()))
                             ->searchable(['nombre', 'codigo', 'rtn', 'identidad', 'propietario'])
-                            // Sin importar tildes: "belen" encuentra "BELÉN".
+                            // Sin importar tildes ("belen" encuentra "BELÉN") y sin esperar un segundo.
                             ->getSearchResultsUsing(fn (string $search, Get $get, ?Model $record): array => self::buscarClientes(
                                 $search,
                                 fueraDeRuta: (bool) $get('fuera_de_ruta'),
                                 actual: $record instanceof Pedido ? $record->cliente_id : null,
                             ))
+                            ->searchDebounce(300)
+                            ->searchingMessage('Buscando…')
+                            ->noSearchResultsMessage('Ningún cliente con ese nombre, código, RTN o DNI.')
                             ->searchPrompt('Escriba nombre, código, RTN o DNI')
                             ->placeholder('Buscar cliente…')
                             ->default(fn (): ?int => self::clienteDeLaUrl())
@@ -446,7 +452,8 @@ class PedidoForm
     /**
      * Los clientes que puede escoger (clientesVisibles) que tienen cada
      * palabra buscada en el nombre del negocio, el del cliente, el código,
-     * el RTN o el DNI, sin importar tildes.
+     * el RTN o el DNI, sin importar tildes. Los primeros 25, cada uno en
+     * dos renglones (opcionCliente).
      *
      * @return array<int, string>
      */
@@ -456,10 +463,30 @@ class PedidoForm
 
         return Busqueda::en($query, ['clientes.nombre', 'clientes.propietario', 'clientes.codigo', 'clientes.rtn', 'clientes.identidad'], $search)
             ->orderBy('nombre')
-            ->limit(50)
-            ->get()
-            ->mapWithKeys(fn (Cliente $cliente): array => [$cliente->id => $cliente->etiqueta()])
+            ->limit(25)
+            ->get(['clientes.id', 'clientes.codigo', 'clientes.nombre', 'clientes.propietario', 'clientes.rtn', 'clientes.identidad', 'clientes.municipio_id'])
+            ->mapWithKeys(fn (Cliente $cliente): array => [$cliente->id => self::opcionCliente($cliente)])
             ->all();
+    }
+
+    /**
+     * Un cliente en la lista del buscador: el nombre del negocio arriba y,
+     * abajo y más chico, el código, el municipio y el nombre del cliente (y
+     * si le faltan el RTN o el DNI). Todo escapado: va como HTML.
+     */
+    private static function opcionCliente(Cliente $cliente): string
+    {
+        $detalle = collect([$cliente->codigo, $cliente->municipio?->nombre, $cliente->propietario])
+            ->filter(fn (?string $parte): bool => filled($parte))
+            ->map(fn (?string $parte): string => e((string) $parte))
+            ->implode(' · ');
+
+        if (! Receptor::tieneDatos($cliente)) {
+            $detalle .= ' · <span style="color: var(--warning-600)">sin RTN ni DNI</span>';
+        }
+
+        return '<span style="display: block; font-weight: 600; line-height: 1.3">'.e($cliente->nombre).'</span>'
+            .'<span style="display: block; margin-top: 0.1rem; font-size: 0.75rem; line-height: 1.35; color: var(--gray-500)">'.$detalle.'</span>';
     }
 
     /**
