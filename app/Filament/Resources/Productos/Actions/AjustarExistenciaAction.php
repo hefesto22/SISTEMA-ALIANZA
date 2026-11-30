@@ -53,8 +53,8 @@ final class AjustarExistenciaAction
             ->modalSubmitActionLabel('Guardar conteo')
             ->fillForm(fn (Producto $record): array => self::conteo($record, Acceso::veTodo() ? null : Acceso::usuario()?->bodega_id))
             ->schema(fn (Producto $record): array => [
-                self::campoBodega(fn (Get $get): ?Producto => $record),
-                self::hayAhora(fn (Get $get): ?Producto => $record),
+                self::campoBodega(fn (Get $get): Producto => $record),
+                self::hayAhora(fn (Get $get): Producto => $record),
                 Grid::make(['default' => 2])->schema(self::campos($record)),
                 self::motivo(),
             ])
