@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Pedidos;
 
+use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\SalidaDePedido;
 use App\Enums\EstadoPedido;
@@ -17,7 +18,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Bodega confirma qué sale de cada línea. Lo que no hay se baja (hasta 0)
  * y el pedido se recalcula: eso es lo que le llega al cliente. Después de
- * esto el pedido queda Por imprimir.
+ * esto el pedido queda Por imprimir. Si el cliente debe una venta a
+ * crédito, no se valida hasta que termine de pagar (CuentaDelCliente).
  *
  * Precio (Configuración): el del día del despacho, o el del pedido salvo que
  * ya quede por debajo del costo (ahí el de hoy, para no vender a pérdida).
@@ -53,6 +55,9 @@ final class ValidarDespacho
             if (! $pedido->estaPendiente()) {
                 throw new ReglaNegocioException("El pedido {$pedido->numero} ya está {$pedido->estado->getLabel()}; no se puede validar otra vez.");
             }
+
+            // Al cliente que debe una venta a crédito no se le despacha nada hasta que termine de pagar.
+            CuentaDelCliente::asegurarQuePuedeComprar($pedido->cliente_id, $pedido->id, tambienPedidos: false);
 
             AjustarLineas::aplicar($pedido, $despachado, faltaSaleCompleta: true, nuevas: $nuevas);
 

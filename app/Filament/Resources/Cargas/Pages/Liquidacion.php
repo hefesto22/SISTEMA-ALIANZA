@@ -77,7 +77,7 @@ class Liquidacion extends Page
     /**
      * El último cuadre y de qué datos salió (dentro de la misma petición se pide varias veces).
      *
-     * @var array{facturas: int, entregadas: int, salio: float, entregado: float, no_entregado: float, anuladas: float, devuelto: float, debe_traer: float, efectivo: float, cheques: float, transferencias: float, trajo: float, diferencia: float}|null
+     * @var array{facturas: int, entregadas: int, salio: float, entregado: float, credito: float, no_entregado: float, anuladas: float, devuelto: float, debe_traer: float, efectivo: float, cheques: float, transferencias: float, trajo: float, diferencia: float}|null
      */
     private ?array $cuenta = null;
 
@@ -359,7 +359,7 @@ class Liquidacion extends Page
     /**
      * El cuadre con lo que va en el formulario.
      *
-     * @return array{facturas: int, entregadas: int, salio: float, entregado: float, no_entregado: float, anuladas: float, devuelto: float, debe_traer: float, efectivo: float, cheques: float, transferencias: float, trajo: float, diferencia: float}
+     * @return array{facturas: int, entregadas: int, salio: float, entregado: float, credito: float, no_entregado: float, anuladas: float, devuelto: float, debe_traer: float, efectivo: float, cheques: float, transferencias: float, trajo: float, diferencia: float}
      */
     public function cuenta(): array
     {
@@ -598,7 +598,7 @@ class Liquidacion extends Page
                 'id'       => $factura->id,
                 'corto'    => HojaDeCarga::corto($factura->numero),
                 'cliente'  => $factura->cliente_nombre,
-                'detalle'  => ($ruta !== null ? $ruta.' · ' : '').($municipio !== null ? $municipio.' · ' : '').'vendió '.$factura->pedido->vendedor->name,
+                'detalle'  => ($factura->a_credito ? 'A CRÉDITO (no se cobra) · ' : '').($ruta !== null ? $ruta.' · ' : '').($municipio !== null ? $municipio.' · ' : '').'vendió '.$factura->pedido->vendedor->name,
                 'devuelto' => $devueltas[$factura->id] ?? '',
                 'monto'    => $factura->total,
                 'entrega'  => CuentaCarga::ENTREGADA,

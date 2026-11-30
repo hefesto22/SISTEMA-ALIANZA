@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
+use App\Enums\EstadoPedido;
 use App\Models\Pedido;
 use App\Models\User;
 use Illuminate\Auth\Access\HandlesAuthorization;
@@ -66,6 +67,15 @@ class PedidoPolicy
     public function corregir(User $user, Pedido $pedido): bool
     {
         return $pedido->estaValidado() && $pedido->seCorrigeTodavia() && $this->leTocaABodega($user, $pedido);
+    }
+
+    /**
+     * Pasarlo a crédito o a contado: bodega o administración, antes de
+     * imprimir su factura (pendiente o por imprimir).
+     */
+    public function cambiarCondicion(User $user, Pedido $pedido): bool
+    {
+        return in_array($pedido->estado, [EstadoPedido::Pendiente, EstadoPedido::PorImprimir], true) && $this->leTocaABodega($user, $pedido);
     }
 
     /**

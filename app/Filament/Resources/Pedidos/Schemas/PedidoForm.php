@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Pedidos\Schemas;
 
+use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\VentaEnBodega;
 use App\Domain\Precios\CalculadoraPrecio;
@@ -21,6 +22,7 @@ use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\Promocion;
 use App\Models\User;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -35,6 +37,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
 
 /**
  * Preventa: el vendedor escoge el cliente y agrega productos, cada uno en
@@ -50,6 +53,11 @@ use Illuminate\Database\Eloquent\Model;
  * al vendedor si la agrega) y el total estimado ya trae el descuento. El
  * regalo de las gratis no se escribe: se avisa y se agrega solo al guardar
  * (bonificación). Si no hay promociones, el formulario queda como siempre.
+ *
+ * Venta a crédito: se marca debajo del cliente (30 días de plazo; sin
+ * marcar, al contado). Al cliente que debe una venta a crédito, o tiene otro
+ * pedido a crédito sin facturar, no se le vende: se avisa al escogerlo y no
+ * se guarda (CuentaDelCliente::impedimento).
  *
  * Venta en bodega (mayoreo): el usuario de bodega puede quedar como
  * vendedor (él le vende al cliente que llega a la bodega). Entonces sale
@@ -96,6 +104,18 @@ class PedidoForm
                                 ->extraModalWindowAttributes(['class' => 'modal-telefono'])
                                 ->fillForm(fn (Select $component): ?array => self::clienteNuevoDesde($component)))
                             ->createOptionUsing(fn (array $data): int => (int) Cliente::query()->create(ClienteForm::completar($data))->getKey())
+                            // Al que debe una venta a crédito (o tiene otro pedido a crédito sin facturar) no se le vende.
+                            ->live()
+                            ->helperText(fn (mixed $state, ?Model $record): ?HtmlString => self::avisoDeCredito($state, $record))
+                            ->rules([
+                                fn (?Model $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                                    $impedimento = is_numeric($value) ? CuentaDelCliente::impedimento((int) $value, $record instanceof Pedido ? $record->id : null) : null;
+
+                                    if ($impedimento !== null) {
+                                        $fail($impedimento);
+                                    }
+                                },
+                            ])
                             ->columnSpanFull(),
                         Toggle::make('fuera_de_ruta')
                             ->label('El cliente no es de mi ruta')
@@ -158,6 +178,11 @@ class PedidoForm
                             ->label('Fecha')
                             ->default(now())
                             ->required(),
+                        Toggle::make('a_credito')
+                            ->label('Venta a crédito')
+                            ->helperText('Plazo de '.CuentaDelCliente::PLAZO.' días para pagar. Si no se marca, es al contado. Mientras deba, al cliente no se le vende otra vez.')
+                            ->default(false)
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Venta en bodega')
@@ -347,6 +372,17 @@ class PedidoForm
         $bodega = $cliente->makeGetUtility()('bodega_id');
 
         return ['bodega_id' => is_numeric($bodega) ? (int) $bodega : null];
+    }
+
+    /**
+     * Debajo del cliente, en rojo, por qué no se le puede vender (debe una
+     * venta a crédito o tiene otro pedido a crédito sin facturar).
+     */
+    private static function avisoDeCredito(mixed $cliente, ?Model $pedido): ?HtmlString
+    {
+        $impedimento = is_numeric($cliente) ? CuentaDelCliente::impedimento((int) $cliente, $pedido instanceof Pedido ? $pedido->id : null) : null;
+
+        return $impedimento === null ? null : new HtmlString('<span style="color: var(--danger-600); font-weight: 600">'.e($impedimento).'</span>');
     }
 
     /**

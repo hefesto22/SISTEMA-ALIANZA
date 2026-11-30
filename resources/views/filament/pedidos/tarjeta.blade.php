@@ -39,6 +39,8 @@
         .dark .pt-pill.impreso { color: var(--success-400); }
         .dark .pt-pill.cargado { color: var(--primary-400); }
         .dark .pt-pill.fuera { color: var(--danger-400); }
+        .pt-pill.credito { color: var(--warning-700); border-color: color-mix(in oklab, var(--warning-500) 55%, transparent); background: color-mix(in oklab, var(--warning-500) 16%, transparent); }
+        .dark .pt-pill.credito { color: var(--warning-400); }
         .pt-tiempo { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.78rem; color: var(--pt-tenue); }
         .pt-tiempo svg { width: 0.9rem; height: 0.9rem; }
         .pt-codigo { font-size: 0.8rem; line-height: 1.45; color: var(--pt-tenue); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -90,6 +92,10 @@
 
         @if ($pedido->fuera_de_ruta)
             <span class="pt-pill fuera" title="{{ $pedido->motivo_fuera_ruta }}">Fuera de ruta</span>
+        @endif
+
+        @if ($pedido->a_credito)
+            <span class="pt-pill credito" title="Venta a crédito: {{ \App\Domain\Creditos\CuentaDelCliente::PLAZO }} días para pagar{{ $factura?->vence_el ? ' · vence el '.$factura->vence_el->format('d/m/Y') : '' }}">Crédito</span>
         @endif
 
         @if ($pedido->en_bodega)

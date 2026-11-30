@@ -53,6 +53,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $motivo_fuera_ruta
  * @property bool $en_bodega
  * @property bool $se_lo_lleva
+ * @property bool $a_credito venta a crédito (30 días); sin marcar, al contado
  * @property float $descuento_mayoreo_porcentaje
  * @property float $descuento_mayoreo
  * @property float $subtotal
@@ -96,6 +97,7 @@ class Pedido extends Model
         'motivo_fuera_ruta',
         'en_bodega',
         'se_lo_lleva',
+        'a_credito',
         'descuento_mayoreo_porcentaje',
     ];
 
@@ -105,6 +107,7 @@ class Pedido extends Model
         'fuera_de_ruta'                => false,
         'en_bodega'                    => false,
         'se_lo_lleva'                  => false,
+        'a_credito'                    => false,
         'descuento_mayoreo_porcentaje' => 0,
         'descuento_mayoreo'            => 0,
         'impresiones'                  => 0,
@@ -121,6 +124,7 @@ class Pedido extends Model
             'fuera_de_ruta'                => 'boolean',
             'en_bodega'                    => 'boolean',
             'se_lo_lleva'                  => 'boolean',
+            'a_credito'                    => 'boolean',
             'descuento_mayoreo_porcentaje' => 'float',
             'descuento_mayoreo'            => 'float',
             'subtotal'                     => 'float',

@@ -40,7 +40,7 @@ final class HojaDeCarga
      *     bodega: string,
      *     sale: string,
      *     liquidada: bool,
-     *     facturas: list<array{id: int, numero: string, corto: string, cliente: string, municipio: string|null, vendio: string, ruta: string|null, pedido: string, pedido_id: int, total: float, vigente: bool, salio: bool, estado: EntregaFactura, nota: string|null, devoluciones: list<string>}>,
+     *     facturas: list<array{id: int, numero: string, corto: string, cliente: string, municipio: string|null, vendio: string, ruta: string|null, pedido: string, pedido_id: int, total: float, credito: bool, vence: string|null, vigente: bool, salio: bool, estado: EntregaFactura, nota: string|null, devoluciones: list<string>}>,
      *     cuantas: int,
      *     total: float,
      *     productos: list<array{codigo: string, descripcion: string, cajas: list<array{cantidad: int, sigla: string}>, unidades: int, suelta: string, regalo: string|null, cambio: string|null}>,
@@ -48,7 +48,8 @@ final class HojaDeCarga
      *     cheques: list<array{factura: string|null, banco: string|null, referencia: string|null, monto: float}>,
      *     transferencias: list<array{factura: string|null, banco: string|null, referencia: string|null, monto: float}>,
      *     devoluciones: list<array{numero: string, factura: string|null, cliente: string, tipo: string, credito: bool, total: float}>,
-     *     cuenta: array{salio: float, entregado: float, no_entregado: float, devuelto: float, debe_traer: float, efectivo: float, cheques: float, transferencias: float, trajo: float, diferencia: float, texto: string, color: string}|null,
+     *     credito: float,
+     *     cuenta: array{salio: float, entregado: float, credito: float, no_entregado: float, devuelto: float, debe_traer: float, efectivo: float, cheques: float, transferencias: float, trajo: float, diferencia: float, texto: string, color: string}|null,
      *     nota: string|null,
      *     liquido: string|null,
      *     liquidada_el: string|null
@@ -106,6 +107,8 @@ final class HojaDeCarga
                 'pedido'       => (string) $pedido->numero,
                 'pedido_id'    => $pedido->id,
                 'total'        => round($factura->total, 2),
+                'credito'      => $factura->a_credito,
+                'vence'        => $factura->vence_el?->format('d/m/Y'),
                 'vigente'      => $vigente,
                 'salio'        => $salio,
                 'estado'       => $renglon->estado,
@@ -124,6 +127,7 @@ final class HojaDeCarga
             'facturas'       => $facturas,
             'cuantas'        => $cuantas,
             'total'          => round($carga->total_carga, 2),
+            'credito'        => round(array_sum(array_map(fn (array $f): float => $f['salio'] && $f['credito'] ? $f['total'] : 0.0, $facturas)), 2),
             'productos'      => self::productos($carga),
             'cambios'        => self::cambios($carga),
             'cheques'        => self::pagos($carga, CargaPago::CHEQUE),
@@ -367,7 +371,7 @@ final class HojaDeCarga
     /**
      * Las cifras que se guardaron al liquidar (null si va en ruta).
      *
-     * @return array{salio: float, entregado: float, no_entregado: float, devuelto: float, debe_traer: float, efectivo: float, cheques: float, transferencias: float, trajo: float, diferencia: float, texto: string, color: string}|null
+     * @return array{salio: float, entregado: float, credito: float, no_entregado: float, devuelto: float, debe_traer: float, efectivo: float, cheques: float, transferencias: float, trajo: float, diferencia: float, texto: string, color: string}|null
      */
     private static function cuenta(Carga $carga): ?array
     {
@@ -378,6 +382,7 @@ final class HojaDeCarga
         return [
             'salio'          => round($carga->total_carga, 2),
             'entregado'      => (float) $carga->entregado,
+            'credito'        => (float) $carga->credito,
             'no_entregado'   => (float) $carga->no_entregado,
             'devuelto'       => (float) $carga->devuelto,
             'debe_traer'     => (float) $carga->debe_traer,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Pedidos\Pages;
 
+use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\VentaEnBodega;
@@ -27,7 +28,8 @@ class CreatePedido extends CreateRecord
      * no es de sus rutas, el pedido queda marcado fuera de ruta.
      * Bodega crea pedidos solo para su bodega. Si el vendedor escogido es un
      * usuario de bodega, es venta en bodega: el descuento no pasa de su tope
-     * (VentaEnBodega::datos).
+     * (VentaEnBodega::datos). Al cliente que debe una venta a crédito no se
+     * le vende (CuentaDelCliente::impedimento).
      *
      * @param array<string, mixed> $data
      *
@@ -53,6 +55,20 @@ class CreatePedido extends CreateRecord
                 ->title('Su usuario no tiene bodega asignada')
                 ->body('Pida a administración que le asigne una bodega en Usuarios.')
                 ->danger()
+                ->send();
+
+            $this->halt();
+        }
+
+        // Al que debe una venta a crédito no se le vende (el formulario ya lo avisa; esto es por si acaso).
+        $impedimento = is_numeric($data['cliente_id'] ?? null) ? CuentaDelCliente::impedimento((int) $data['cliente_id']) : null;
+
+        if ($impedimento !== null) {
+            Notification::make()
+                ->title('No se le puede vender a este cliente')
+                ->body($impedimento)
+                ->danger()
+                ->persistent()
                 ->send();
 
             $this->halt();

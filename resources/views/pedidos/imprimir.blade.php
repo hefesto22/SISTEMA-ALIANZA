@@ -254,7 +254,11 @@
                     <div class="fila"><span class="etiqueta">C.A.I.:</span><span class="cai">{{ $factura->cai }}</span></div>
                 @endif
                 <div class="fila"><span class="etiqueta">Fecha:</span><span>{{ $fecha }}</span></div>
-                <div class="fila"><span class="etiqueta">Forma de Pago:</span><span>CONTADO</span></div>
+                @php
+                    $aCredito = $factura ? $factura->a_credito : $pedido->a_credito;
+                    $vence = $factura?->vence_el ?? ($aCredito ? \App\Domain\Creditos\CuentaDelCliente::venceEl() : null);
+                @endphp
+                <div class="fila"><span class="etiqueta">Forma de Pago:</span><span>@if ($aCredito)<b>CRÉDITO {{ \App\Domain\Creditos\CuentaDelCliente::PLAZO }} DÍAS</b>@if ($vence) · Vence: {{ $vence->format('d/m/Y') }}@endif @else CONTADO @endif</span></div>
                 @if ($factura)
                     <div class="fila"><span class="etiqueta">Pedido:</span><span>{{ $pedido->numero }} · {{ $pedido->fecha->format('d/m/Y') }}</span></div>
                 @endif

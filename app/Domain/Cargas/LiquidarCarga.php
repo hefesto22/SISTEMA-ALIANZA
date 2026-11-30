@@ -40,6 +40,8 @@ final class LiquidarCarga
     ) {}
 
     /**
+     * Lo entregado a crédito no se cobra: queda en Cuentas por cobrar.
+     *
      * @param array{
      *     entregas: array<int, string>,
      *     cambios?: array<int, string>,
@@ -90,6 +92,7 @@ final class LiquidarCarga
             $carga->forceFill([
                 'estado'         => EstadoCarga::Liquidada,
                 'entregado'      => $cuenta['entregado'],
+                'credito'        => $cuenta['credito'],
                 'no_entregado'   => $cuenta['no_entregado'],
                 'devuelto'       => $cuenta['devuelto'],
                 'debe_traer'     => $cuenta['debe_traer'],

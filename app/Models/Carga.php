@@ -22,10 +22,10 @@ use Illuminate\Support\Carbon;
  * Al salir: la bodega, la fecha, quién sale (lleva la mercadería y regresa
  * con el dinero; no tiene que ser el que vendió) y las facturas impresas que
  * lleva. La columna camion ya no se pide (queda vacía). El total de la carga es lo que debe regresar en dinero, menos
- * lo que no se entregó y lo devuelto. Todo es al contado.
+ * lo que no se entregó, lo que se entregó a crédito y lo devuelto.
  *
  * Al liquidar (App\Domain\Cargas\LiquidarCarga) se guardan las cifras:
- *   debe traer = entregado − devuelto
+ *   debe traer = entregado − a crédito − devuelto
  *   trajo      = efectivo + cheques + transferencias
  *   diferencia = trajo − debe traer (negativa = falta, positiva = sobra)
  *
@@ -38,6 +38,7 @@ use Illuminate\Support\Carbon;
  * @property float $total_carga
  * @property float|null $entregado
  * @property float|null $no_entregado
+ * @property float|null $credito lo entregado a crédito (no se cobra en la ruta)
  * @property float|null $devuelto
  * @property float|null $debe_traer
  * @property float|null $efectivo
@@ -96,6 +97,7 @@ class Carga extends Model
             'total_carga'    => 'float',
             'entregado'      => 'float',
             'no_entregado'   => 'float',
+            'credito'        => 'float',
             'devuelto'       => 'float',
             'debe_traer'     => 'float',
             'efectivo'       => 'float',

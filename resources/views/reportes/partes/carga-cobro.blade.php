@@ -3,6 +3,8 @@
     anotar, en la ruta, lo que se cobró en cada una (efectivo, cheque o
     transferencia) o que no se entregó. Abajo, los totales para llenar al
     regresar. Las anuladas al corregir el pedido no salen (va la que la sustituye).
+    Las facturas a crédito dicen «A crédito · vence …»: no se cobran (quedan
+    en Cuentas por cobrar) y no están en lo que debe traer.
     Hoja: App\Http\Controllers\ImprimirCargaController (?hoja=cobro).
     Datos: $d = App\Domain\Cargas\HojaDeCarga::datos().
 --}}
@@ -10,6 +12,10 @@
     /** @var array<string, mixed> $d */
     $facturas = array_values(array_filter($d['facturas'], fn (array $f): bool => $f['salio']));
 @endphp
+
+<style>
+    .cg-renglones td.credito { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.02em; text-align: center; color: #92400e; background: #fef3c7; }
+</style>
 
 <div class="rp">
     @include('reportes.partes.carga-datos', ['d' => $d, 'pantalla' => false])
@@ -37,9 +43,13 @@
                             <td class="dia">{{ $f['corto'] }}</td>
                             <td class="nombre">{{ $f['cliente'] }}<small>{{ $f['ruta'] !== null ? $f['ruta'].' · ' : '' }}{{ $f['municipio'] !== null ? $f['municipio'].' · ' : '' }}vendió {{ $f['vendio'] }}</small></td>
                             <td class="n"><b>{{ number_format($f['total'], 2) }}</b></td>
-                            <td class="blanco"></td>
-                            <td class="blanco"></td>
-                            <td class="blanco"></td>
+                            @if ($f['credito'])
+                                <td class="credito" colspan="3">A CRÉDITO{{ $f['vence'] !== null ? ' · vence '.$f['vence'] : '' }} · no se cobra</td>
+                            @else
+                                <td class="blanco"></td>
+                                <td class="blanco"></td>
+                                <td class="blanco"></td>
+                            @endif
                             <td class="blanco marca"><span class="caja"></span></td>
                         </tr>
                     @endforeach
@@ -72,6 +82,9 @@
             <h3>Para el cuadre</h3>
             <ul>
                 <li><span>Sale con</span><b>{{ lempiras($d['total']) }}</b></li>
+                @if ($d['credito'] > 0)
+                    <li><span>A crédito (no se cobra)</span><b>− {{ lempiras($d['credito']) }}</b></li>
+                @endif
                 <li class="cg-renglones"><span>No se entregó</span><b>L ____________</b></li>
                 <li class="cg-renglones"><span>Devoluciones con crédito</span><b>L ____________</b></li>
                 <li class="suma"><span>Debe traer</span><b>L ____________</b></li>

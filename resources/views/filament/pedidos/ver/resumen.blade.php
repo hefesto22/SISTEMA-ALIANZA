@@ -55,6 +55,12 @@
                 <span class="vp-pill fuera">Fuera de ruta</span>
             @endif
 
+            @if ($pedido->a_credito)
+                <span class="vp-pill credito">Crédito {{ \App\Domain\Creditos\CuentaDelCliente::PLAZO }} días{{ $pedido->factura?->vence_el ? ' · vence el '.$pedido->factura->vence_el->format('d/m/Y') : '' }}</span>
+            @else
+                <span class="vp-pill contado">Contado</span>
+            @endif
+
             @if ($pedido->en_bodega)
                 <span class="vp-pill bodega">Venta en bodega · {{ $pedido->se_lo_lleva ? 'se lo lleva' : 'va en camión' }}</span>
             @endif

@@ -46,6 +46,9 @@
         <ul class="cq-lista">
             <li><span>Salió con</span><b>{{ lempiras((float) $c['salio']) }}</b></li>
             <li><span>No se entregó</span><b>{{ (float) $c['no_entregado'] > 0 ? '− '.lempiras((float) $c['no_entregado']) : lempiras(0) }}</b></li>
+            @if ((float) ($c['credito'] ?? 0) > 0)
+                <li><span>A crédito (no se cobra)</span><b>− {{ lempiras((float) $c['credito']) }}</b></li>
+            @endif
             <li><span>Devoluciones con crédito</span><b>{{ (float) $c['devuelto'] > 0 ? '− '.lempiras((float) $c['devuelto']) : lempiras(0) }}</b></li>
             <li class="suma"><span>Debía traer</span><b>{{ lempiras((float) $c['debe_traer']) }}</b></li>
         </ul>

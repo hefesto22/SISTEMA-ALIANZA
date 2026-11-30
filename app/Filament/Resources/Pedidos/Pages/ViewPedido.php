@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pedidos\Pages;
 
 use App\Filament\Resources\Pedidos\Actions\AnularPedidoAction;
+use App\Filament\Resources\Pedidos\Actions\CondicionDePagoAction;
 use App\Filament\Resources\Pedidos\Actions\CorregirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
@@ -39,6 +40,7 @@ class ViewPedido extends ViewRecord
             ImprimirPedidoAction::make(),
             DevolucionAction::make(),
             ImprimirPedidoAction::copia(),
+            CondicionDePagoAction::make(),
             EditAction::make()
                 ->label('Cambiar')
                 ->icon(Heroicon::OutlinedPencilSquare),

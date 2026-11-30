@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Facturacion;
 
 use App\Domain\Cargas\ArmarCarga;
+use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Models\Cai;
 use App\Models\DatosFiscales;
@@ -27,6 +28,9 @@ use App\Models\User;
  *
  * Va en el manifiesto de ese día de su bodega; la primera del día lo abre
  * con el siguiente número (Manifiesto::delDia).
+ *
+ * Lleva la condición del pedido: al contado o a crédito, y entonces vence
+ * 30 días después (CuentaDelCliente::PLAZO).
  */
 final class EmitirFactura
 {
@@ -138,6 +142,8 @@ final class EmitirFactura
             'importe_gravado' => $gravado,
             'isv'             => $pedido->isv,
             'total'           => $pedido->total,
+            'a_credito'       => $pedido->a_credito,
+            'vence_el'        => $pedido->a_credito ? CuentaDelCliente::venceEl()->toDateString() : null,
             'reemplaza_a_id'  => $pedido->facturaPorSustituir()?->id,
         ];
     }

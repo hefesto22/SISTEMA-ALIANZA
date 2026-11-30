@@ -45,6 +45,8 @@ use Illuminate\Support\Carbon;
  * @property float $importe_gravado
  * @property float $isv
  * @property float $total
+ * @property bool $a_credito se emitió a crédito
+ * @property Carbon|null $vence_el a crédito: cuándo vence (30 días después de emitida)
  * @property int $impresiones
  * @property int $reintentos
  * @property Carbon|null $reintento_at
@@ -96,6 +98,8 @@ class Factura extends Model
             'importe_gravado' => 'float',
             'isv'             => 'float',
             'total'           => 'float',
+            'a_credito'       => 'boolean',
+            'vence_el'        => 'date',
             'impresiones'     => 'integer',
             'reintentos'      => 'integer',
             'reintento_at'    => 'datetime',

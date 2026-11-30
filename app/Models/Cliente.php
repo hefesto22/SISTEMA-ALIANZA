@@ -8,6 +8,7 @@ use App\Models\Concerns\GuardaEnMayusculas;
 use App\Support\Texto;
 use Database\Factories\ClienteFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -37,6 +38,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Bodega|null $bodega
  * @property-read Municipio|null $municipio
+ * @property-read Collection<int, Abono> $abonos
  */
 class Cliente extends Model
 {
@@ -162,6 +164,16 @@ class Cliente extends Model
     public function pedidos(): HasMany
     {
         return $this->hasMany(Pedido::class);
+    }
+
+    /**
+     * Lo que ha pagado de su cuenta a crédito (también los anulados).
+     *
+     * @return HasMany<Abono, $this>
+     */
+    public function abonos(): HasMany
+    {
+        return $this->hasMany(Abono::class);
     }
 
     /**

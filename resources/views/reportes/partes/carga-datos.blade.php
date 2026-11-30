@@ -83,7 +83,7 @@
         <div class="rp-kpi principal">
             <span>Sale con</span>
             <strong>{{ lempiras($d['total']) }}</strong>
-            <small>lo que debe regresar en dinero</small>
+            <small>{{ $d['credito'] > 0 ? lempiras($d['credito']).' a crédito (no se cobra): debe regresar '.lempiras(round($d['total'] - $d['credito'], 2)) : 'lo que debe regresar en dinero' }}</small>
         </div>
     @else
         <div class="rp-kpi principal">

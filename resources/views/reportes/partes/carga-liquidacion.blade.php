@@ -24,6 +24,9 @@
                 <ul>
                     <li><span>Salió con</span><b>{{ lempiras($c['salio']) }}</b></li>
                     <li><span>Menos lo que no se entregó</span><b>{{ $c['no_entregado'] > 0 ? '− '.lempiras($c['no_entregado']) : lempiras(0) }}</b></li>
+                    @if ($c['credito'] > 0)
+                        <li><span>Menos lo entregado a crédito (no se cobra)</span><b>− {{ lempiras($c['credito']) }}</b></li>
+                    @endif
                     <li><span>Menos las devoluciones con crédito</span><b>{{ $c['devuelto'] > 0 ? '− '.lempiras($c['devuelto']) : lempiras(0) }}</b></li>
                     <li class="suma"><span>Debía traer</span><b>{{ lempiras($c['debe_traer']) }}</b></li>
                 </ul>

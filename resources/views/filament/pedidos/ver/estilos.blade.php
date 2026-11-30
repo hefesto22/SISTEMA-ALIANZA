@@ -20,6 +20,10 @@
         .vp-pill.fuera, .vp-pill.anulada { color: var(--danger-700); border-color: color-mix(in oklab, var(--danger-500) 45%, transparent); background: color-mix(in oklab, var(--danger-500) 10%, transparent); }
         .vp-pill.bodega { color: var(--primary-700); border-color: color-mix(in oklab, var(--primary-500) 45%, transparent); background: color-mix(in oklab, var(--primary-500) 12%, transparent); }
         .dark .vp-pill.bodega { color: var(--primary-400); }
+        .vp-pill.credito { color: var(--warning-700); border-color: color-mix(in oklab, var(--warning-500) 55%, transparent); background: color-mix(in oklab, var(--warning-500) 16%, transparent); }
+        .dark .vp-pill.credito { color: var(--warning-400); }
+        .vp-pill.contado { color: var(--gray-600); border-color: var(--gray-300); background: color-mix(in oklab, var(--gray-400) 10%, transparent); }
+        .dark .vp-pill.contado { color: var(--gray-300); border-color: rgb(255 255 255 / 0.15); }
         .dark .vp-pill.pendiente { color: var(--warning-400); }
         .dark .vp-pill.por_imprimir { color: var(--info-400); }
         .dark .vp-pill.reimprimir { color: var(--primary-400); }
