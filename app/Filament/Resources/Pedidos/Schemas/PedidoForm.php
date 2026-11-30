@@ -34,12 +34,13 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ToggleButtons;
-use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontWeight;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -139,15 +140,17 @@ class PedidoForm
                             ])
                             ->columnSpanFull(),
                         // Al cliente que no tiene RTN ni DNI con su nombre se le piden una vez (Receptor).
+                        // Compacto para el teléfono: un renglón de aviso, RTN y DNI lado a lado y
+                        // el nombre abajo; al escribir el RTN se esconden el DNI y el nombre.
                         Group::make([
-                            Callout::make('Registre los datos para facturar')
-                                ->description(fn (Get $get): string => self::sinDatosParaFacturar($get('../cliente_id')))
+                            Text::make(fn (Get $get): string => self::sinDatosParaFacturar($get('../cliente_id')))
                                 ->icon(Heroicon::OutlinedIdentification)
-                                ->warning()
+                                ->color('warning')
+                                ->weight(FontWeight::SemiBold)
                                 ->columnSpanFull(),
-                            // Con el RTN basta: al escribirlo, el DNI y el nombre del cliente se esconden.
                             RTNField::make('rtn')
-                                ->placeholder('14 dígitos')
+                                ->hiddenLabel()
+                                ->placeholder('RTN (14 dígitos)')
                                 ->helperText(null)
                                 ->live(debounce: 500)
                                 ->validationMessages([
@@ -155,28 +158,28 @@ class PedidoForm
                                     'regex' => 'El RTN lleva 14 dígitos, sin guiones.',
                                 ]),
                             ClienteForm::identidad()
-                                ->label('DNI (si no tiene RTN)')
+                                ->hiddenLabel()
+                                ->placeholder('o DNI (13 dígitos)')
                                 ->required()
-                                ->markAsRequired(false)
                                 ->visible(fn (Get $get): bool => blank($get('rtn')))
                                 ->validationMessages([
                                     'required' => 'Ponga el DNI, o el RTN si tiene.',
                                     'regex'    => 'El DNI lleva 13 dígitos, sin guiones.',
                                 ]),
                             TextInput::make('propietario')
-                                ->label('Nombre del cliente (si no tiene RTN)')
-                                ->placeholder('Nombres y apellidos de la persona')
+                                ->hiddenLabel()
+                                ->placeholder('Nombre del cliente (si no tiene RTN)')
                                 ->maxLength(120)
                                 ->autocomplete(false)
                                 ->required()
-                                ->markAsRequired(false)
                                 ->visible(fn (Get $get): bool => blank($get('rtn')))
                                 ->validationMessages(['required' => 'Con el DNI va el nombre del cliente.'])
                                 ->columnSpanFull(),
                         ])
                             ->statePath('facturacion')
-                            ->columns(['default' => 1, 'md' => 2])
+                            ->columns(['default' => 2])
                             ->columnSpanFull()
+                            ->extraAttributes(['class' => 'pv-facturar'])
                             ->visible(fn (Get $get): bool => self::sinDatosParaFacturar($get('cliente_id')) !== ''),
                         Toggle::make('fuera_de_ruta')
                             ->label('El cliente no es de mi ruta')
@@ -455,8 +458,9 @@ class PedidoForm
     }
 
     /**
-     * Lo que le falta al cliente para facturar, para el aviso "Registre los
-     * datos para facturar"; vacío si ya los tiene (o no hay cliente).
+     * El aviso de Datos para facturar, en un renglón: "Registre los datos
+     * para facturar" (o solo el nombre, si ya tiene el DNI); vacío si el
+     * cliente ya los tiene (o no hay cliente).
      */
     private static function sinDatosParaFacturar(mixed $cliente): string
     {
@@ -467,8 +471,8 @@ class PedidoForm
         }
 
         return filled($cliente->identidad)
-            ? 'Falta el nombre del cliente. Se pide una sola vez.'
-            : 'Con el RTN basta. Si no tiene RTN: el DNI y el nombre del cliente. Se piden una sola vez.';
+            ? 'Registre el nombre del cliente'
+            : 'Registre los datos para facturar';
     }
 
     /**

@@ -136,7 +136,7 @@ test('al tomar el pedido a un cliente sin RTN ni DNI se los pide y quedan guarda
     Livewire::test(CreatePedido::class)
         ->fillForm(['cliente_id' => $cliente->id, 'vendedor_id' => $this->vendedor->id, 'items' => $lineas])
         ->assertSee('Registre los datos para facturar')
-        ->assertSee('Con el RTN basta')
+        ->assertSee('o DNI (13 dígitos)')
         ->call('create')
         ->assertHasFormErrors(['facturacion.identidad' => 'required', 'facturacion.propietario' => 'required'])
         ->fillForm(['facturacion' => ['identidad' => '0401198501234']])

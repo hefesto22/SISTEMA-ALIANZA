@@ -305,6 +305,10 @@
         .dark .pv-barra-ahorro { color: var(--success-400); }
         .pv-barra .fi-btn { flex-shrink: 0; }
 
+        /* Datos para facturar (PedidoForm): un recuadro compacto bajo el cliente. */
+        .pv-facturar { padding: 0.75rem; border-radius: 0.75rem; border: 1px solid color-mix(in oklab, var(--warning-500) 35%, transparent); background: color-mix(in oklab, var(--warning-500) 7%, transparent); }
+        .pv-facturar > .fi-sc.fi-sc-has-gap { gap: 0.5rem; }
+
         /* Teléfono: menos relleno para que quepa más. */
         @media (max-width: 639.98px) {
             .fi-main .pv > .fi-section:not(.fi-section-not-contained):not(.fi-aside) > .fi-section-header { padding: 0.875rem 1rem; }
