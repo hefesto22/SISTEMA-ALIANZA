@@ -355,7 +355,7 @@ final class PlanPromocionForm
         }
 
         if (count($donde) === 1) {
-            return 'Todas en '.($bodegas->find($donde[0])?->nombre ?? 'la bodega');
+            return 'Todas en '.($bodegas->find($donde[0])->nombre ?? 'la bodega');
         }
 
         $repartido = 0;

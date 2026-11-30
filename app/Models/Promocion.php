@@ -418,7 +418,7 @@ class Promocion extends Model
     public function topeEn(?int $bodegaId): int
     {
         if ($bodegaId !== null && $this->repartidoPorBodega()) {
-            return (int) ($this->topes->firstWhere('bodega_id', $bodegaId)?->unidades ?? 0);
+            return (int) ($this->topes->firstWhere('bodega_id', $bodegaId)->unidades ?? 0);
         }
 
         return (int) $this->tope_unidades;
