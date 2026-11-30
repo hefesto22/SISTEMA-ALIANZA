@@ -300,6 +300,39 @@ test('arriba de los cuadros se filtra por bodega, ruta o vendedor; las hojas abr
         ->and(DiasDeFacturacion::pendientes($this->encargado, 12, new FiltroDeCuadros(vendedor: $this->ana->id))['dias'][0]->cuantas)->toBe(1);
 });
 
+test('Pendiente y Validado también se filtran por ruta: la que cada pedido va a llevar al facturar', function (): void {
+    $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($this->suave)->id, 1]]);
+    $deMarlon = pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->suave)->id, 1]]);
+    // Fuera de ruta: ANA le vende a uno del norte; va en la ruta de ella (la 22), no en la 30.
+    $fuera = pedidoDeManifiesto($this, $this->norte, $this->ana, [[presentacion($this->suave)->id, 1]]);
+    $manifiesto = (int) $deAna->manifiesto_id;
+
+    expect(DiasDeFacturacion::idsPendientes($this->encargado, $manifiesto, new FiltroDeCuadros(ruta: $this->r22->id)))->toBe([$deAna->id, $fuera->id])
+        ->and(DiasDeFacturacion::idsPendientes($this->encargado, $manifiesto, new FiltroDeCuadros(ruta: $this->r30->id)))->toBe([$deMarlon->id])
+        ->and(DiasDeFacturacion::pendientes($this->encargado, 12, new FiltroDeCuadros(ruta: $this->r22->id))['dias'][0]->cuantas)->toBe(2);
+
+    $this->actingAs($this->encargado);
+
+    // En la pantalla: la ruta 22 en Pendiente; "Ver" deja solo los de esa ruta.
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Pendiente->value)
+        ->set('rutaDeCuadros', (string) $this->r22->id)
+        ->assertSee('Los cuadros cuentan solo lo de Ruta CO22.')
+        ->call('verManifiesto', $manifiesto)
+        ->assertCanSeeTableRecords([$deAna, $fuera])
+        ->assertCanNotSeeTableRecords([$deMarlon]);
+
+    // Validado: lo mismo; al imprimir queda esa ruta.
+    $deMarlon = app(ValidarDespacho::class)->ejecutar($deMarlon, [], $this->encargado);
+
+    expect(DiasDeFacturacion::idsPorImprimir($this->encargado, $manifiesto, new FiltroDeCuadros(ruta: $this->r30->id)))->toBe([$deMarlon->id])
+        ->and(DiasDeFacturacion::idsPorImprimir($this->encargado, $manifiesto, new FiltroDeCuadros(ruta: $this->r22->id)))->toBe([]);
+
+    imprimir([$deMarlon], $this->encargado, ModoImpresion::Originales);
+
+    expect($deMarlon->fresh()?->ruta_id)->toBe($this->r30->id);
+});
+
 test('la hoja de alisto se puede sacar de una ruta (la que va a llevar al facturar) o de un vendedor', function (): void {
     $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($this->suave)->id, 2]]);
     $deMarlon = pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->jabon)->id, 3]]);

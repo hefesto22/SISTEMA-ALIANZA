@@ -167,6 +167,29 @@ class Ruta extends Model
     }
 
     /**
+     * La ruta de cada pedido, en SQL, para filtrar sin traerlos a PHP: la
+     * que quedó al facturar (pedidos.ruta_id) o, si todavía no se factura
+     * (Pendiente y Validado), la que va a llevar, con la regla de delPedido.
+     *
+     * @return literal-string
+     */
+    public static function delPedidoEnSql(): string
+    {
+        return <<<'SQL'
+            COALESCE(pedidos.ruta_id, (
+                SELECT rutas.id
+                FROM rutas
+                JOIN ruta_vendedor ON ruta_vendedor.ruta_id = rutas.id AND ruta_vendedor.user_id = pedidos.vendedor_id
+                LEFT JOIN clientes ON clientes.id = pedidos.cliente_id
+                LEFT JOIN ruta_municipio ON ruta_municipio.ruta_id = rutas.id AND ruta_municipio.municipio_id = clientes.municipio_id
+                WHERE rutas.activa
+                ORDER BY (ruta_municipio.municipio_id IS NULL), rutas.nombre
+                LIMIT 1
+            ))
+            SQL;
+    }
+
+    /**
      * @return list<string>
      */
     protected function camposEnMayusculas(): array

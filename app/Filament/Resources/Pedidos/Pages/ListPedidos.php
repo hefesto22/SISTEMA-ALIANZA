@@ -92,7 +92,7 @@ class ListPedidos extends ListRecords
     #[Url(as: 'bodega')]
     public ?string $bodegaDeCuadros = null;
 
-    /** La ruta (Impreso y Liquidado). */
+    /** La ruta (en Pendiente y Validado, la que va a llevar al facturar). */
     #[Url(as: 'ruta')]
     public ?string $rutaDeCuadros = null;
 
@@ -616,17 +616,16 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * Lo escogido arriba de los cuadros, solo lo que aplica a la pestaña: la
-     * bodega (administración), el vendedor y la ruta (Impreso y Liquidado).
+     * Lo escogido arriba de los cuadros: la bodega (administración), la ruta
+     * y el vendedor.
      */
     private function filtroDeCuadros(): FiltroDeCuadros
     {
         $numero = fn (?string $valor): ?int => $valor !== null && ctype_digit($valor) ? (int) $valor : null;
-        $impresos = in_array($this->activeTab, [EstadoPedido::Impreso->value, self::LIQUIDADO], true);
 
         return new FiltroDeCuadros(
             bodega: Acceso::veTodo() ? $numero($this->bodegaDeCuadros) : null,
-            ruta: $impresos ? $numero($this->rutaDeCuadros) : null,
+            ruta: $numero($this->rutaDeCuadros),
             vendedor: $numero($this->vendedorDeCuadros),
         );
     }

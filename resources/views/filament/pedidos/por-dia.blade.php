@@ -15,10 +15,12 @@
         solo cuadre; ListPedidos::liquidarManifiestoAction). Si le faltan pedidos
         por validar o imprimir, lo dice y Liquidar no se puede.
       - Liquidado: lo que se entregó, cómo cuadró · Ver · Hojas · Ver liquidación.
-    Arriba se filtran los cuadros (ListPedidos::filtroDeCuadros): la bodega
-    (administración), el vendedor y la ruta (Impreso y Liquidado). Los cuadros
-    cuentan solo eso, y Ver, Hojas, Imprimir y Validar salen con eso; Liquidar
-    es de todo el manifiesto.
+    Arriba se filtran los cuadros (ListPedidos::filtroDeCuadros), en todas las
+    pestañas: la bodega (administración), la ruta (en Pendiente y Validado, la
+    que el pedido va a llevar al facturar) y el vendedor. Son los selects de
+    Filament (x-filament::input.select), con su ícono; el que está puesto se
+    marca. Los cuadros cuentan solo eso, y Ver, Hojas, Imprimir y Validar salen
+    con eso; Liquidar es de todo el manifiesto.
     Por manifiesto la tabla no se dibuja y con ella no salen los modales de las
     acciones: aquí se ponen (x-filament-actions::modals).
     Datos: ListPedidos::datosPorManifiesto().
@@ -56,18 +58,26 @@
     .dark .pd-vista.activa { color: var(--primary-400); }
     .pd-icono { width: 1.1rem; height: 1.1rem; }
     .pd-ayuda { margin: 0; font-size: 0.875rem; color: var(--pd-tenue); }
-    /* Filtro de los cuadros */
-    .pd-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 0.75rem; padding: 0.75rem 0.9rem; border-radius: 0.75rem; border: 1px solid var(--pd-borde); background: var(--pd-fondo); }
-    .pd-filtro { display: grid; gap: 0.25rem; min-width: 0; flex: 1 1 11rem; max-width: 18rem; }
-    .pd-filtro > span { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--pd-tenue); }
-    .pd-filtro select { width: 100%; padding: 0.45rem 2rem 0.45rem 0.65rem; border-radius: 0.5rem; border: 1px solid var(--gray-300); font-size: 0.875rem; color: var(--gray-950); background-color: #fff; }
-    .dark .pd-filtro select { border-color: rgb(255 255 255 / 0.15); color: #fff; background-color: var(--gray-900); }
-    .pd-filtro.activo select { border-color: var(--primary-500); box-shadow: 0 0 0 1px var(--primary-500); }
-    .pd-quitar { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.45rem 0.6rem; border-radius: 0.5rem; font-size: 0.85rem; font-weight: 600; color: var(--primary-600); }
+    /* Filtro de los cuadros: los campos llenan el ancho, parejos; el que está puesto va en el color de la marca. */
+    .pd-filtros { display: grid; gap: 0.9rem; padding: 1rem 1.15rem 1.1rem; border-radius: 0.75rem; border: 1px solid var(--pd-borde); background: var(--pd-fondo); }
+    .pd-filtros-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; min-height: 1.9rem; }
+    .pd-filtros-titulo { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; font-weight: 600; }
+    .pd-filtros-titulo .pd-icono { color: var(--pd-tenue); }
+    .pd-filtros-campos { display: grid; gap: 0.75rem 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+    .pd-filtro { display: grid; gap: 0.4rem; min-width: 0; }
+    .pd-filtro > label { font-size: 0.8125rem; font-weight: 500; color: var(--pd-tenue); }
+    .pd-filtro.activo > label { color: var(--primary-600); }
+    .dark .pd-filtro.activo > label { color: var(--primary-400); }
+    .pd-filtro.activo .fi-input-wrp { --tw-ring-color: var(--primary-600); background-color: color-mix(in oklab, var(--primary-500) 6%, #fff); }
+    .dark .pd-filtro.activo .fi-input-wrp { --tw-ring-color: var(--primary-500); background-color: color-mix(in oklab, var(--primary-500) 12%, transparent); }
+    .pd-filtro.activo .fi-input-wrp-prefix .fi-icon { color: var(--primary-600); }
+    .dark .pd-filtro.activo .fi-input-wrp-prefix .fi-icon { color: var(--primary-400); }
+    .pd-quitar { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.6rem; border-radius: 0.5rem; font-size: 0.85rem; font-weight: 600; color: var(--primary-600); }
     .dark .pd-quitar { color: var(--primary-400); }
     .pd-quitar:hover { background: color-mix(in oklab, var(--primary-500) 10%, transparent); }
-    .pd-filtrado { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--primary-600); }
-    .dark .pd-filtrado { color: var(--primary-400); }
+    .pd-filtrado { display: flex; align-items: flex-start; gap: 0.45rem; margin: 0; padding-top: 0.8rem; border-top: 1px dashed var(--pd-borde); font-size: 0.85rem; color: var(--pd-tenue); }
+    .pd-filtrado .pd-icono { flex: none; margin-top: 0.08rem; color: var(--primary-600); }
+    .dark .pd-filtrado .pd-icono { color: var(--primary-400); }
     .pd-cuadros { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
     /* El cuadro es una columna: los botones quedan siempre abajo, parejos entre cuadros. */
     .pd-cuadro { min-width: 0; display: flex; flex-direction: column; gap: 0.9rem; padding: 1.1rem 1.25rem 1.2rem; border-radius: 0.75rem; border: 1px solid var(--pd-borde); background: var(--pd-fondo); transition: border-color 0.15s, box-shadow 0.15s; }
@@ -138,53 +148,48 @@
 
     @if ($porDia && $filtros !== null)
         @php
-            $hayOpciones = $filtros['bodegas'] !== [] || $filtros['vendedores'] !== [] || ($impresos && $filtros['rutas'] !== []);
+            $campos = array_values(array_filter([
+                $veTodo && $filtros['bodegas'] !== [] ? ['modelo' => 'bodegaDeCuadros', 'nombre' => 'Bodega', 'icono' => 'heroicon-m-building-storefront', 'todos' => 'Todas las bodegas', 'opciones' => $filtros['bodegas'], 'activo' => ($filtro->bodega ?? null) !== null] : null,
+                $filtros['rutas'] !== [] ? ['modelo' => 'rutaDeCuadros', 'nombre' => 'Ruta', 'icono' => 'heroicon-m-map', 'todos' => 'Todas las rutas', 'opciones' => $filtros['rutas'], 'activo' => ($filtro->ruta ?? null) !== null] : null,
+                $filtros['vendedores'] !== [] ? ['modelo' => 'vendedorDeCuadros', 'nombre' => 'Vendedor', 'icono' => 'heroicon-m-user', 'todos' => 'Todos los vendedores', 'opciones' => $filtros['vendedores'], 'activo' => ($filtro->vendedor ?? null) !== null] : null,
+            ]));
         @endphp
-        @if ($hayOpciones)
-            <div class="pd-filtros" role="group" aria-label="Filtrar los cuadros">
-                @if ($veTodo && $filtros['bodegas'] !== [])
-                    <label @class(['pd-filtro', 'activo' => ($filtro->bodega ?? null) !== null])>
-                        <span>Bodega</span>
-                        <select wire:model.live="bodegaDeCuadros">
-                            <option value="">Todas las bodegas</option>
-                            @foreach ($filtros['bodegas'] as $id => $nombre)
-                                <option value="{{ $id }}">{{ $nombre }}</option>
-                            @endforeach
-                        </select>
-                    </label>
+        @if ($campos !== [])
+            <section class="pd-filtros" aria-label="Filtrar los manifiestos">
+                <header class="pd-filtros-cabeza">
+                    <span class="pd-filtros-titulo">
+                        {{ svg('heroicon-o-funnel', 'pd-icono') }}
+                        Filtrar los manifiestos
+                    </span>
+                    @if ($filtrando)
+                        <button type="button" class="pd-quitar" wire:click="quitarFiltroDeCuadros">
+                            {{ svg('heroicon-m-x-mark', 'pd-icono') }}
+                            Quitar filtros
+                        </button>
+                    @endif
+                </header>
+                <div class="pd-filtros-campos">
+                    @foreach ($campos as $campo)
+                        <div @class(['pd-filtro', 'activo' => $campo['activo']])>
+                            <label for="pd-{{ $campo['modelo'] }}">{{ $campo['nombre'] }}</label>
+                            <x-filament::input.wrapper :prefix-icon="$campo['icono']" inline-prefix wire:target="{{ $campo['modelo'] }}">
+                                <x-filament::input.select id="pd-{{ $campo['modelo'] }}" wire:model.live="{{ $campo['modelo'] }}" inline-prefix>
+                                    <option value="">{{ $campo['todos'] }}</option>
+                                    @foreach ($campo['opciones'] as $id => $nombre)
+                                        <option value="{{ $id }}">{{ $nombre }}</option>
+                                    @endforeach
+                                </x-filament::input.select>
+                            </x-filament::input.wrapper>
+                        </div>
+                    @endforeach
+                </div>
+                @if ($filtrando && filled($nombreDelFiltro))
+                    <p class="pd-filtrado">
+                        {{ svg('heroicon-m-information-circle', 'pd-icono') }}
+                        <span>Los cuadros cuentan solo lo de {{ $nombreDelFiltro }}.{{ $liquida ? ' «Liquidar» es de todo el manifiesto.' : '' }}</span>
+                    </p>
                 @endif
-                @if ($impresos && $filtros['rutas'] !== [])
-                    <label @class(['pd-filtro', 'activo' => ($filtro->ruta ?? null) !== null])>
-                        <span>Ruta</span>
-                        <select wire:model.live="rutaDeCuadros">
-                            <option value="">Todas las rutas</option>
-                            @foreach ($filtros['rutas'] as $id => $nombre)
-                                <option value="{{ $id }}">{{ $nombre }}</option>
-                            @endforeach
-                        </select>
-                    </label>
-                @endif
-                @if ($filtros['vendedores'] !== [])
-                    <label @class(['pd-filtro', 'activo' => ($filtro->vendedor ?? null) !== null])>
-                        <span>Vendedor</span>
-                        <select wire:model.live="vendedorDeCuadros">
-                            <option value="">Todos los vendedores</option>
-                            @foreach ($filtros['vendedores'] as $id => $nombre)
-                                <option value="{{ $id }}">{{ $nombre }}</option>
-                            @endforeach
-                        </select>
-                    </label>
-                @endif
-                @if ($filtrando)
-                    <button type="button" class="pd-quitar" wire:click="quitarFiltroDeCuadros">
-                        {{ svg('heroicon-o-x-mark', 'pd-icono') }}
-                        Quitar filtro
-                    </button>
-                @endif
-            </div>
-            @if ($filtrando && filled($nombreDelFiltro))
-                <p class="pd-filtrado">Los cuadros cuentan solo lo de {{ $nombreDelFiltro }}.{{ $liquida ? ' «Liquidar» es de todo el manifiesto.' : '' }}</p>
-            @endif
+            </section>
         @endif
     @endif
 

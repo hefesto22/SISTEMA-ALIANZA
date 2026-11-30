@@ -153,12 +153,13 @@ class PedidosTable
                         ->when($data['el'] ?? null, fn (Builder $q, mixed $fecha): Builder => $q->whereHas('factura', fn (Builder $f): Builder => $f->whereDate('fecha_emision', $fecha))))
                     ->indicateUsing(fn (array $data): ?string => filled($data['el'] ?? null) ? 'Facturadas el '.self::dma($data['el']) : null)
                     ->visible(! $esVendedor),
+                // La de la factura; si todavía no se factura, la que va a llevar.
                 SelectFilter::make('ruta')
                     ->label('Ruta')
                     ->options(fn (): array => self::rutas())
                     ->searchable()
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
-                        ? $query->where('pedidos.ruta_id', (int) $data['value'])
+                        ? $query->whereRaw(Ruta::delPedidoEnSql().' = ?', [(int) $data['value']])
                         : $query)
                     ->visible(! $esVendedor),
                 // El "Ver" de un cuadro: los pedidos de ese manifiesto.
