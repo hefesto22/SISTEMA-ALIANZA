@@ -18,7 +18,8 @@
     Emisor arriba; factura y cliente a la izquierda (a quién va la factura,
     "Entregar a" con el negocio y el nombre del cliente si no va a su RTN, y en el espacio del
     R.T.N. el RTN o el DNI: App\Domain\Facturacion\Receptor), CAI, fecha y
-    forma de pago a la derecha; datos del adquiriente exonerado; el detalle (CJ y UN,
+    forma de pago y el vendedor (su código; el nombre solo si no tiene código) a la
+    derecha; datos del adquiriente exonerado; el detalle (CJ y UN,
     Código, Descripción, Precio Unit. (lo que sale cada unidad, uno solo
     aunque vayan cajas y sueltas), Desc., I.S.V. y Total con ISV, G
     gravado / E exento; renglones de App\Domain\Facturacion\RenglonFactura)
@@ -271,7 +272,7 @@
                 @if ($factura)
                     <div class="fila"><span class="etiqueta">Pedido:</span><span>{{ $pedido->numero }} · {{ $pedido->fecha->format('d/m/Y') }}</span></div>
                 @endif
-                <div class="fila"><span class="etiqueta">Vendedor:</span><span>{{ $pedido->vendedor->name }}</span></div>
+                <div class="fila"><span class="etiqueta">Vendedor:</span><span>{{ $pedido->vendedor->codigo ?: $pedido->vendedor->name }}</span></div>
                 @if ($ruta)
                     <div class="fila"><span class="etiqueta">Ruta:</span><span><b>{{ $ruta->codigo() }}</b></span></div>
                 @endif

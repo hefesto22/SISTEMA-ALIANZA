@@ -90,7 +90,8 @@ test('cada ruta lleva su número, único en la bodega; si no se pone, toma el si
         ->assertHasActionErrors(['numero']);
 });
 
-test('la factura dice el código de la ruta del pedido y queda fijo aunque después cambien las rutas', function (): void {
+test('la factura dice el código de la ruta del pedido y queda fijo aunque después cambien las rutas; del vendedor, solo su código', function (): void {
+    $this->vendedor->update(['codigo' => 'HO40', 'name' => 'MARIO ANTONIO GARCIA']);
     $cliente = Cliente::factory()->create(['bodega_id' => $this->bodega->id]);
     $ruta = Ruta::factory()->cubre($cliente->municipio)->para($this->vendedor)->create(['bodega_id' => $this->bodega->id, 'numero' => 22, 'nombre' => 'Ruta centro']);
     $pedido = pedidoDeRuta($this, $cliente);
@@ -101,7 +102,9 @@ test('la factura dice el código de la ruta del pedido y queda fijo aunque despu
 
     $this->get(imprimir($pedido, $this->encargado)->url())
         ->assertOk()
-        ->assertSee('CO22');
+        ->assertSee('CO22')
+        ->assertSeeInOrder(['Vendedor:', 'HO40'])
+        ->assertDontSee('MARIO ANTONIO GARCIA');
 
     expect($pedido->fresh()->ruta_id)->toBe($ruta->id);
 
