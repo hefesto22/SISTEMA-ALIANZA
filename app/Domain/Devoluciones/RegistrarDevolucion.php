@@ -40,9 +40,11 @@ use Illuminate\Support\Facades\DB;
  *    cliente, $seLeDebeA; queda para lo ya registrado así.)
  *  - Faltante ($falto): no devolvió, le faltó producto de su factura. Lo que
  *    se dañó en el camión va como dañado (pérdida); lo que no se subió, como
- *    bueno (vuelve a contar en la bodega); lo que se le dio a otro cliente en
- *    un cambio, como faltante (`faltan`: ni regresa ni es pérdida, ya salió
- *    en ese cambio). Se le da crédito o se le lleva en la próxima carga.
+ *    bueno (vuelve a contar en la bodega). Se le da crédito o se le lleva en
+ *    la próxima carga. Desde el 2026-11-30 el formulario manda como dañado
+ *    también lo que se le dio a otro cliente en un cambio (el cambio del
+ *    camión ya no se registra: lo dañado del otro regresa con el camión y la
+ *    pérdida queda aquí); `faltan` y $delCamion quedan para lo de antes.
  *  - Crédito: se le abona lo que pagó por eso (precio neto de la línea, con
  *    su descuento, más ISV si es gravado; lo de un regalo vale 0). Con
  *    "Notas de crédito" encendido en Configuración se emite la nota con el

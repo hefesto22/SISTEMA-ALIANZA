@@ -29,7 +29,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -40,15 +39,19 @@ use Livewire\Component;
  * "Devolución" en un pedido ya entregado (impreso), en tres pasos:
  *
  *  1. Qué pasó: regresó producto dañado (pérdida), o le faltó producto de
- *     su factura (y por qué: se le dio a otro cliente en un cambio, ni
- *     regresa ni es pérdida; se dañó en el camión, pérdida; no se subió,
- *     vuelve a la bodega). Lo que no se anota estaba bien.
+ *     su factura (y por qué: se le dio a otro cliente en un cambio o se
+ *     dañó en el camión, pérdida: lo dañado regresa con el camión; no se
+ *     subió, vuelve a la bodega). Lo que no se anota estaba bien.
  *  2. Qué regresó dañado o qué le faltó, producto por producto, en CJ (la
  *     presentación de la línea) y UN (unidades sueltas), como la factura.
- *  3. Qué se le da: lo mismo en la próxima carga (orden de cambio), ya se le
- *     cambió del camión (solo al devolver: no queda nada pendiente; al
- *     cliente al que al final le faltó se le registra el faltante) o su
+ *  3. Qué se le da: lo mismo en la próxima carga (orden de cambio) o su
  *     dinero (crédito, con nota de crédito si está encendida).
+ *
+ * En la ruta el conductor va sacando producto y entrega completo a los
+ * primeros; si a uno le cambió producto dañado con lo del camión, eso no se
+ * registra: al que al final le falte se le registra el faltante ("Se le dio
+ * a otro cliente"), y ahí queda la pérdida (2026-11-30, pedido del cliente;
+ * antes se registraba "Ya se le cambió del camión").
  *
  * La orden de cambio se imprime de una vez al registrar: así el conductor
  * sabe qué llevarle. Impresa, al cargar el próximo camión de su ruta va
@@ -67,9 +70,6 @@ final class DevolucionAction
     public const DEVOLVIO = 'devolvio';
 
     public const FALTO = 'falto';
-
-    /** Qué se le da: lo mismo pero ya se le dio en el momento con lo del camión (los otros: TipoDevolucion). */
-    public const DEL_CAMION = 'camion';
 
     public const POR_OTRO = 'otro';
 
@@ -118,13 +118,7 @@ final class DevolucionAction
                     ])
                     ->extraAttributes(['class' => 'dev-tarjetas'])
                     ->required()
-                    ->live()
-                    // "Ya se le cambió del camión" no aplica a lo que le faltó.
-                    ->afterStateUpdated(function (Get $get, Set $set): void {
-                        if ($get('que') === self::FALTO && $get('tipo') === self::DEL_CAMION) {
-                            $set('tipo', TipoDevolucion::Cambio->value);
-                        }
-                    }),
+                    ->live(),
                 Radio::make('causa')
                     ->label('¿Por qué le faltó?')
                     ->options([
@@ -133,7 +127,7 @@ final class DevolucionAction
                         self::NO_SALIO => 'No se subió al camión',
                     ])
                     ->descriptions([
-                        self::POR_OTRO => 'Se usó en la ruta para un cambio. No regresa ni es pérdida.',
+                        self::POR_OTRO => 'Se usó en la ruta para cambiarle producto dañado a otro cliente. Es pérdida: lo dañado regresa con el camión.',
                         self::SE_DANO  => 'Es pérdida. Lo dañado regresa con el camión.',
                         self::NO_SALIO => 'Nunca salió: vuelve a contar en la bodega.',
                     ])
@@ -180,19 +174,12 @@ final class DevolucionAction
                 // Qué se le da: una sola decisión.
                 Radio::make('tipo')
                     ->label('¿Qué se le da?')
-                    ->options(fn (Get $get): array => $get('que') === self::FALTO
-                        ? [
-                            TipoDevolucion::Cambio->value  => 'Se le lleva en la próxima carga',
-                            TipoDevolucion::Credito->value => 'Su dinero',
-                        ]
-                        : [
-                            TipoDevolucion::Cambio->value  => 'Lo mismo, en la próxima carga',
-                            self::DEL_CAMION               => 'Ya se le cambió del camión',
-                            TipoDevolucion::Credito->value => 'Su dinero',
-                        ])
+                    ->options(fn (Get $get): array => [
+                        TipoDevolucion::Cambio->value  => $get('que') === self::FALTO ? 'Se le lleva en la próxima carga' : 'Lo mismo, en la próxima carga',
+                        TipoDevolucion::Credito->value => 'Su dinero',
+                    ])
                     ->descriptions(fn (?Pedido $record): array => [
                         TipoDevolucion::Cambio->value  => 'Se imprime una orden de cambio. En el próximo camión '.self::deSuRuta($record).' va sola en la hoja del conductor, y el cliente firma al recibir. La factura no cambia.',
-                        self::DEL_CAMION               => 'El conductor se lo cambió ahí mismo con lo que llevaba. No queda nada pendiente.',
                         TipoDevolucion::Credito->value => Configuracion::actual()->notas_credito
                             ? 'Nota de crédito por lo que pagó: paga menos.'
                             : 'Crédito interno por lo que pagó: paga menos.',
@@ -226,17 +213,14 @@ final class DevolucionAction
                     $cajas = is_numeric($fila['cj'] ?? null) ? (int) $fila['cj'] : 0;
                     $unidades = is_numeric($fila['un'] ?? null) ? (int) $fila['un'] : 0;
 
-                    // Lo que regresó es dañado (pérdida). Lo que le faltó va como dañado, como bueno (no salió) o como que se le dio a otro.
-                    $lineas[(int) $fila['id']] = match (true) {
-                        ! $falto, $causa === self::SE_DANO => ['danadas' => $cajas, 'danadas_un' => $unidades],
-                        $causa === self::NO_SALIO          => ['buenas' => $cajas, 'buenas_un' => $unidades],
-                        default                            => ['faltan' => $cajas, 'faltan_un' => $unidades],
-                    };
+                    // Lo que regresó o le faltó es pérdida (dañado: en un cambio del camión, lo dañado
+                    // del otro cliente regresa con el camión), salvo lo que no se subió: vuelve a la bodega.
+                    $lineas[(int) $fila['id']] = $falto && $causa === self::NO_SALIO
+                        ? ['buenas' => $cajas, 'buenas_un' => $unidades]
+                        : ['danadas' => $cajas, 'danadas_un' => $unidades];
                 }
 
-                // "Ya se le cambió del camión" es un cambio que no deja nada por entregar.
-                $delCamion = ! $falto && ($data['tipo'] ?? null) === self::DEL_CAMION;
-                $tipo = $delCamion ? TipoDevolucion::Cambio : self::tipo($data['tipo'] ?? null);
+                $tipo = self::tipo($data['tipo'] ?? null);
                 $motivo = trim(is_string($data['motivo'] ?? null) ? $data['motivo'] : '');
 
                 try {
@@ -247,7 +231,6 @@ final class DevolucionAction
                         $usuario,
                         $motivo !== '' ? $motivo : ($falto ? 'Le faltó: '.self::CAUSAS[$causa] : null),
                         falto: $falto,
-                        delCamion: $delCamion,
                     );
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();
@@ -267,7 +250,6 @@ final class DevolucionAction
                     ->body(match (true) {
                         $devolucion->conNota()                        => "Nota de crédito N° {$devolucion->nota_numero} por ".lempiras($devolucion->total).'.',
                         $devolucion->tipo === TipoDevolucion::Credito => 'Crédito interno por '.lempiras($devolucion->total).'.',
-                        $delCamion                                    => 'Ya se le dio del camión. Al cliente al que al final le falte, regístrelo en su factura con «Le faltó producto».',
                         $orden instanceof Reposicion                  => "Orden de cambio {$orden->numero}".($falto ? ' con lo que le faltó' : '').' enviada a imprimir. En el próximo camión '.self::deSuRuta($record).' va marcada sola y sale en la hoja de carga del conductor; el cliente firma al recibir.',
                         default                                       => 'Registrada.',
                     })

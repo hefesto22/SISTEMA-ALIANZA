@@ -258,20 +258,17 @@ test('liquidar: el entregado queda entregado y el que no se entregó regresa a l
         ->and($dos->fresh()?->estado)->toBe(EstadoReposicion::EnRuta);
 });
 
-test('en la ruta, a uno se le cambia con lo del camión y al que al final le faltó se le lleva en la próxima carga: sale marcado al cargar, va en la hoja y se liquida en pantalla', function (): void {
+test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al que al final le faltó se le lleva en la próxima carga: sale marcado al cargar, va en la hoja y se liquida en pantalla', function (): void {
     $bendicion = pedidoDeCambios($this, 4, 'PULPERIA LA BENDICION');
     $roca = pedidoDeCambios($this, 3, 'PULPERIA LA ROCA');
     $this->actingAs($this->encargado);
     $undoRepeaterFake = Repeater::fake();
 
-    // A la Bendición se le cambió 1 dañada con lo del camión: no queda nada por entregarle.
+    // A la Bendición se le cambió 1 dañada con lo del camión: eso no se registra (ya no se ofrece).
     Livewire::test(ViewPedido::class, ['record' => $bendicion->getRouteKey()])
-        ->callAction('devolucion', data: [
-            'tipo'   => DevolucionAction::DEL_CAMION,
-            'lineas' => [['id' => $bendicion->items()->sole()->id, 'un' => 1]],
-        ])
-        ->assertHasNoActionErrors()
-        ->assertNotified();
+        ->mountAction('devolucion')
+        ->assertMountedActionModalSee(['Lo mismo, en la próxima carga', 'Su dinero'])
+        ->assertMountedActionModalDontSee('Ya se le cambió del camión');
 
     // A la Roca, al final, le faltó 1 (se le dio a la Bendición): se le lleva en la próxima carga.
     // Su orden de cambio se imprime de una vez (así el conductor sabe qué llevarle).
@@ -290,9 +287,10 @@ test('en la ruta, a uno se le cambia con lo del camión y al que al final le fal
     $cambio = Reposicion::query()->sole();
     $faltante = Devolucion::query()->where('pedido_id', $roca->id)->sole();
 
-    expect([$cambio->cliente_id, $cambio->nota, $faltante->falto, $faltante->items->sole()->faltante])->toBe([$roca->cliente_id, "LE FALTÓ EN LA ENTREGA ({$faltante->numero})", true, true])
+    // Lo que se le dio a la Bendición es la pérdida (lo dañado regresó con el camión): queda en el faltante de la Roca.
+    expect([$cambio->cliente_id, $cambio->nota, $faltante->falto, $faltante->items->sole()->faltante, $faltante->items->sole()->danado])->toBe([$roca->cliente_id, "LE FALTÓ EN LA ENTREGA ({$faltante->numero})", true, false, true])
         ->and($faltante->motivo)->toBe('LE FALTÓ: SE LE DIO A OTRO CLIENTE EN UN CAMBIO')
-        ->and(Devolucion::query()->where('pedido_id', $bendicion->id)->sole()->del_camion)->toBeTrue();
+        ->and(Devolucion::query()->where('pedido_id', $bendicion->id)->exists())->toBeFalse();
 
     // Ya impresa: no queda en Pedidos → Por imprimir, sino en Impreso, por cargar (ahí se reimprime).
     expect($cambio->fresh()?->estaImpresa())->toBeTrue()
