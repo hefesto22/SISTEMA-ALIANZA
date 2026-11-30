@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Enums\Rol;
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Support\Acceso;
 use App\Models\User;
@@ -17,8 +18,10 @@ use Filament\Actions\ForceDeleteBulkAction;
 use Filament\Actions\RestoreAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\ViewAction;
+use Filament\Notifications\Notification;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\TextInputColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
@@ -67,20 +70,40 @@ class UsersTable
                     ->color('primary')
                     ->separator(',')
                     ->placeholder('Sin rol'),
+                // Los nombres de las rutas son largos: cortos aquí y completos al pasar el mouse.
                 TextColumn::make('rutas.nombre')
                     ->label('Rutas')
                     ->badge()
                     ->color('gray')
+                    ->limit(22)
+                    ->tooltip(fn (User $record): ?string => $record->rutas->pluck('nombre')->implode(' | ') ?: null)
                     ->limitList(3)
                     ->expandableLimitedList()
                     ->placeholder('—')
                     ->toggleable(),
-                TextColumn::make('descuento_maximo')
+                // El tope de descuento se escribe aquí mismo (0 a 100). Solo lo dan
+                // los de bodega que no son vendedores de ruta: a los demás no se les
+                // pone (la casilla sale vacía y apagada).
+                TextInputColumn::make('descuento_maximo')
                     ->label('Descuento máx.')
-                    ->formatStateUsing(fn (mixed $state): string => is_numeric($state) && (float) $state > 0 ? rtrim(rtrim(number_format((float) $state, 2), '0'), '.').' %' : '—')
-                    ->tooltip('Hasta cuánto puede rebajar a un pedido cuando vende en la bodega (mayoreo).')
-                    ->alignEnd()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->state(fn (User $record): ?float => self::daDescuento($record) ? $record->descuento_maximo : null)
+                    ->type('number')
+                    ->step(0.5)
+                    ->suffix('%')
+                    ->rules(['required', 'numeric', 'min:0', 'max:100'])
+                    ->validationAttribute('descuento máximo')
+                    ->disabled(fn (User $record): bool => ! self::daDescuento($record) || ! UserResource::canEdit($record))
+                    ->tooltip(fn (User $record): string => self::daDescuento($record)
+                        ? 'Venta en bodega (mayoreo): hasta cuánto le rebaja a un pedido. 0 = no da descuento.'
+                        : 'Solo los usuarios de bodega dan descuento; los vendedores de ruta no.')
+                    ->afterStateUpdated(function (User $record): void {
+                        Notification::make()
+                            ->title('Descuento máximo de '.$record->name.': '.self::porcentaje($record->descuento_maximo))
+                            ->success()
+                            ->send();
+                    })
+                    ->width('9rem')
+                    ->toggleable(),
                 ToggleColumn::make('is_active')
                     ->label('Activo')
                     ->onColor('success')
@@ -165,5 +188,22 @@ class UsersTable
             ->modifyQueryUsing(fn (Builder $query) => $query->withoutGlobalScopes([
                 SoftDeletingScope::class,
             ]));
+    }
+
+    /**
+     * Da descuento (venta en bodega): tiene el rol de bodega y no el de vendedor,
+     * igual que en el formulario.
+     */
+    private static function daDescuento(User $usuario): bool
+    {
+        return $usuario->hasRole(Rol::Bodega->value) && ! $usuario->hasRole(Rol::Vendedor->value);
+    }
+
+    /**
+     * 12.5 → "12.5 %", 10 → "10 %".
+     */
+    private static function porcentaje(float $valor): string
+    {
+        return rtrim(rtrim(number_format($valor, 2), '0'), '.').' %';
     }
 }

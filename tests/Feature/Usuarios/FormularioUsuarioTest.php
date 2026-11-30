@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\Rol;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
+use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\Bodega;
 use App\Models\User;
@@ -14,8 +15,9 @@ use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 
 /**
- * El formulario de Usuarios: el correo sale del código, los roles se marcan
- * (con lo que hace cada uno) y el teléfono queda en sus 8 dígitos.
+ * Usuarios: el correo sale del código, los roles se marcan (con lo que hace
+ * cada uno), el teléfono queda en sus 8 dígitos y el tope de descuento se
+ * escribe en la lista.
  */
 beforeEach(function (): void {
     Filament::setCurrentPanel('admin');
@@ -74,6 +76,29 @@ test('el teléfono guardado con +504 se ve en sus 8 dígitos', function (): void
         ->assertHasNoFormErrors();
 
     expect($usuario->fresh()?->phone)->toBe('99887766');
+});
+
+test('el descuento se pone desde la lista: del 0 al 100 y solo a los de bodega', function (): void {
+    $bodega = Bodega::factory()->create();
+    $encargado = User::factory()->create(['bodega_id' => $bodega->id, 'created_by' => $this->super->id]);
+    $encargado->assignRole(Rol::Bodega->value);
+    $vendedor = User::factory()->create(['bodega_id' => $bodega->id, 'created_by' => $this->super->id]);
+    $vendedor->assignRole(Rol::Vendedor->value);
+
+    Livewire::test(ListUsers::class)
+        ->assertTableColumnVisible('descuento_maximo')
+        ->call('updateTableColumnState', 'descuento_maximo', (string) $encargado->getKey(), '12.5')
+        ->assertNotified('Descuento máximo de '.$encargado->name.': 12.5 %');
+
+    expect($encargado->fresh()?->descuento_maximo)->toBe(12.5);
+
+    // Más de 100 no, y al vendedor de ruta no se le pone.
+    Livewire::test(ListUsers::class)
+        ->call('updateTableColumnState', 'descuento_maximo', (string) $encargado->getKey(), '150')
+        ->call('updateTableColumnState', 'descuento_maximo', (string) $vendedor->getKey(), '10');
+
+    expect($encargado->fresh()?->descuento_maximo)->toBe(12.5)
+        ->and($vendedor->fresh()?->descuento_maximo)->toBe(0.0);
 });
 
 test('los roles se ven con su nombre', function (): void {
