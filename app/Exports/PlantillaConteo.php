@@ -10,6 +10,7 @@ use Maatwebsite\Excel\Concerns\WithColumnFormatting;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithFreezePane;
+use Maatwebsite\Excel\Concerns\WithStrictNullComparison;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use PhpOffice\PhpSpreadsheet\Cell\Cell;
@@ -29,12 +30,14 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * va en amarillo; lo que no aplica (las cajas de un producto que no viene
  * en caja, las unidades del segundo renglón de uno con dos cajas), en gris.
  *
- * Al bajar quedan fijos los títulos, y al ir a la derecha el ID, el código
- * y el producto. El código y la caja se quedan como texto. Impresa (para
- * contar a mano) sale acostada, a lo ancho, con las líneas de la tabla y
- * los títulos en cada página.
+ * Los ceros del sistema salen como 0 (WithStrictNullComparison: sin eso el
+ * paquete los toma por vacíos y la celda queda en blanco). Al bajar quedan
+ * fijos los títulos, y al ir a la derecha el ID, el código y el producto.
+ * El código y la caja se quedan como texto. Impresa (para contar a mano)
+ * sale acostada, a lo ancho, con las líneas de la tabla y los títulos en
+ * cada página.
  */
-final class PlantillaConteo extends DefaultValueBinder implements FromArray, WithColumnFormatting, WithColumnWidths, WithCustomValueBinder, WithFreezePane, WithStyles, WithTitle
+final class PlantillaConteo extends DefaultValueBinder implements FromArray, WithColumnFormatting, WithColumnWidths, WithCustomValueBinder, WithFreezePane, WithStrictNullComparison, WithStyles, WithTitle
 {
     private const AMARILLO = 'FFFFF7D1';
 

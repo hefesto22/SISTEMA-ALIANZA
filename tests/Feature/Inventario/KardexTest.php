@@ -290,6 +290,11 @@ test('la plantilla trae un renglón por caja de cada producto con lo del sistema
             [$this->jabon->id, 'J1', $this->jabon->descripcion, $this->jabon->proveedor->nombre, 'CJ12', 0, null, 3, null],
         ]);
 
+    // En el Excel los ceros salen como 0 (no en blanco).
+    $hoja = IOFactory::load(plantillaContada($this->bodega, $this->admin, []))->getActiveSheet();
+
+    expect([(string) $hoja->getCell('F7')->getValue(), (string) $hoja->getCell('H7')->getValue()])->toBe(['0', '3']);
+
     // Solo se contaron las cajas: las UN no se tocan.
     $leido = ConteoDeInventario::leer(plantillaContada($this->bodega, $this->admin, [$this->cj12->id => 5]), $this->bodega);
     $revision = ConteoDeInventario::revisar($this->bodega, $leido);
@@ -387,6 +392,33 @@ test('el encargado revisa y guarda el conteo de su bodega desde el kárdex', fun
         ->assertNotified('No puede subir el conteo de esa bodega');
 
     expect(Existencia::en($this->otra->id, $this->jabon->id))->toBe(0);
+});
+
+test('en el kárdex se busca un producto y se ajusta su existencia; el motivo es obligatorio y queda como nota', function (): void {
+    $this->actingAs($this->encargado);
+
+    Livewire::test(Kardex::class)
+        ->assertActionVisible('ajustarProducto')
+        ->callAction('ajustarProducto', data: ['producto_id' => $this->jabon->id, 'conteo' => [$this->cj12->id => 2, $this->un->id => 5], 'nota' => 'Conteo de fin de mes'])
+        ->assertHasNoActionErrors()
+        ->assertNotified('Existencia ajustada');
+
+    $ajustes = MovimientoInventario::query()->orderBy('id')->get();
+
+    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([2, 5])
+        ->and($ajustes->pluck('tipo')->unique()->all())->toBe([TipoMovimiento::Ajuste])
+        ->and($ajustes->pluck('nota')->unique()->all())->toBe(['CONTEO DE FIN DE MES'])
+        ->and($ajustes->pluck('user_id')->unique()->all())->toBe([$this->encargado->id]);
+
+    // Sin motivo no se guarda.
+    Livewire::test(Kardex::class)
+        ->callAction('ajustarProducto', data: ['producto_id' => $this->jabon->id, 'conteo' => [$this->cj12->id => 1, $this->un->id => 5], 'nota' => ''])
+        ->assertHasActionErrors(['nota' => 'required']);
+
+    expect(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(2);
+
+    $this->actingAs($this->vendedor);
+    $this->get(Kardex::getUrl())->assertForbidden();
 });
 
 test('la plantilla se descarga por bodega', function (): void {

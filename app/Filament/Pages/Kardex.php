@@ -9,6 +9,7 @@ use App\Domain\Inventario\ConteoDeInventario;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Enums\TipoMovimiento;
 use App\Exports\PlantillaConteo;
+use App\Filament\Resources\Productos\Actions\AjustarExistenciaAction;
 use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Bodega;
@@ -56,6 +57,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *  - "Subir conteo": el archivo lleno; antes de guardar se ve qué cambia
  *    (confirmarConteo) y al guardar cada presentación queda en lo contado
  *    ("Ajuste por conteo" en el kárdex).
+ *
+ * Para cuadrar un solo producto, "Ajustar un producto": se busca, se
+ * escribe lo contado de cada presentación y el motivo (AjustarExistenciaAction).
  *
  * Lo usan administración (escoge la bodega) y el encargado (la suya), con
  * el permiso de ajustar existencias.
@@ -196,6 +200,7 @@ class Kardex extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
+            AjustarExistenciaAction::buscando(),
             Action::make('plantilla')
                 ->label('Descargar plantilla')
                 ->icon(Heroicon::OutlinedArrowDownTray)
