@@ -94,7 +94,9 @@ class AdminPanelProvider extends PanelProvider
      * chiquito y el nombre abajo (las opciones traen el código en <i>); en
      * gris y no del color del tema, para que se lean como la hoja. Las
      * casillas, con menos relleno y sin las flechitas de número para que
-     * quepan en la tabla; las de la mecánica, con el número al centro.
+     * quepan en la tabla; las de la mecánica, con el número al centro. La
+     * hoja del proveedor ("plan-hoja") del alto de una casilla (en la misma
+     * capa que el estilo de Filament, que usa !important).
      */
     private const ESTILO_PLANES = '<style>'
         .'.plan-lineas .fi-select-input-value-badges-ctn{width:100%;flex-direction:column;align-items:stretch;gap:.375rem}'
@@ -109,6 +111,7 @@ class AdminPanelProvider extends PanelProvider
         .'.plan-lineas .fi-sc-flex .fi-input{padding-inline:.25rem;text-align:center}'
         .'.plan-lineas input[type=number]{-moz-appearance:textfield;appearance:textfield}'
         .'.plan-lineas input[type=number]::-webkit-inner-spin-button,.plan-lineas input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}'
+        .'@layer components{.plan-hoja .filepond--drop-label{min-height:0!important;padding:.5rem .75rem!important}}'
         .'</style>';
 
     public function panel(Panel $panel): Panel

@@ -42,8 +42,7 @@ use Illuminate\Support\Carbon;
  * El plan del proveedor como viene en su hoja (lo arma administración):
  *
  *   Proveedor · Nombre · Vigencia (del … al …)
- *   Bodegas donde vale (ninguna = todas) · Notas
- *   La hoja del proveedor (imagen o PDF), a lo ancho
+ *   Bodegas donde vale (ninguna = todas) · Notas · La hoja (imagen o PDF)
  *   Líneas autorizadas, una fila por línea de la hoja, como la hoja:
  *     Productos (código · producto) · Mecánica ([24] + [1]) · Se mezclan ·
  *     Producto a bonificar · Unidades para ejecución · Por bodega · Total
@@ -64,10 +63,6 @@ use Illuminate\Support\Carbon;
  */
 final class PlanPromocionForm
 {
-    /** Lo que dice la casilla de la hoja antes de subirla (con su ícono). */
-    private const SUBIR_HOJA = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="display:block;width:1.75rem;height:1.75rem;margin:0 auto .5rem;opacity:.6"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/></svg>'
-        .'Arrastre aquí la foto o el PDF de la hoja que mandó el proveedor, o <span class="filepond--label-action">búsquela</span>';
-
     public static function configure(Schema $schema): Schema
     {
         $bodegas = Bodega::query()->activas()->orderBy('id')->get(['id', 'codigo', 'nombre']);
@@ -76,7 +71,6 @@ final class PlanPromocionForm
             ->columns(1)
             ->components([
                 Section::make('Plan')
-                    ->description('Lo de arriba de la hoja: de qué proveedor es, de cuándo a cuándo vale y en qué bodegas.')
                     ->icon(Heroicon::OutlinedClipboardDocumentList)
                     ->compact()
                     ->columns(['default' => 1, 'md' => 2, 'xl' => 12])
@@ -136,26 +130,28 @@ final class PlanPromocionForm
                             ->options($bodegas->pluck('nombre', 'id')->all())
                             ->multiple()
                             ->placeholder('Todas las bodegas')
-                            ->helperText('Sin escoger ninguna, vale en todas.')
+                            ->hintIcon(Heroicon::OutlinedInformationCircle, tooltip: 'Sin escoger ninguna, vale en todas. Las unidades de cada línea se reparten entre estas.')
                             ->live()
                             ->columnSpan(['xl' => 4]),
                         TextInput::make('notas')
                             ->label('Notas (opcional)')
                             ->placeholder('Ej. Autorizado por el supervisor de zona')
                             ->maxLength(500)
-                            ->columnSpan(['xl' => 8]),
-                        // A lo ancho, abajo: la foto de la hoja se ve completa.
+                            ->columnSpan(['xl' => 4]),
+                        // Del alto de una casilla (AdminPanelProvider::ESTILO_PLANES), sin
+                        // vista previa: la hoja se abre o se descarga con sus botones.
                         FileUpload::make('archivo')
                             ->label('Hoja del proveedor (imagen o PDF)')
-                            ->placeholder(self::SUBIR_HOJA)
+                            ->placeholder('Arrastre la foto o el PDF, o <span class="filepond--label-action">búsquela</span>')
                             ->disk(PlanPromocion::DISCO)
                             ->directory(PlanPromocion::CARPETA)
                             ->acceptedFileTypes(['image/png', 'image/jpeg', 'image/webp', 'application/pdf'])
                             ->maxSize(10240)
-                            ->imagePreviewHeight('320')
+                            ->previewable(false)
                             ->openable()
                             ->downloadable()
-                            ->columnSpanFull(),
+                            ->extraFieldWrapperAttributes(['class' => 'plan-hoja'])
+                            ->columnSpan(['xl' => 4]),
                     ]),
 
                 Section::make('Líneas autorizadas')
