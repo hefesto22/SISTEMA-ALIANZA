@@ -41,6 +41,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
+use Filament\Support\Enums\TextSize;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -68,8 +69,8 @@ use Illuminate\Support\HtmlString;
  *
  * Datos para facturar: al escoger un cliente que no tiene RTN, ni DNI con
  * el nombre del cliente, sale "Registre los datos para facturar": el RTN
- * basta; si no tiene, el DNI y el nombre del cliente (el del negocio ya
- * está; al poner el RTN, los otros dos se esconden). Se guardan
+ * arriba, solo; debajo "Si no tiene RTN:" con el DNI y el nombre del
+ * cliente (el del negocio ya está; al escribir el RTN se esconden). Se guardan
  * en el cliente y no se vuelven a pedir (GuardarDatosParaFacturar). Con
  * ellos la factura sale como debe (Receptor): con RTN al negocio; sin RTN,
  * a consumidor final hasta L 10,000 y arriba a nombre del cliente con su DNI.
@@ -140,11 +141,10 @@ class PedidoForm
                             ])
                             ->columnSpanFull(),
                         // Al cliente que no tiene RTN ni DNI con su nombre se le piden una vez (Receptor).
-                        // Compacto para el teléfono: un renglón de aviso, RTN y DNI lado a lado y
-                        // el nombre abajo; al escribir el RTN se esconden el DNI y el nombre.
+                        // Compacto para el teléfono: el RTN arriba, solo; debajo, "Si no tiene
+                        // RTN:" con el DNI y el nombre, que se esconden al escribir el RTN.
                         Group::make([
                             Text::make(fn (Get $get): string => self::sinDatosParaFacturar($get('../cliente_id')))
-                                ->icon(Heroicon::OutlinedIdentification)
                                 ->color('warning')
                                 ->weight(FontWeight::SemiBold)
                                 ->columnSpanFull(),
@@ -156,10 +156,16 @@ class PedidoForm
                                 ->validationMessages([
                                     'size'  => 'El RTN lleva 14 dígitos.',
                                     'regex' => 'El RTN lleva 14 dígitos, sin guiones.',
-                                ]),
+                                ])
+                                ->columnSpanFull(),
+                            Text::make('Si no tiene RTN:')
+                                ->color('gray')
+                                ->size(TextSize::Small)
+                                ->visible(fn (Get $get): bool => blank($get('rtn')))
+                                ->columnSpanFull(),
                             ClienteForm::identidad()
                                 ->hiddenLabel()
-                                ->placeholder('o DNI (13 dígitos)')
+                                ->placeholder('DNI (13 dígitos)')
                                 ->required()
                                 ->visible(fn (Get $get): bool => blank($get('rtn')))
                                 ->validationMessages([
@@ -168,13 +174,12 @@ class PedidoForm
                                 ]),
                             TextInput::make('propietario')
                                 ->hiddenLabel()
-                                ->placeholder('Nombre del cliente (si no tiene RTN)')
+                                ->placeholder('Nombre del cliente')
                                 ->maxLength(120)
                                 ->autocomplete(false)
                                 ->required()
                                 ->visible(fn (Get $get): bool => blank($get('rtn')))
-                                ->validationMessages(['required' => 'Con el DNI va el nombre del cliente.'])
-                                ->columnSpanFull(),
+                                ->validationMessages(['required' => 'Con el DNI va el nombre del cliente.']),
                         ])
                             ->statePath('facturacion')
                             ->columns(['default' => 2])
