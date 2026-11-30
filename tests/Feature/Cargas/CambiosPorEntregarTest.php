@@ -317,7 +317,7 @@ test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al qu
 
     Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
         ->assertOk()
-        ->assertSee('Cambios que lleva')
+        ->assertSee('Órdenes de cambio que van')
         ->assertSee('LE FALTÓ EN LA ENTREGA');
 
     Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()])

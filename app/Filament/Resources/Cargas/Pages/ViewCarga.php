@@ -7,9 +7,12 @@ namespace App\Filament\Resources\Cargas\Pages;
 use App\Domain\Facturacion\ResumenDelDia;
 use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
+use App\Filament\Support\HojasDelManifiesto;
 use App\Filament\Support\VistaImpresion;
 use App\Http\Controllers\ImprimirCargaController;
 use App\Models\Carga;
+use App\Models\Factura;
+use App\Models\Manifiesto;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Resources\Pages\ViewRecord;
@@ -19,10 +22,11 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Una liquidación (la de un manifiesto o una carga de antes): sin guardar,
- * lo que lleva (cada producto con sus cajas y unidades, y las facturas);
- * liquidada, el cuadre. Arriba: Seguir liquidando (sin guardar) e Imprimir
- * (hoja de cobro y la liquidación). Sin guardar, cada factura trae
- * Devolución (lo que el cliente regresó).
+ * cuánto debe traer, las facturas (con buscador y Devolución en cada una) y
+ * las órdenes de cambio que van; liquidada, el cuadre. Arriba: Hojas del
+ * manifiesto (lo que se subió al camión se revisa con sus sublistas),
+ * Seguir liquidando (sin guardar) e Imprimir (hoja de cobro y la
+ * liquidación; la hoja de carga, solo en una carga de antes).
  */
 class ViewCarga extends ViewRecord
 {
@@ -33,13 +37,17 @@ class ViewCarga extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            HojasDelManifiesto::accion('hojasManifiesto', fn (): ?Manifiesto => $this->carga()->manifiesto)
+                ->visible(fn (): bool => $this->carga()->manifiesto !== null && Gate::allows('viewAny', Factura::class)),
             Action::make('liquidar')
                 ->label('Seguir liquidando')
                 ->icon(Heroicon::OutlinedBanknotes)
                 ->visible(fn (): bool => Gate::allows('liquidar', $this->carga()))
                 ->url(fn (): string => CargaResource::getUrl('liquidar', ['record' => $this->carga()])),
             ActionGroup::make([
-                $this->hoja('hojaCarga', 'carga', Heroicon::OutlinedTruck),
+                // Lo que lleva el camión: en un manifiesto, sus sublistas (Hojas del manifiesto).
+                $this->hoja('hojaCarga', 'carga', Heroicon::OutlinedTruck)
+                    ->visible(fn (): bool => $this->carga()->manifiesto === null),
                 $this->hoja('hojaCobro', 'cobro', Heroicon::OutlinedPencilSquare),
                 $this->hoja('hojaLiquidacion', 'liquidacion', Heroicon::OutlinedBanknotes)
                     ->visible(fn (): bool => ! $this->carga()->enRuta()),
@@ -57,6 +65,11 @@ class ViewCarga extends ViewRecord
     public function devolucionAction(): Action
     {
         return DevolucionAction::deLaCarga($this->carga());
+    }
+
+    public function getTitle(): string
+    {
+        return 'Liquidación '.$this->carga()->nombre();
     }
 
     public function getSubheading(): string

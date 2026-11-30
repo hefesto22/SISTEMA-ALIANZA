@@ -21,6 +21,7 @@ use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
+use App\Filament\Support\HojasDelManifiesto;
 use App\Filament\Support\VistaImpresion;
 use App\Http\Controllers\ManifiestoController;
 use App\Models\Bodega;
@@ -415,12 +416,7 @@ class ListPedidos extends ListRecords
             })
             ->modalSubmitAction(false)
             ->modalCancelActionLabel('Cerrar')
-            ->extraModalFooterActions([
-                Action::make('imprimirHojas')
-                    ->label('Imprimir o guardar PDF')
-                    ->icon(Heroicon::OutlinedPrinter)
-                    ->alpineClickHandler("document.getElementById('".VistaImpresion::MARCO."')?.contentWindow?.print()"),
-            ]);
+            ->extraModalFooterActions([HojasDelManifiesto::imprimir()]);
     }
 
     /**
@@ -725,23 +721,7 @@ class ListPedidos extends ListRecords
      */
     private function hojasDe(User $usuario, Manifiesto $manifiesto): array
     {
-        $de = $this->sinFacturar();
-        $hojas = [];
-
-        foreach (ManifiestoController::HOJAS as $clave => $nombre) {
-            if ($clave === 'bitacora' && ! ManifiestoController::veLaBitacora($usuario)) {
-                continue;
-            }
-
-            $hojas[] = [
-                'clave'  => $clave,
-                'nombre' => $nombre,
-                'url'    => route('manifiestos.hoja', ['manifiesto' => $manifiesto->id, 'hoja' => $clave, 'embebido' => 1] + ($de === null || $clave === 'bitacora' ? [] : ['de' => $de->value])),
-                'filtra' => in_array($clave, ['productos', 'facturas'], true),
-            ];
-        }
-
-        return $hojas;
+        return HojasDelManifiesto::de($usuario, $manifiesto, $this->sinFacturar());
     }
 
     /**

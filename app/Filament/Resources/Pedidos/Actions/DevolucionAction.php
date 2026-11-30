@@ -92,7 +92,12 @@ final class DevolucionAction
             ->color('gray')
             ->visible(fn (mixed $record): bool => $record instanceof Pedido && $record->estado === EstadoPedido::Impreso && (Acceso::usuario()?->can('create', Devolucion::class) ?? false))
             ->modalHeading('Devolución o faltante')
-            ->modalDescription(fn (Pedido $record): string => "{$record->cliente->nombre} · pedido {$record->numero}")
+            // Con la factura, para que se sepa de cuál es (en una liquidación van muchas).
+            ->modalDescription(fn (Pedido $record): string => implode(' · ', array_filter([
+                $record->cliente->nombre,
+                $record->factura === null ? null : 'factura '.HojaDeCarga::corto($record->factura->numero),
+                'pedido '.$record->numero,
+            ])))
             ->modalIcon(Heroicon::OutlinedArrowUturnLeft)
             ->modalWidth(Width::FiveExtraLarge)
             ->modalSubmitActionLabel('Registrar')
@@ -319,7 +324,7 @@ final class DevolucionAction
                 && (Acceso::usuario()?->can('create', Devolucion::class) ?? false)
                 && self::facturasDe($record) !== [])
             ->modalHeading(fn (Carga $record): string => 'Devolución · '.$record->nombre())
-            ->modalDescription('Escoja la factura del cliente que devolvió.')
+            ->modalDescription('Escoja la factura del cliente que devolvió o al que le faltó: escriba el cliente o el número de factura.')
             ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('Siguiente')
             ->modalHidden(fn (Carga $record): bool => count(self::facturasDe($record)) === 1)

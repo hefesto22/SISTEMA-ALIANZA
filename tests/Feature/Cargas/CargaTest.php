@@ -279,9 +279,14 @@ test('bodega liquida el manifiesto desde Pedidos → Impreso, lo ve, imprime sus
         ->assertSee(['Liquidación empezada', 'Seguir liquidando']);
 
     Livewire::test(ListCargas::class)->assertOk()->assertSee('Por liquidar')->assertCanSeeTableRecords([$carga]);
+    // Ver liquidación: las facturas y lo que debe traer; lo que se subió al camión, en las hojas del manifiesto.
     Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
         ->assertOk()
-        ->assertSee(['MAN-COP-00001', 'Pedidos del', 'Seguir liquidando']);
+        ->assertSee(['Liquidación MAN-COP-00001', 'Pedidos del', 'Seguir liquidando', 'Debe traer', 'Las facturas', 'hojas del manifiesto'])
+        ->assertDontSee('Lo que se sube al camión')
+        ->assertActionVisible('hojasManifiesto')
+        ->mountAction('hojasManifiesto')
+        ->assertMountedActionModalSee(['Sublista de productos', 'Sublista de facturas']);
 
     $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'cobro']))->assertOk()->assertSee(['Hoja de cobro', 'MAN-COP-00001']);
     $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'liquidacion']))->assertNotFound();
