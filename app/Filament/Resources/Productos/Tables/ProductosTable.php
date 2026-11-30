@@ -11,6 +11,7 @@ use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Presentacion;
 use App\Models\Producto;
+use App\Support\Busqueda;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -37,7 +38,10 @@ class ProductosTable
             ->columns([
                 TextColumn::make('descripcion')
                     ->label('Producto')
-                    ->searchable(['descripcion', 'codigo'])
+                    // Sin importar tildes en la descripción (Busqueda).
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(fn (Builder $q): Builder => $q
+                        ->where('productos.codigo', 'ilike', '%'.$search.'%')
+                        ->orWhere(fn (Builder $d): Builder => Busqueda::en($d, ['productos.descripcion'], $search))))
                     ->sortable()
                     ->weight('semibold')
                     ->wrap()

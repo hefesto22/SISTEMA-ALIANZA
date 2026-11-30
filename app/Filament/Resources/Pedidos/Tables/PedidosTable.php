@@ -21,6 +21,7 @@ use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Ruta;
 use App\Models\User;
+use App\Support\Busqueda;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -119,7 +120,8 @@ class PedidosTable
                         fn (Builder $query): Builder => self::clientesConPedidos($query),
                     )
                     ->getOptionLabelFromRecordUsing(fn (Cliente $record): string => $record->etiqueta())
-                    ->searchable(['nombre', 'codigo']),
+                    ->searchable(['nombre', 'codigo'])
+                    ->getSearchResultsUsing(fn (string $search): array => self::buscarClientes($search)),
                 SelectFilter::make('bodega_id')
                     ->label('Bodega')
                     ->relationship('bodega', 'nombre')
@@ -355,12 +357,12 @@ class PedidosTable
     {
         $like = '%'.$search.'%';
 
-        return $query->where(function (Builder $q) use ($like): void {
+        return $query->where(function (Builder $q) use ($like, $search): void {
             $q->where('numero', 'ilike', $like)
                 ->orWhereHas('facturas', fn (Builder $f): Builder => $f->where('numero', 'ilike', $like))
                 ->orWhereHas('facturas.manifiesto', fn (Builder $m): Builder => $m->where('codigo', 'ilike', $like))
-                ->orWhereHas('cliente', fn (Builder $c): Builder => $c->where('nombre', 'ilike', $like)->orWhere('codigo', 'ilike', $like))
-                ->orWhereHas('vendedor', fn (Builder $v): Builder => $v->where('name', 'ilike', $like)->orWhere('codigo', 'ilike', $like));
+                ->orWhereHas('cliente', fn (Builder $c): Builder => Busqueda::en($c, ['clientes.nombre', 'clientes.propietario', 'clientes.codigo'], $search))
+                ->orWhereHas('vendedor', fn (Builder $v): Builder => Busqueda::en($v, ['users.name', 'users.codigo'], $search));
         });
     }
 
@@ -382,6 +384,32 @@ class PedidosTable
         return $query
             ->whereIn('users.id', Pedido::query()->visiblePara($usuario)->select('vendedor_id'))
             ->orderBy('name');
+    }
+
+    /**
+     * Lo que se busca en el filtro de cliente (clientesConPedidos), sin
+     * importar tildes.
+     *
+     * @return array<int, string>
+     */
+    private static function buscarClientes(string $search): array
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario === null) {
+            return [];
+        }
+
+        $clientes = Cliente::query()
+            ->with('municipio')
+            ->whereIn('id', Pedido::query()->visiblePara($usuario)->select('cliente_id'));
+
+        return Busqueda::en($clientes, ['clientes.nombre', 'clientes.propietario', 'clientes.codigo'], $search)
+            ->orderBy('nombre')
+            ->limit(50)
+            ->get()
+            ->mapWithKeys(fn (Cliente $cliente): array => [$cliente->id => $cliente->etiqueta()])
+            ->all();
     }
 
     /**

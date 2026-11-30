@@ -25,6 +25,7 @@ use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\Promocion;
 use App\Models\User;
+use App\Support\Busqueda;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -65,10 +66,12 @@ use Illuminate\Support\HtmlString;
  * se guarda (CuentaDelCliente::impedimento).
  *
  * Datos para facturar: al escoger un cliente que no tiene RTN, ni DNI con
- * el nombre del cliente, se le piden ahí mismo (se guardan en el cliente y
- * no se vuelven a pedir: GuardarDatosParaFacturar). Con ellos la factura
- * sale como debe (Receptor): con RTN al negocio; sin RTN, a consumidor
- * final hasta L 10,000 y arriba a nombre del cliente con su DNI.
+ * el nombre del cliente, sale "Registre los datos para facturar": el RTN
+ * basta; si no tiene, el DNI y el nombre del cliente (el del negocio ya
+ * está; al poner el RTN, los otros dos se esconden). Se guardan
+ * en el cliente y no se vuelven a pedir (GuardarDatosParaFacturar). Con
+ * ellos la factura sale como debe (Receptor): con RTN al negocio; sin RTN,
+ * a consumidor final hasta L 10,000 y arriba a nombre del cliente con su DNI.
  *
  * Venta en bodega (mayoreo): el usuario de bodega puede quedar como
  * vendedor (él le vende al cliente que llega a la bodega). Entonces sale
@@ -104,6 +107,12 @@ class PedidoForm
                             )
                             ->getOptionLabelFromRecordUsing(fn (Cliente $record): string => $record->etiqueta())
                             ->searchable(['nombre', 'codigo', 'rtn', 'identidad', 'propietario'])
+                            // Sin importar tildes: "belen" encuentra "BELÉN".
+                            ->getSearchResultsUsing(fn (string $search, Get $get, ?Model $record): array => self::buscarClientes(
+                                $search,
+                                fueraDeRuta: (bool) $get('fuera_de_ruta'),
+                                actual: $record instanceof Pedido ? $record->cliente_id : null,
+                            ))
                             ->searchPrompt('Escriba nombre, código, RTN o DNI')
                             ->placeholder('Buscar cliente…')
                             ->default(fn (): ?int => self::clienteDeLaUrl())
@@ -131,35 +140,36 @@ class PedidoForm
                             ->columnSpanFull(),
                         // Al cliente que no tiene RTN ni DNI con su nombre se le piden una vez (Receptor).
                         Group::make([
-                            Callout::make(fn (Get $get): string => self::sinDatosParaFacturar($get('../cliente_id')))
-                                ->description('Pídale su RTN, o su DNI y su nombre. Se guardan en el cliente y ya no se le vuelven a pedir. Sin RTN, la factura de hasta '.lempiras(Receptor::CONSUMIDOR_FINAL_HASTA).' sale a consumidor final y la de más, a su nombre con el DNI.')
+                            Callout::make('Registre los datos para facturar')
+                                ->description(fn (Get $get): string => self::sinDatosParaFacturar($get('../cliente_id')))
                                 ->icon(Heroicon::OutlinedIdentification)
                                 ->warning()
                                 ->columnSpanFull(),
-                            ToggleButtons::make('con')
-                                ->label('El cliente da')
-                                ->options(['dni' => 'DNI (identidad)', 'rtn' => 'RTN'])
-                                ->default('dni')
-                                ->inline()
-                                ->live()
-                                ->columnSpanFull(),
-                            ClienteForm::identidad()
-                                ->required()
-                                ->validationMessages(['regex' => 'El DNI lleva 13 dígitos, sin guiones.'])
-                                ->visible(fn (Get $get): bool => $get('con') !== 'rtn'),
-                            RTNField::make('rtn', true)
+                            // Con el RTN basta: el DNI y el nombre del cliente se esconden.
+                            RTNField::make('rtn')
+                                ->placeholder('14 dígitos')
                                 ->helperText(null)
+                                ->live(onBlur: true)
                                 ->validationMessages([
                                     'size'  => 'El RTN lleva 14 dígitos.',
                                     'regex' => 'El RTN lleva 14 dígitos, sin guiones.',
-                                ])
-                                ->visible(fn (Get $get): bool => $get('con') === 'rtn'),
+                                ]),
+                            ClienteForm::identidad()
+                                ->required()
+                                ->visible(fn (Get $get): bool => blank($get('rtn')))
+                                ->validationMessages([
+                                    'required' => 'Ponga el DNI, o el RTN si tiene.',
+                                    'regex'    => 'El DNI lleva 13 dígitos, sin guiones.',
+                                ]),
                             TextInput::make('propietario')
                                 ->label('Nombre del cliente')
-                                ->placeholder('Nombres y apellidos')
+                                ->placeholder('Nombres y apellidos de la persona')
                                 ->maxLength(120)
                                 ->autocomplete(false)
-                                ->required(fn (Get $get): bool => $get('con') !== 'rtn'),
+                                ->required()
+                                ->visible(fn (Get $get): bool => blank($get('rtn')))
+                                ->validationMessages(['required' => 'Con el DNI va el nombre del cliente.'])
+                                ->columnSpanFull(),
                         ])
                             ->statePath('facturacion')
                             ->columns(['default' => 1, 'md' => 2])
@@ -423,8 +433,27 @@ class PedidoForm
     }
 
     /**
-     * "CLI-000077 SURTIDORA DOÑA JUANA no tiene RTN ni DNI": el aviso de
-     * Datos para facturar; vacío si el cliente ya los tiene (o no hay cliente).
+     * Los clientes que puede escoger (clientesVisibles) que tienen cada
+     * palabra buscada en el nombre del negocio, el del cliente, el código,
+     * el RTN o el DNI, sin importar tildes.
+     *
+     * @return array<int, string>
+     */
+    private static function buscarClientes(string $search, bool $fueraDeRuta, ?int $actual): array
+    {
+        $query = self::clientesVisibles(Cliente::query(), fueraDeRuta: $fueraDeRuta, actual: $actual);
+
+        return Busqueda::en($query, ['nombre', 'propietario', 'codigo', 'rtn', 'identidad'], $search)
+            ->orderBy('nombre')
+            ->limit(50)
+            ->get()
+            ->mapWithKeys(fn (Cliente $cliente): array => [$cliente->id => $cliente->etiqueta()])
+            ->all();
+    }
+
+    /**
+     * Lo que le falta al cliente para facturar, para el aviso "Registre los
+     * datos para facturar"; vacío si ya los tiene (o no hay cliente).
      */
     private static function sinDatosParaFacturar(mixed $cliente): string
     {
@@ -434,24 +463,21 @@ class PedidoForm
             return '';
         }
 
-        $nombre = trim($cliente->codigo.' '.$cliente->nombre);
-
-        return filled($cliente->identidad) && blank($cliente->rtn)
-            ? "Falta el nombre del cliente de {$nombre}"
-            : "{$nombre} no tiene RTN ni DNI";
+        return filled($cliente->identidad)
+            ? 'Falta el nombre del cliente. Se pide una sola vez.'
+            : 'Con el RTN basta. Si no tiene RTN: el DNI y el nombre del cliente. Se piden una sola vez.';
     }
 
     /**
      * Lo que el cliente ya tiene, para llenar Datos para facturar al escogerlo.
      *
-     * @return array{con: string, rtn: string|null, identidad: string|null, propietario: string|null}
+     * @return array{rtn: string|null, identidad: string|null, propietario: string|null}
      */
     private static function datosDelCliente(mixed $cliente): array
     {
         $cliente = is_numeric($cliente) ? Cliente::query()->find((int) $cliente) : null;
 
         return [
-            'con'         => filled($cliente?->rtn) ? 'rtn' : 'dni',
             'rtn'         => $cliente?->rtn,
             'identidad'   => $cliente?->identidad,
             'propietario' => $cliente?->propietario,
@@ -478,7 +504,7 @@ class PedidoForm
             return $data;
         }
 
-        /** @var array{con?: mixed, rtn?: mixed, identidad?: mixed, propietario?: mixed} $datos */
+        /** @var array{rtn?: mixed, identidad?: mixed, propietario?: mixed} $datos */
         $datos = is_array($datos) ? $datos : [];
         app(GuardarDatosParaFacturar::class)->ejecutar($cliente, $datos);
 

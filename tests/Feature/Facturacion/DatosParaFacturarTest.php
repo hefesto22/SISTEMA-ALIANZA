@@ -10,6 +10,7 @@ use App\Domain\Pedidos\ValidarDespacho;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
 use App\Enums\Rol;
+use App\Filament\Resources\Clientes\ClienteResource;
 use App\Filament\Resources\Clientes\Pages\ManageClientes;
 use App\Filament\Resources\Pedidos\Pages\CreatePedido;
 use App\Models\Bodega;
@@ -18,6 +19,7 @@ use App\Models\Factura;
 use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\User;
+use App\Support\Busqueda;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 
@@ -133,13 +135,17 @@ test('al tomar el pedido a un cliente sin RTN ni DNI se los pide y quedan guarda
 
     Livewire::test(CreatePedido::class)
         ->fillForm(['cliente_id' => $cliente->id, 'vendedor_id' => $this->vendedor->id, 'items' => $lineas])
-        ->assertSee($cliente->codigo.' SURTIDORA DOÑA JUANA no tiene RTN ni DNI')
+        ->assertSee('Registre los datos para facturar')
+        ->assertSee('Con el RTN basta')
         ->call('create')
-        ->assertHasFormErrors(['facturacion.identidad', 'facturacion.propietario'])
-        ->fillForm(['facturacion' => ['con' => 'dni', 'identidad' => '123', 'propietario' => 'juana']])
+        ->assertHasFormErrors(['facturacion.identidad' => 'required', 'facturacion.propietario' => 'required'])
+        ->fillForm(['facturacion' => ['identidad' => '0401198501234']])
+        ->call('create')
+        ->assertHasFormErrors(['facturacion.propietario' => 'required'])
+        ->fillForm(['facturacion' => ['identidad' => '123', 'propietario' => 'juana']])
         ->call('create')
         ->assertHasFormErrors(['facturacion.identidad'])
-        ->fillForm(['facturacion' => ['con' => 'dni', 'identidad' => '0401198501234', 'propietario' => 'juana maría pérez']])
+        ->fillForm(['facturacion' => ['identidad' => '0401198501234', 'propietario' => 'juana maría pérez']])
         ->call('create')
         ->assertHasNoFormErrors();
 
@@ -149,14 +155,14 @@ test('al tomar el pedido a un cliente sin RTN ni DNI se los pide y quedan guarda
     // Ya no se le vuelven a pedir.
     Livewire::test(CreatePedido::class)
         ->fillForm(['cliente_id' => $cliente->id])
-        ->assertDontSee('no tiene RTN ni DNI');
+        ->assertDontSee('Registre los datos para facturar');
 
-    // Con RTN basta el RTN.
+    // Con RTN basta el RTN: el DNI y el nombre del cliente ya no se piden.
     $otro = Cliente::factory()->sinDatosParaFacturar()->create(['bodega_id' => $this->bodega->id]);
 
     Livewire::test(CreatePedido::class)
         ->fillForm(['cliente_id' => $otro->id, 'vendedor_id' => $this->vendedor->id, 'items' => $lineas])
-        ->fillForm(['facturacion' => ['con' => 'rtn', 'rtn' => '04011985012345']])
+        ->fillForm(['facturacion' => ['rtn' => '04011985012345']])
         ->call('create')
         ->assertHasNoFormErrors();
 
@@ -169,7 +175,12 @@ test('el cliente nuevo trae RTN o DNI (con el DNI, su nombre); el de antes se ed
 
     Livewire::test(ManageClientes::class)
         ->callAction('create', data: $datos)
-        ->assertHasActionErrors(['rtn' => 'required', 'identidad' => 'required']);
+        ->assertHasActionErrors(['identidad' => 'required']);
+
+    // Con el RTN basta.
+    Livewire::test(ManageClientes::class)
+        ->callAction('create', data: [...$datos, 'nombre' => 'súper con rtn', 'rtn' => '04011985012345'])
+        ->assertHasNoActionErrors();
 
     Livewire::test(ManageClientes::class)
         ->callAction('create', data: [...$datos, 'identidad' => '0401198501234'])
@@ -193,4 +204,24 @@ test('el cliente nuevo trae RTN o DNI (con el DNI, su nombre); el de antes se ed
         ->filterTable('sin_datos')
         ->assertCanSeeTableRecords([$viejo])
         ->assertCanNotSeeTableRecords([Cliente::query()->where('nombre', 'PULPERÍA NUEVA')->sole()]);
+});
+
+test('las búsquedas no hacen caso de las tildes: clientes, productos y el buscador del pedido', function (): void {
+    $belen = Cliente::factory()->create(['bodega_id' => $this->bodega->id, 'nombre' => 'ABARROTERÍA BELÉN', 'propietario' => 'JOSÉ PEÑA']);
+    $otro = Cliente::factory()->create(['bodega_id' => $this->bodega->id, 'nombre' => 'PULPERÍA LA FE', 'propietario' => 'ANA LÓPEZ']);
+    $jabon = Producto::factory()->create(['descripcion' => 'JABÓN DE BAÑO 3X100G']);
+
+    $this->actingAs($this->admin);
+
+    Livewire::test(ManageClientes::class)
+        ->searchTable('belen')
+        ->assertCanSeeTableRecords([$belen])
+        ->assertCanNotSeeTableRecords([$otro])
+        ->searchTable('pena')
+        ->assertCanSeeTableRecords([$belen])
+        ->assertCanNotSeeTableRecords([$otro]);
+
+    expect(Busqueda::en(Cliente::query(), ['clientes.nombre'], 'belen abarroteria')->pluck('id')->all())->toBe([$belen->id])
+        ->and(Producto::query()->buscar('jabon de bano')->pluck('id')->all())->toBe([$jabon->id])
+        ->and(ClienteResource::getGlobalSearchResults('belen')->count())->toBe(1);
 });

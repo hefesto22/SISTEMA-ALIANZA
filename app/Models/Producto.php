@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Concerns\GuardaEnMayusculas;
+use App\Support\Busqueda;
 use Database\Factories\ProductoFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -328,9 +329,10 @@ class Producto extends Model
             return $query;
         }
 
+        // La descripción sin importar tildes: "jabon" encuentra "JABÓN".
         return $query->where(function (Builder $q) use ($texto): void {
             $q->where('codigo', 'ilike', "%{$texto}%")
-                ->orWhere('descripcion', 'ilike', "%{$texto}%");
+                ->orWhere(fn (Builder $d): Builder => Busqueda::en($d, ['productos.descripcion'], $texto));
         });
     }
 

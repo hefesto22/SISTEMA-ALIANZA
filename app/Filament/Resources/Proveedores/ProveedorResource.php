@@ -12,6 +12,7 @@ use App\Filament\Resources\Proveedores\Pages\EditProveedor;
 use App\Filament\Resources\Proveedores\Pages\ListProveedores;
 use App\Filament\Resources\Proveedores\RelationManagers\CategoriasRelationManager;
 use App\Models\Proveedor;
+use App\Support\Busqueda;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -32,6 +33,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Component;
 
 class ProveedorResource extends Resource
@@ -97,7 +99,7 @@ class ProveedorResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('nombre')
-                    ->searchable(['nombre', 'nombre_corto', 'razon_social'])
+                    ->searchable(query: fn (Builder $query, string $search): Builder => Busqueda::en($query, ['proveedores.nombre', 'proveedores.nombre_corto', 'proveedores.razon_social'], $search))
                     ->sortable()
                     ->weight('bold')
                     ->description(fn (Proveedor $record): ?string => $record->razon_social !== $record->nombre ? $record->razon_social : null),

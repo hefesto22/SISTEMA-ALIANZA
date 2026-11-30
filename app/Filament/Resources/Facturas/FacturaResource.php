@@ -13,6 +13,7 @@ use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Ruta;
+use App\Support\Busqueda;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -279,8 +280,9 @@ class FacturaResource extends Resource
 
         return $query->where(fn (Builder $q): Builder => $q
             ->where('facturas.numero', 'ilike', $like)
-            ->orWhere('facturas.cliente_nombre', 'ilike', $like)
+            ->orWhere(fn (Builder $c): Builder => Busqueda::en($c, ['facturas.cliente_nombre', 'facturas.cliente_propietario'], $search))
             ->orWhere('facturas.cliente_rtn', 'ilike', $like)
+            ->orWhere('facturas.cliente_identidad', 'ilike', $like)
             ->orWhereIn('facturas.pedido_id', Pedido::query()->where('numero', 'ilike', $like)->select('id'))
             ->orWhereIn('facturas.manifiesto_id', Manifiesto::query()->where('codigo', 'ilike', $like)->select('id')));
     }

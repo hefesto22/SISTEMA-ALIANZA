@@ -11,6 +11,7 @@ use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Devolucion;
 use App\Models\DevolucionItem;
+use App\Support\Busqueda;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Resources\Resource;
@@ -73,7 +74,7 @@ class DevolucionResource extends Resource
                         ->where('devoluciones.numero', 'ilike', "%{$search}%")
                         ->orWhere('nota_numero', 'ilike', "%{$search}%")
                         ->orWhereHas('pedido', fn (Builder $p): Builder => $p->where('numero', 'ilike', "%{$search}%"))
-                        ->orWhereHas('cliente', fn (Builder $c): Builder => $c->where('nombre', 'ilike', "%{$search}%")))),
+                        ->orWhereHas('cliente', fn (Builder $c): Builder => Busqueda::en($c, ['clientes.nombre', 'clientes.propietario'], $search)))),
                 TextColumn::make('fecha')
                     ->date('d/m/Y')
                     ->size(TextSize::Small)

@@ -17,36 +17,36 @@ use App\Models\Cliente;
 final class GuardarDatosParaFacturar
 {
     /**
-     * @param array{con?: mixed, rtn?: mixed, identidad?: mixed, propietario?: mixed} $datos con: 'rtn' o 'dni' (sin escoger, el DNI)
+     * @param array{rtn?: mixed, identidad?: mixed, propietario?: mixed} $datos el RTN o el DNI (o los dos); con el DNI solo, el nombre del cliente
      */
     public function ejecutar(Cliente $cliente, array $datos): Cliente
     {
-        // Sin escoger: el DNI, salvo que solo haya puesto el RTN.
-        $con = $datos['con'] ?? (filled($datos['rtn'] ?? null) && blank($datos['identidad'] ?? null) ? 'rtn' : 'dni');
+        $rtn = self::digitos($datos['rtn'] ?? null);
+        $identidad = self::digitos($datos['identidad'] ?? null);
         $propietario = trim(is_string($datos['propietario'] ?? null) ? $datos['propietario'] : '');
 
-        if ($con === 'rtn') {
-            $rtn = preg_replace('/\D+/', '', is_string($datos['rtn'] ?? null) ? $datos['rtn'] : '') ?? '';
+        if ($rtn === '' && $identidad === '') {
+            throw new ReglaNegocioException('Ponga el RTN o el DNI del cliente.');
+        }
 
-            if (! preg_match(RTN::REGEX, $rtn)) {
-                throw new ReglaNegocioException('El RTN lleva '.RTN::LONGITUD.' dígitos, sin guiones.');
-            }
+        if ($rtn !== '' && ! preg_match(RTN::REGEX, $rtn)) {
+            throw new ReglaNegocioException('El RTN lleva '.RTN::LONGITUD.' dígitos, sin guiones.');
+        }
 
+        if ($identidad !== '' && ! preg_match(Receptor::REGEX_IDENTIDAD, $identidad)) {
+            throw new ReglaNegocioException('El DNI lleva '.Receptor::LARGO_IDENTIDAD.' dígitos, sin guiones.');
+        }
+
+        if ($rtn === '' && $propietario === '') {
+            throw new ReglaNegocioException('Con el DNI va el nombre del cliente (nombres y apellidos).');
+        }
+
+        if ($rtn !== '') {
             $cliente->rtn = $rtn;
-        } elseif ($con === 'dni') {
-            $identidad = preg_replace('/\D+/', '', is_string($datos['identidad'] ?? null) ? $datos['identidad'] : '') ?? '';
+        }
 
-            if (! preg_match(Receptor::REGEX_IDENTIDAD, $identidad)) {
-                throw new ReglaNegocioException('El DNI lleva '.Receptor::LARGO_IDENTIDAD.' dígitos, sin guiones.');
-            }
-
-            if ($propietario === '') {
-                throw new ReglaNegocioException('Con el DNI va el nombre del cliente (nombres y apellidos).');
-            }
-
+        if ($identidad !== '') {
             $cliente->identidad = $identidad;
-        } else {
-            throw new ReglaNegocioException('Escoja si el cliente da RTN o DNI.');
         }
 
         if ($propietario !== '') {
@@ -56,5 +56,10 @@ final class GuardarDatosParaFacturar
         $cliente->save();
 
         return $cliente;
+    }
+
+    private static function digitos(mixed $valor): string
+    {
+        return preg_replace('/\D+/', '', is_string($valor) ? $valor : '') ?? '';
     }
 }

@@ -12,6 +12,7 @@ use App\Filament\Support\Acceso;
 use App\Models\Cliente;
 use App\Models\Departamento;
 use App\Models\Municipio;
+use App\Support\Busqueda;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -90,8 +91,9 @@ class ClienteResource extends Resource
                     ->view('filament.clientes.tarjeta')
                     ->state(fn (Cliente $record): string => $record->nombre)
                     ->hiddenFrom('md'),
+                // La búsqueda no hace caso de las tildes (Busqueda).
                 TextColumn::make('nombre')
-                    ->searchable(['nombre', 'propietario'])
+                    ->searchable(query: fn (Builder $query, string $search): Builder => Busqueda::en($query, ['clientes.nombre', 'clientes.propietario'], $search))
                     ->sortable()
                     ->weight('bold')
                     ->description(fn (Cliente $record): ?string => collect([$record->propietario, $record->direccion])->filter()->implode(' · ') ?: null)
@@ -108,7 +110,7 @@ class ClienteResource extends Resource
                     ->label('Municipio')
                     ->formatStateUsing(fn (string $state, Cliente $record): string => $state.', '.$record->municipio?->departamento->nombre)
                     ->placeholder('Sin zona')
-                    ->searchable()
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('municipio', fn (Builder $m): Builder => Busqueda::en($m, ['municipios.nombre'], $search)))
                     ->visibleFrom('md'),
                 TextColumn::make('codigo')
                     ->label('Código')
@@ -243,5 +245,13 @@ class ClienteResource extends Resource
     public static function getGloballySearchableAttributes(): array
     {
         return ['nombre', 'propietario', 'codigo', 'rtn', 'identidad'];
+    }
+
+    /**
+     * El buscador de arriba tampoco hace caso de las tildes (Busqueda).
+     */
+    protected static function applyGlobalSearchAttributeConstraints(Builder $query, string $search): void
+    {
+        Busqueda::en($query, array_map(fn (string $columna): string => 'clientes.'.$columna, self::getGloballySearchableAttributes()), $search);
     }
 }
