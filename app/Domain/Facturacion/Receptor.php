@@ -19,9 +19,9 @@ use App\Models\Factura;
  *    apellidos de la persona) con su DNI en el espacio del RTN. Sin esos
  *    datos no se valida ni se imprime (ValidarDespacho, ImprimirFacturas).
  *
- * Toda factura lleva además "Entregar a": el negocio y el nombre del
- * cliente (sin el código), para saber a quién se le entrega aunque salga a
- * consumidor final.
+ * La que no va al negocio con su RTN lleva además "Entregar a": el negocio
+ * y el nombre del cliente (sin el código), para saber a quién se le entrega
+ * aunque salga a consumidor final. Con RTN no hace falta: ya dice a quién.
  *
  * Los datos se le piden al cliente una vez y quedan guardados en él
  * (clientes.rtn, o identidad y propietario): el pedido los pide al escoger
@@ -45,13 +45,13 @@ final readonly class Receptor
     /**
      * @param string $nombre lo que va en "Cliente:" de la factura
      * @param string|null $documento lo que va en el espacio del RTN: el RTN o "DNI 0401-1990-01234"
-     * @param string $entregarA el negocio y el nombre del cliente
+     * @param string|null $entregarA el negocio y el nombre del cliente; null con RTN (ya dice a quién)
      */
     public function __construct(
         public string $nombre,
         public ?string $documento,
         public bool $consumidorFinal,
-        public string $entregarA,
+        public ?string $entregarA,
     ) {}
 
     /**
@@ -59,11 +59,11 @@ final readonly class Receptor
      */
     public static function para(Cliente $cliente, float $total): self
     {
-        $entregarA = self::entregarA($cliente->nombre, $cliente->propietario);
-
         if (filled($cliente->rtn)) {
-            return new self($cliente->nombre, $cliente->rtn, false, $entregarA);
+            return new self($cliente->nombre, $cliente->rtn, false, null);
         }
+
+        $entregarA = self::entregarA($cliente->nombre, $cliente->propietario);
 
         if (! self::pasaDelTope($total)) {
             return new self(self::CONSUMIDOR_FINAL, null, true, $entregarA);
@@ -83,11 +83,11 @@ final readonly class Receptor
      */
     public static function deFactura(Factura $factura): self
     {
-        $entregarA = self::entregarA($factura->cliente_nombre, $factura->cliente_propietario);
-
         if (filled($factura->cliente_rtn)) {
-            return new self($factura->cliente_nombre, $factura->cliente_rtn, false, $entregarA);
+            return new self($factura->cliente_nombre, $factura->cliente_rtn, false, null);
         }
+
+        $entregarA = self::entregarA($factura->cliente_nombre, $factura->cliente_propietario);
 
         if ($factura->consumidor_final) {
             return new self(self::CONSUMIDOR_FINAL, null, true, $entregarA);

@@ -64,7 +64,7 @@ function pedidoParaFacturar(object $prueba, Cliente $cliente, int $cantidad): Pe
     return app(RecalcularPedido::class)->ejecutar($pedido);
 }
 
-test('sin RTN: hasta L 10,000 sale a consumidor final y arriba a nombre del cliente con su DNI; con RTN, al negocio; siempre con Entregar a', function (): void {
+test('sin RTN: hasta L 10,000 sale a consumidor final y arriba a nombre del cliente con su DNI, con Entregar a; con RTN, al negocio y sin Entregar a', function (): void {
     $pulperia = Cliente::factory()->create(['bodega_id' => $this->bodega->id, 'nombre' => 'PULPERIA LA FE', 'propietario' => 'MARÍA ELENA LÓPEZ', 'identidad' => '0401198501234']);
     $super = Cliente::factory()->create(['bodega_id' => $this->bodega->id, 'nombre' => 'SUPER EL REY', 'rtn' => '04011985012345', 'identidad' => null, 'propietario' => 'JOSÉ PAZ']);
 
@@ -91,9 +91,17 @@ test('sin RTN: hasta L 10,000 sale a consumidor final y arriba a nombre del clie
         ->assertOk()
         ->assertSeeInOrder(['Cliente:', 'CONSUMIDOR FINAL', 'Entregar a:', 'PULPERIA LA FE · MARÍA ELENA LÓPEZ'])
         ->assertSeeInOrder(['Cliente:', 'MARÍA ELENA LÓPEZ', 'Entregar a:', 'R.T.N.:', 'DNI 0401-1985-01234'])
-        ->assertSeeInOrder(['Cliente:', 'SUPER EL REY', 'Entregar a:', 'SUPER EL REY · JOSÉ PAZ', 'R.T.N.:', '04011985012345'])
+        ->assertSeeInOrder(['Cliente:', 'SUPER EL REY', 'R.T.N.:', '04011985012345'])
         ->assertDontSee($pulperia->codigo)
         ->assertDontSee($super->codigo);
+
+    // Con RTN no lleva "Entregar a": la factura ya dice a quién.
+    expect(Receptor::deFactura($factura($conRtn))->entregarA)->toBeNull();
+
+    $this->get(imprimir($conRtn->fresh(), $this->encargado, ModoImpresion::Copia)->url())
+        ->assertSee('SUPER EL REY')
+        ->assertDontSee('Entregar a:')
+        ->assertDontSee('JOSÉ PAZ');
 
     // La copia sale igual aunque después le cambien los datos al cliente.
     $pulperia->update(['propietario' => 'OTRA PERSONA', 'identidad' => '0501199900111']);

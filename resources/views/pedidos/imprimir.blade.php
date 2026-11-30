@@ -16,7 +16,7 @@
     - Carta (8.5 × 11) para impresoras normales: la misma factura con letra
       un poco más grande y los importes al pie de la hoja.
     Emisor arriba; factura y cliente a la izquierda (a quién va la factura,
-    "Entregar a" con el negocio y el nombre del cliente, y en el espacio del
+    "Entregar a" con el negocio y el nombre del cliente si no va a su RTN, y en el espacio del
     R.T.N. el RTN o el DNI: App\Domain\Facturacion\Receptor), CAI, fecha y
     forma de pago a la derecha; datos del adquiriente exonerado; el detalle (CJ y UN,
     Código, Descripción, Precio Unit. (lo que sale cada unidad, uno solo
@@ -249,7 +249,9 @@
                     <div class="fila"><span class="etiqueta">Pedido:</span><span class="numero">{{ $pedido->numero }}</span></div>
                 @endif
                 <div class="fila"><span class="etiqueta">Cliente:</span><span>{{ $receptor->nombre }}</span></div>
-                <div class="fila"><span class="etiqueta">Entregar a:</span><span>{{ $receptor->entregarA }}</span></div>
+                @if ($receptor->entregarA !== null)
+                    <div class="fila"><span class="etiqueta">Entregar a:</span><span>{{ $receptor->entregarA }}</span></div>
+                @endif
                 <div class="fila">
                     <span class="etiqueta">Teléfono:</span>
                     <span>{{ $cliente->telefono ?: '-' }}<span class="aparte"><b>R.T.N.:</b> {{ $receptor->documento ?? '-' }}</span></span>
