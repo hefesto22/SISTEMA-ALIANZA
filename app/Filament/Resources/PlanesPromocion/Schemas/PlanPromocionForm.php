@@ -23,6 +23,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\FusedGroup;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -40,8 +41,9 @@ use Illuminate\Support\Carbon;
 /**
  * El plan del proveedor como viene en su hoja (lo arma administración):
  *
- *   Proveedor · Nombre · Desde · Hasta
- *   Bodegas donde vale (ninguna = todas) · La hoja (imagen o PDF) · Notas
+ *   Proveedor · Nombre · Vigencia (del … al …)
+ *   Bodegas donde vale (ninguna = todas) · Notas
+ *   La hoja del proveedor (imagen o PDF), a lo ancho
  *   Líneas autorizadas, una fila por línea de la hoja, como la hoja:
  *     Productos (código · producto) · Mecánica ([24] + [1]) · Se mezclan ·
  *     Producto a bonificar · Unidades para ejecución · Por bodega · Total
@@ -62,6 +64,10 @@ use Illuminate\Support\Carbon;
  */
 final class PlanPromocionForm
 {
+    /** Lo que dice la casilla de la hoja antes de subirla (con su ícono). */
+    private const SUBIR_HOJA = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="display:block;width:1.75rem;height:1.75rem;margin:0 auto .5rem;opacity:.6"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/></svg>'
+        .'Arrastre aquí la foto o el PDF de la hoja que mandó el proveedor, o <span class="filepond--label-action">búsquela</span>';
+
     public static function configure(Schema $schema): Schema
     {
         $bodegas = Bodega::query()->activas()->orderBy('id')->get(['id', 'codigo', 'nombre']);
@@ -70,6 +76,7 @@ final class PlanPromocionForm
             ->columns(1)
             ->components([
                 Section::make('Plan')
+                    ->description('Lo de arriba de la hoja: de qué proveedor es, de cuándo a cuándo vale y en qué bodegas.')
                     ->icon(Heroicon::OutlinedClipboardDocumentList)
                     ->compact()
                     ->columns(['default' => 1, 'md' => 2, 'xl' => 12])
@@ -77,6 +84,7 @@ final class PlanPromocionForm
                         Select::make('proveedor_id')
                             ->label('Proveedor')
                             ->options(fn (): array => self::proveedores())
+                            ->placeholder('Escoja el proveedor')
                             ->searchable()
                             ->required()
                             // Los productos de las líneas son de este proveedor: si cambia, se quitan los de otro.
@@ -105,40 +113,49 @@ final class PlanPromocionForm
                             ->required()
                             ->maxLength(255)
                             ->columnSpan(['xl' => 4]),
-                        DatePicker::make('vigente_desde')
-                            ->label('Desde')
-                            ->default(fn (): string => today()->startOfMonth()->toDateString())
-                            ->required()
-                            ->live()
-                            ->columnSpan(['xl' => 2]),
-                        DatePicker::make('vigente_hasta')
-                            ->label('Hasta')
-                            ->default(fn (): string => today()->endOfMonth()->toDateString())
-                            ->minDate(fn (Get $get): ?string => filled($get('vigente_desde')) ? (string) $get('vigente_desde') : null)
-                            ->required()
-                            ->columnSpan(['xl' => 2]),
+                        // En una sola casilla, como en la hoja: Del [01/11/2026] al [30/11/2026].
+                        FusedGroup::make([
+                            DatePicker::make('vigente_desde')
+                                ->label('Desde')
+                                ->prefix('Del')
+                                ->default(fn (): string => today()->startOfMonth()->toDateString())
+                                ->required()
+                                ->live(),
+                            DatePicker::make('vigente_hasta')
+                                ->label('Hasta')
+                                ->prefix('al')
+                                ->default(fn (): string => today()->endOfMonth()->toDateString())
+                                ->minDate(fn (Get $get): ?string => filled($get('vigente_desde')) ? (string) $get('vigente_desde') : null)
+                                ->required(),
+                        ])
+                            ->label('Vigencia')
+                            ->columns(2)
+                            ->columnSpan(['md' => 2, 'xl' => 4]),
                         Select::make('bodegas')
                             ->label('Bodegas donde vale')
                             ->options($bodegas->pluck('nombre', 'id')->all())
                             ->multiple()
                             ->placeholder('Todas las bodegas')
-                            ->helperText('Sin escoger ninguna, vale en todas. Las unidades de cada línea se reparten entre estas.')
+                            ->helperText('Sin escoger ninguna, vale en todas.')
                             ->live()
-                            ->columnSpan(['xl' => 4]),
-                        FileUpload::make('archivo')
-                            ->label('Hoja del proveedor (imagen o PDF)')
-                            ->disk(PlanPromocion::DISCO)
-                            ->directory(PlanPromocion::CARPETA)
-                            ->acceptedFileTypes(['image/png', 'image/jpeg', 'image/webp', 'application/pdf'])
-                            ->maxSize(10240)
-                            ->openable()
-                            ->downloadable()
                             ->columnSpan(['xl' => 4]),
                         TextInput::make('notas')
                             ->label('Notas (opcional)')
                             ->placeholder('Ej. Autorizado por el supervisor de zona')
                             ->maxLength(500)
-                            ->columnSpan(['xl' => 4]),
+                            ->columnSpan(['xl' => 8]),
+                        // A lo ancho, abajo: la foto de la hoja se ve completa.
+                        FileUpload::make('archivo')
+                            ->label('Hoja del proveedor (imagen o PDF)')
+                            ->placeholder(self::SUBIR_HOJA)
+                            ->disk(PlanPromocion::DISCO)
+                            ->directory(PlanPromocion::CARPETA)
+                            ->acceptedFileTypes(['image/png', 'image/jpeg', 'image/webp', 'application/pdf'])
+                            ->maxSize(10240)
+                            ->imagePreviewHeight('320')
+                            ->openable()
+                            ->downloadable()
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Líneas autorizadas')
