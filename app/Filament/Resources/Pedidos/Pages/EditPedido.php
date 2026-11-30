@@ -7,9 +7,11 @@ namespace App\Filament\Resources\Pedidos\Pages;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\VentaEnBodega;
+use App\Enums\AccionBitacora;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Resources\Pedidos\Schemas\PedidoForm;
 use App\Filament\Support\Acceso;
+use App\Models\Bitacora;
 use App\Models\Pedido;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
@@ -103,6 +105,8 @@ class EditPedido extends EditRecord
         $pedido = $this->getRecord();
 
         app(RecalcularPedido::class)->ejecutar($pedido, preciosVigentes: true);
+
+        Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Cambio, Bitacora::delPedido($pedido).' · '.lempiras($pedido->total), pedidoId: $pedido->id);
 
         if ($pedido->en_bodega) {
             CreatePedido::validarVentaEnBodega($pedido);

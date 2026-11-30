@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Domain\Cargas;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Enums\AccionBitacora;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoCarga;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
 use App\Enums\EstadoReposicion;
+use App\Models\Bitacora;
 use App\Models\Carga;
 use App\Models\CargaFactura;
 use App\Models\CargaReposicion;
@@ -72,6 +74,11 @@ final class LiquidacionDelManifiesto
 
             if (! $carga->renglones()->exists() && ! $carga->cambios()->exists()) {
                 throw new ReglaNegocioException("El manifiesto {$manifiesto->codigo} no tiene facturas que liquidar.");
+            }
+
+            if ($carga->wasRecentlyCreated) {
+                $facturas = $carga->renglones()->count();
+                Bitacora::anotar($manifiesto->id, AccionBitacora::AbrioLiquidacion, $facturas === 1 ? 'Con 1 factura' : "Con {$facturas} facturas", $usuario);
             }
 
             return $carga;

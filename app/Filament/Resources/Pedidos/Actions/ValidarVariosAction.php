@@ -39,9 +39,8 @@ use Livewire\Component as Livewire;
  * El modal dice cuántos son y por cuánto, qué no alcanza para todos y, con
  * "controlar existencias", qué hacer con el pedido al que no le alcanza:
  * mandar lo que hay (como trae de entrada el Validar de cada uno) o dejarlo
- * pendiente. Si se alistó con la hoja (HojaDeAlistoAction), en "¿Faltó algo
- * al alistar?" se anota lo que no se encontró de cada producto: a los
- * últimos pedidos les sale menos. El aviso dice cuántos quedaron por
+ * pendiente. En "¿Faltó algo al alistar?" se anota lo que no se encontró en
+ * la bodega de cada producto: a los últimos pedidos les sale menos. El aviso dice cuántos quedaron por
  * imprimir (con el botón Imprimir las N), cuáles no van completos y cuáles
  * siguen pendientes.
  */
@@ -117,7 +116,7 @@ final class ValidarVariosAction
                 ->visible($controla),
             Repeater::make(self::FALTARON)
                 ->label('¿Faltó algo al alistar?')
-                ->helperText('Si alistó con la hoja: lo que anotó en «Faltó». De ese producto, a los primeros pedidos les sale completo y a los últimos menos; lo demás se aparta hoy.')
+                ->helperText('Lo que no encontró en la bodega al sacarlo. De ese producto, a los primeros pedidos les sale completo y a los últimos menos; lo demás se aparta hoy.')
                 ->schema([
                     Select::make('clave')
                         ->label('Producto')

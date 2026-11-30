@@ -6,9 +6,11 @@ namespace App\Domain\Devoluciones;
 
 use App\Domain\Inventario\AbrirSiFaltan;
 use App\Domain\Inventario\MoverExistencia;
+use App\Enums\AccionBitacora;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoReposicion;
 use App\Enums\TipoMovimiento;
+use App\Models\Bitacora;
 use App\Models\CargaReposicion;
 use App\Models\Devolucion;
 use App\Models\Existencia;
@@ -84,6 +86,8 @@ final class Reposiciones
         $manifiesto = Manifiesto::paraLoQueSigue($reposicion->bodega_id);
         $this->mover($reposicion, -1, $usuario, "VA CON EL MANIFIESTO {$manifiesto->codigo}");
         $reposicion->forceFill(['manifiesto_id' => $manifiesto->id])->save();
+
+        Bitacora::anotar($manifiesto->id, AccionBitacora::Orden, "{$reposicion->numero} · {$reposicion->cliente->nombre} · salió de la bodega: {$reposicion->texto()}", $usuario, $reposicion->pedido_id);
     }
 
     /**
@@ -97,16 +101,23 @@ final class Reposiciones
 
     /**
      * Al liquidar un manifiesto: no se le entregó. Sigue apartada (no vuelve
-     * a la bodega) y pasa al manifiesto abierto de hoy.
+     * a la bodega) y pasa al manifiesto abierto de hoy (en la bitácora de
+     * los dos).
      */
-    public function pasarAlSiguiente(CargaReposicion $renglon): void
+    public function pasarAlSiguiente(CargaReposicion $renglon, User $usuario): void
     {
         $reposicion = $renglon->reposicion;
+        $antes = $reposicion->manifiesto_id;
+        $siguiente = Manifiesto::paraLoQueSigue($reposicion->bodega_id);
         $renglon->forceFill(['estado' => EntregaFactura::OtraCarga])->save();
         $reposicion->forceFill([
             'estado'        => EstadoReposicion::PorEntregar,
-            'manifiesto_id' => Manifiesto::paraLoQueSigue($reposicion->bodega_id)->id,
+            'manifiesto_id' => $siguiente->id,
         ])->save();
+
+        $deAntes = $antes === null ? '' : (string) Manifiesto::query()->whereKey($antes)->value('codigo');
+        Bitacora::anotar($antes, AccionBitacora::PasoOrden, "{$reposicion->numero} · {$reposicion->cliente->nombre} · pasa al {$siguiente->codigo}", $usuario, $reposicion->pedido_id);
+        Bitacora::anotar($siguiente->id, AccionBitacora::LlegoOrden, "{$reposicion->numero} · {$reposicion->cliente->nombre} · no se entregó en el {$deAntes}", $usuario, $reposicion->pedido_id);
     }
 
     /**

@@ -4,9 +4,8 @@
     cuadro por manifiesto (los pedidos de un día de una bodega, de todos sus
     vendedores, MAN-COP-00012; App\Domain\Facturacion\DiaDeFacturacion), del
     día más reciente al más viejo.
-      - Pendiente: Ver (las tarjetas de ese manifiesto) · Hojas (la hoja de
-        alisto, lo que se saca de la bodega para apartarlo, y la sublista de
-        productos, la de facturas y el resumen de esos pedidos;
+      - Pendiente: Ver (las tarjetas de ese manifiesto) · Hojas (la sublista
+        de productos, la de facturas y el resumen de esos pedidos;
         ListPedidos::hojasManifiestoAction) · Validar los N (todos de un solo,
         del más viejo al más nuevo; ListPedidos::validarManifiestoAction).
       - Validado: Ver · Hojas (de esos pedidos) · Imprimir las N (modal con la
@@ -17,6 +16,8 @@
         solo cuadre; ListPedidos::liquidarManifiestoAction). Si le faltan pedidos
         por validar o imprimir, lo dice y Liquidar no se puede.
       - Liquidado: lo que se entregó, cómo cuadró · Ver · Hojas · Ver liquidación.
+    En las cuatro, las Hojas de administración y super admin traen además la
+    bitácora del manifiesto (lo que se hizo en él y quién).
     Arriba se filtran los cuadros (ListPedidos::filtroDeCuadros), en todas las
     pestañas: la bodega (administración), la ruta (en Pendiente y Validado, la
     que el pedido va a llevar al facturar) y el vendedor. Son los selects de
@@ -141,7 +142,7 @@
                 {{ match (true) {
                     $liquidados => 'Los manifiestos ya liquidados: lo que se entregó y cómo cuadró el dinero.',
                     $impresos => 'Los manifiestos con facturas impresas que faltan de liquidar. Cuando regresa el camión, «Liquidar»: lo que se entregó, lo que no y el dinero, en un solo cuadre.',
-                    $porValidar => 'Los pedidos por validar, por manifiesto (los de un día de cada bodega, de todos los vendedores): saque la hoja de alisto para apartarlo y valídelos todos de un solo. Para revisar o cambiar uno, use Uno por uno.',
+                    $porValidar => 'Los pedidos por validar, por manifiesto (los de un día de cada bodega, de todos los vendedores): saque sus hojas y valídelos todos de un solo. Para revisar o cambiar uno, use Uno por uno.',
                     default => 'Los pedidos validados, por manifiesto: imprima todas las facturas de un manifiesto de un solo.',
                 } }}
             </p>
@@ -287,7 +288,7 @@
                                     Ver
                                 </x-filament::button>
                                 @if ($hojas && $d->manifiestoId !== null)
-                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasManifiesto', {{ $argumentos }})" :title="($porValidar && $valida ? 'Hoja de alisto, sublista' : 'Sublista').' de productos, sublista de facturas y resumen del manifiesto'">
+                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasManifiesto', {{ $argumentos }})" :title="'Sublista de productos, sublista de facturas y resumen del manifiesto'.($veTodo ? ', y su bitácora' : '')">
                                         Hojas
                                     </x-filament::button>
                                 @endif
@@ -329,7 +330,7 @@
             @endif
         @endif
 
-        {{-- Por manifiesto no se dibuja la tabla, que es la que trae los modales de las acciones (Hoja de alisto, Validar, Imprimir, Hojas). --}}
+        {{-- Por manifiesto no se dibuja la tabla, que es la que trae los modales de las acciones (Hojas, Validar, Imprimir, Liquidar). --}}
         <x-filament-actions::modals />
     @endif
 </div>

@@ -526,35 +526,4 @@ final class Sublista
 
         return $cajas;
     }
-
-    /**
-     * Las opciones del filtro de los pedidos pendientes (Hoja de alisto): la
-     * ruta de cada uno es la que va a llevar al facturar (Ruta::delPedido).
-     *
-     * @param Collection<int, Pedido> $pedidos con cliente y vendedor
-     *
-     * @return array{rutas: array<string, string>, vendedores: array<string, string>, de: array<int, string|null>}
-     */
-    public static function opcionesDePedidos(Collection $pedidos): array
-    {
-        $rutas = [];
-        $vendedores = [];
-        $de = [];
-
-        foreach ($pedidos as $pedido) {
-            $ruta = $pedido->ruta ?? Ruta::delPedido($pedido);
-            $de[$pedido->id] = $ruta === null ? null : 'ruta:'.$ruta->id;
-
-            if ($ruta !== null) {
-                $rutas['ruta:'.$ruta->id] = self::nombreDeRuta($ruta);
-            }
-
-            $vendedores['vendedor:'.$pedido->vendedor_id] = self::vendedor($pedido);
-        }
-
-        asort($rutas, SORT_NATURAL);
-        asort($vendedores);
-
-        return ['rutas' => $rutas, 'vendedores' => $vendedores, 'de' => $de];
-    }
 }

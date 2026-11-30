@@ -7,8 +7,10 @@ namespace App\Domain\Pedidos;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\AnularFactura;
 use App\Domain\Inventario\SalidaDePedido;
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Enums\TipoMovimiento;
+use App\Models\Bitacora;
 use App\Models\Devolucion;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
@@ -89,6 +91,8 @@ final class CorregirPedido
                 'corregido_por' => $usuario->id,
                 'corregido_at'  => now(),
             ])->save();
+
+            Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Corrigio, Bitacora::delPedido($pedido).' · quedó en '.lempiras($pedido->total).(filled($motivo) ? ' · '.mb_strtoupper(trim((string) $motivo)) : ''), $usuario, $pedido->id);
 
             return $pedido;
         });

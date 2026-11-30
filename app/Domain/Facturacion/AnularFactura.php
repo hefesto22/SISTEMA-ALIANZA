@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domain\Facturacion;
 
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoFactura;
+use App\Models\Bitacora;
 use App\Models\Factura;
 use App\Models\User;
 use App\Support\Texto;
@@ -28,6 +30,8 @@ final class AnularFactura
             'anulada_por'      => $usuario->id,
             'motivo_anulacion' => mb_substr(Texto::mayusculas($motivo), 0, 255),
         ])->save();
+
+        Bitacora::anotar($factura->manifiesto_id, AccionBitacora::AnuloFactura, "{$factura->numero} · {$factura->cliente_nombre} · {$factura->motivo_anulacion}", $usuario, $factura->pedido_id);
 
         return $factura;
     }

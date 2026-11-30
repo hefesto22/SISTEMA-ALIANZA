@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Domain\Facturacion\ResumenDelDia;
+use App\Domain\Reportes\BitacoraDelManifiesto;
 use App\Domain\Reportes\Membrete;
 use App\Domain\Reportes\Sublista;
 use App\Enums\EstadoPedido;
@@ -18,7 +19,9 @@ use Illuminate\Http\Response;
  * Las hojas de un manifiesto (MAN-COP-00012: los pedidos de un día de una
  * bodega), para imprimir o guardar como PDF: la sublista de productos y la
  * de facturas (App\Domain\Reportes\Sublista; de todo, de una ruta o de un
- * vendedor) y el resumen para cuadrar (App\Domain\Facturacion\ResumenDelDia).
+ * vendedor), el resumen para cuadrar (App\Domain\Facturacion\ResumenDelDia)
+ * y la bitácora (lo que se hizo en él y quién; solo administración y super
+ * admin: App\Domain\Reportes\BitacoraDelManifiesto).
  * Salen de sus facturas; con ?de=pendiente o ?de=por_imprimir (Pendiente y
  * Validado de Pedidos), de esos pedidos, que todavía no tienen factura: el
  * título lo dice ("· Pedidos por validar"), van con su número de pedido y
@@ -28,6 +31,7 @@ use Illuminate\Http\Response;
  *   /manifiestos/12/productos?filtro=ruta:3
  *   /manifiestos/12/facturas?filtro=vendedor:7&de=por_imprimir
  *   /manifiestos/12/resumen
+ *   /manifiestos/12/bitacora
  *
  * @phpstan-import-type SublistaDatos from Sublista
  */
@@ -37,6 +41,7 @@ class ManifiestoController extends Controller
         'productos' => 'Sublista de productos',
         'facturas'  => 'Sublista de facturas',
         'resumen'   => 'Resumen del manifiesto',
+        'bitacora'  => 'Bitácora',
     ];
 
     public function __invoke(Request $request, Manifiesto $manifiesto, string $hoja): Response
@@ -44,6 +49,7 @@ class ManifiestoController extends Controller
         $usuario = $request->user();
         abort_unless($usuario instanceof User && $usuario->can('viewAny', Factura::class), 403);
         abort_unless(array_key_exists($hoja, self::HOJAS), 404);
+        abort_unless($hoja !== 'bitacora' || self::veLaBitacora($usuario), 403);
         abort_unless(Manifiesto::query()->visiblesPara($usuario)->whereKey($manifiesto->id)->exists(), 404);
 
         $filtro = $request->string('filtro')->toString();
@@ -51,6 +57,14 @@ class ManifiestoController extends Controller
         return response()->view('reportes.sublista', self::datos($usuario, $manifiesto, $hoja, $filtro === '' ? null : $filtro, self::sinFacturar($request->string('de')->toString())) + [
             'embebido' => $request->boolean('embebido'),
         ]);
+    }
+
+    /**
+     * La bitácora la ven solo administración y super admin.
+     */
+    public static function veLaBitacora(User $usuario): bool
+    {
+        return $usuario->veTodasLasBodegas();
     }
 
     /**
@@ -73,6 +87,11 @@ class ManifiestoController extends Controller
     public static function datos(User $usuario, Manifiesto $manifiesto, string $hoja, ?string $filtro, ?EstadoPedido $de = null): array
     {
         $manifiesto->loadMissing('bodega');
+
+        if ($hoja === 'bitacora') {
+            return self::bitacora($usuario, $manifiesto);
+        }
+
         $comunes = [
             'titulo'    => (self::HOJAS[$hoja] ?? self::HOJAS['productos']).($de === null ? '' : ' · Pedidos '.Sublista::estado($de)),
             'membrete'  => Membrete::actual(),
@@ -109,6 +128,38 @@ class ManifiestoController extends Controller
                 'Se reportaron faltantes o dañados al encargado (si aplica)',
             ],
             'firmas' => ['Entregado por · Nombre y firma', 'Recibido por · Nombre y firma', 'Fecha de verificación'],
+        ];
+    }
+
+    /**
+     * La bitácora: todo lo que se hizo en el manifiesto y quién.
+     *
+     * @return array<string, mixed>
+     */
+    private static function bitacora(User $usuario, Manifiesto $manifiesto): array
+    {
+        $d = BitacoraDelManifiesto::datos($manifiesto);
+
+        return [
+            'titulo'    => self::HOJAS['bitacora'],
+            'membrete'  => Membrete::actual(),
+            'documento' => ['etiqueta' => 'Manifiesto', 'numero' => $manifiesto->codigo],
+            'usuario'   => $usuario->name,
+            'ficha'     => [
+                ['Fecha', self::fecha($manifiesto)],
+                ['Bodega', $manifiesto->bodega->nombre],
+                ['Estado', $manifiesto->liquidado_at === null ? 'Abierto' : 'Liquidado el '.$manifiesto->liquidado_at->format('d/m/Y h:i a')],
+            ],
+            'kpis' => [
+                ['etiqueta' => 'Movimientos', 'valor' => number_format($d['movimientos']), 'nota' => 'anotados'],
+                ['etiqueta' => 'Personas', 'valor' => number_format(count($d['personas'])), 'nota' => 'que hicieron algo'],
+                ['etiqueta' => 'Desde', 'valor' => $d['desde'] ?? '—', 'nota' => 'lo primero'],
+                ['etiqueta' => 'Hasta', 'valor' => $d['hasta'] ?? '—', 'nota' => 'lo último'],
+            ],
+            'parte'        => 'reportes.sublistas.bitacora',
+            'd'            => $d,
+            'verificacion' => [],
+            'firmas'       => [],
         ];
     }
 

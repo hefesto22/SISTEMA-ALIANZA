@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domain\Devoluciones;
 
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoReposicion;
+use App\Models\Bitacora;
 use App\Models\Reposicion;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -85,6 +87,8 @@ final class OrdenesDeCambio
             foreach ($ordenes as $orden) {
                 if ($orden->impresa_at === null && $orden->estado === EstadoReposicion::PorEntregar) {
                     $this->reposiciones->apartar($orden, $usuario);
+                } else {
+                    Bitacora::anotar($orden->manifiesto_id, AccionBitacora::CopiaOrden, "{$orden->numero} · {$orden->cliente->nombre}", $usuario, $orden->pedido_id);
                 }
 
                 $orden->forceFill([

@@ -21,14 +21,16 @@ use App\Models\Promocion;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
+use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 
 /**
  * Validar de un solo muchos pendientes (ValidarVarios): "Validar los N" de
  * un cuadro del día, "Validar todos" de la pestaña Pendiente y "Validar
  * seleccionados". Es como darle Validar a cada uno sin cambiar nada, del
- * más viejo al más nuevo. Antes se saca la hoja de alisto (HojaDeAlisto)
- * y lo que faltó al alistar se anota al validar.
+ * más viejo al más nuevo. Lo que no se encontró en la bodega se anota al
+ * validar (lo que se saca lo calcula HojaDeAlisto; la hoja impresa se
+ * quitó el 2026-11-30).
  *
  * Hay 12 UN y 3 CJ12 de jabón.
  */
@@ -179,7 +181,7 @@ test('en "Uno por uno" se marcan los pendientes y se validan los seleccionados',
         ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(9);
 });
 
-test('la hoja de alisto dice lo que se saca de cada producto y a qué pedido va; sale del día y de los marcados', function (): void {
+test('lo que se saca de la bodega (HojaDeAlisto) dice cada producto y a qué pedido va; la hoja impresa ya no está', function (): void {
     $uno = pendienteParaValidar($this, [[$this->cj12->id, 1], [$this->un->id, 3]], today()->toDateString());
     $dos = pendienteParaValidar($this, [[$this->cj12->id, 2]], today()->toDateString());
     $ids = [$dos->id, $uno->id];
@@ -199,40 +201,19 @@ test('la hoja de alisto dice lo que se saca de cada producto y a qué pedido va;
             "{$this->bodega->id}:{$this->un->id}"   => "{$this->jabon->descripcion} · UN (salen 3)",
         ]);
 
+    // Solo calcula: nada se movió. La hoja impresa ya no existe (2026-11-30).
+    expect([$uno->fresh()?->estado, Existencia::de($this->bodega->id, $this->cj12->id)])->toBe([EstadoPedido::Pendiente, 3])
+        ->and(Route::has('pedidos.alisto'))->toBeFalse();
+
     $this->actingAs($this->encargado);
 
-    $this->get(route('pedidos.alisto', ['ids' => implode(',', $ids)]))
-        ->assertOk()
-        ->assertSee('Hoja de alisto')
-        ->assertSeeInOrder(['Pedidos del', today()->format('d/m/Y'), '2 por validar'])
-        ->assertSee($this->jabon->descripcion)
-        ->assertSee((string) $dos->numero)
-        ->assertSee('Apartado')
-        ->assertSee('Faltó')
-        ->assertDontSee('En sistema');
-
-    // La hoja de alisto es la primera de las Hojas del cuadro.
     Livewire::test(ListPedidos::class)
-        ->assertSee('Hoja de alisto')
-        ->mountAction('hojasManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee(['pedidos por validar', 'Hoja de alisto', 'Sublista de productos']);
-
-    Livewire::test(ListPedidos::class)
+        ->assertDontSee('Hoja de alisto')
         ->set('vista', 'lista')
-        ->assertTableBulkActionVisible('alistoSeleccionados')
-        ->mountTableBulkAction('alistoSeleccionados', [$uno, $dos])
-        ->assertMountedActionModalSee('Hoja de alisto de los 2 pedidos marcados');
-
-    // Nada se movió: la hoja solo muestra.
-    expect([$uno->fresh()?->estado, Existencia::de($this->bodega->id, $this->cj12->id)])->toBe([EstadoPedido::Pendiente, 3]);
-
-    // El vendedor no la saca.
-    $this->actingAs($this->vendedor);
-
-    $this->get(route('pedidos.alisto', ['ids' => implode(',', $ids)]))->assertForbidden();
+        ->assertTableBulkActionDoesNotExist('alistoSeleccionados');
 });
 
-test('en la hoja de alisto los regalos de las promociones van aparte: a quién va cada uno y de qué promoción', function (): void {
+test('en lo que se saca de la bodega los regalos de las promociones van aparte: a quién va cada uno y de qué promoción', function (): void {
     // 12+1: por cada 12 unidades de jabón, 1 de suavizante gratis.
     $suave = Producto::factory()->precio(5.0, 7.0)->create(['descripcion' => 'SUAVIZANTE DE PRUEBA']);
     Promocion::factory()->para($this->jabon, $suave)->state(['compra_unidades' => 12])->create();
@@ -255,13 +236,6 @@ test('en la hoja de alisto los regalos de las promociones van aparte: a quién v
         ->and(array_keys(HojaDeAlisto::paraAnotar($hoja)))->toBe(["{$this->bodega->id}:{$this->cj12->id}", "{$this->bodega->id}:{$this->un->id}"])
         ->and($hoja[0]['faltan'])->toHaveCount(1)
         ->and($hoja[0]['faltan'][0])->toStartWith('SUAVIZANTE DE PRUEBA (falta');
-
-    $this->actingAs($this->encargado);
-
-    $this->get(route('pedidos.alisto', ['ids' => $uno->id.','.$dos->id]))
-        ->assertOk()
-        ->assertSeeInOrder(['Lo que se saca de la bodega', $this->jabon->descripcion, 'Regalos de promoción', 'SUAVIZANTE DE PRUEBA', '1 UN (12+1)', 'Pedidos'])
-        ->assertDontSee('Incluye de regalo');
 });
 
 test('al validar se anota lo que faltó al alistar: a los primeros les sale completo y a los últimos menos', function (): void {

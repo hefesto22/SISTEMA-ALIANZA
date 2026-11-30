@@ -7,9 +7,11 @@ namespace App\Domain\Devoluciones;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\MoverExistencia;
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Enums\TipoDevolucion;
 use App\Enums\TipoMovimiento;
+use App\Models\Bitacora;
 use App\Models\Cai;
 use App\Models\Carga;
 use App\Models\Configuracion;
@@ -122,6 +124,14 @@ final class RegistrarDevolucion
             if ($conNota) {
                 $this->nota($devolucion, $pedido);
             }
+
+            Bitacora::anotar(
+                $factura->manifiesto_id ?? $pedido->manifiesto_id,
+                AccionBitacora::Devolucion,
+                "{$devolucion->numero} · {$tipo->getLabel()}".($falto ? ' (le faltó)' : '').' · '.Bitacora::delPedido($pedido).' · '.lempiras($devolucion->total),
+                $usuario,
+                $pedido->id,
+            );
 
             return $devolucion->load('items');
         });

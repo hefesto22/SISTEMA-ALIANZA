@@ -29,6 +29,7 @@ final class LimpiarMovimientos
 {
     /** Todas juntas: TRUNCATE pide en la misma orden las tablas que se apuntan entre sí. */
     public const TABLAS = [
+        'bitacoras',
         'carga_pagos',
         'carga_factura',
         'carga_reposiciones',

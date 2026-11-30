@@ -21,7 +21,7 @@ use Illuminate\Database\Eloquent\Collection;
  *
  *  - Sale todo lo pedido (si las sueltas no alcanzan, se abren solas las
  *    cajas que sobran) y queda Por imprimir.
- *  - Lo que faltó al alistar con la hoja (HojaDeAlisto, $faltaron): de esa
+ *  - Lo que no se encontró en la bodega al sacarlo ($faltaron): de esa
  *    presentación se reparte lo que sí se encontró (lo que se cobra menos lo
  *    que faltó), del más viejo al más nuevo; a los últimos les sale menos y
  *    van en "incompletos". Si a uno no le queda nada, queda pendiente.

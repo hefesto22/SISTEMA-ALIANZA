@@ -15,17 +15,16 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
- * Hoja de alisto: lo que hay que sacar de la bodega para unos pedidos
- * pendientes (los de un día, o los marcados), para ir apartándolo antes de
- * validar. Por bodega, un renglón por producto con lo que se cobra de cada
+ * Lo que hay que sacar de la bodega para unos pedidos pendientes, para
+ * validarlos de un solo (ValidarVarios y su modal). Era la hoja de alisto
+ * que se imprimía; la hoja se quitó el 2026-11-30 (el cliente no la usaba)
+ * y quedó el cálculo. Por bodega, un renglón por producto con lo que se cobra de cada
  * presentación y a qué pedido va cada parte; los regalos de las promociones
- * van aparte ("regalos"), con a quién va cada uno y de qué promoción. En
- * papel lleva una casilla "Apartado" y, en lo que se cobra, un espacio
- * "Faltó": lo que faltó se anota al validar (ValidarVarios, $faltaron) y a
- * los últimos pedidos les sale menos; los regalos salen solos con lo que se
- * cobra. "faltan" (lo que según el sistema no alcanza, contando los
- * regalos) es para el aviso del modal de validar; en papel no va: allá se
- * revisa en físico.
+ * van aparte ("regalos"), con a quién va cada uno y de qué promoción. Lo
+ * que no se encontró en la bodega se anota al validar (ValidarVarios,
+ * $faltaron) y a los últimos pedidos les sale menos; los regalos salen
+ * solos con lo que se cobra. "faltan" (lo que según el sistema no alcanza,
+ * contando los regalos) es para el aviso del modal de validar.
  *
  * Los pedidos van del más viejo al más nuevo, como al validar.
  *

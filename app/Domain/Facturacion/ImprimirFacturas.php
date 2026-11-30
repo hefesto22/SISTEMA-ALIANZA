@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Domain\Facturacion;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
+use App\Models\Bitacora;
 use App\Models\Cai;
 use App\Models\Factura;
 use App\Models\Pedido;
@@ -220,6 +222,8 @@ final class ImprimirFacturas
             'reintento_por' => $usuario->id,
         ])->save();
 
+        Bitacora::anotar($factura->manifiesto_id, AccionBitacora::NoSalio, "{$factura->numero} · {$factura->cliente_nombre}", $usuario, $pedido->id);
+
         return $factura->impresiones <= 1;
     }
 
@@ -235,5 +239,13 @@ final class ImprimirFacturas
         ])->save();
 
         $pedido->setRelation('factura', $factura);
+
+        // En la bitácora: la primera vez, la factura (y a cuál sustituye); después, cada copia.
+        if ($factura->impresiones === 1) {
+            $sustituye = $factura->reemplaza_a_id === null ? null : (string) Factura::query()->whereKey($factura->reemplaza_a_id)->value('numero');
+            Bitacora::anotar($factura->manifiesto_id, AccionBitacora::Imprimio, "{$factura->numero} · {$pedido->numero} · {$factura->cliente_nombre} · ".lempiras($factura->total).($sustituye === null ? '' : " · sustituye a la {$sustituye}"), $usuario, $pedido->id);
+        } else {
+            Bitacora::anotar($factura->manifiesto_id, AccionBitacora::Copia, "{$factura->numero} · {$factura->cliente_nombre} · copia ".($factura->impresiones - 1), $usuario, $pedido->id);
+        }
     }
 }

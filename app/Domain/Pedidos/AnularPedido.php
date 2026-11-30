@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Pedidos;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
+use App\Models\Bitacora;
 use App\Models\Pedido;
 use Illuminate\Support\Facades\DB;
 
@@ -34,6 +36,8 @@ final class AnularPedido
             ])->save();
 
             $pedido->setRawAttributes($actual->getAttributes(), true);
+
+            Bitacora::anotar($actual->manifiesto_id, AccionBitacora::Anulo, Bitacora::delPedido($actual).($motivo ? ' · '.mb_strtoupper(trim($motivo)) : ''), pedidoId: $actual->id);
 
             return $actual;
         });

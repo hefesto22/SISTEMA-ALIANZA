@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
 use App\Models\Concerns\GuardaEnMayusculas;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 
 /**
  * Pedido de preventa levantado por un vendedor en ruta.
@@ -158,13 +160,16 @@ class Pedido extends Model
         });
 
         static::created(function (Pedido $pedido): void {
-            if ($pedido->numero !== null) {
-                return;
+            if ($pedido->numero === null) {
+                $prefijo = (string) (Bodega::query()->whereKey($pedido->bodega_id)->value('codigo') ?? 'PED');
+                $pedido->numero = $prefijo.'-'.str_pad((string) $pedido->id, 6, '0', STR_PAD_LEFT);
+                $pedido->saveQuietly();
             }
 
-            $prefijo = (string) (Bodega::query()->whereKey($pedido->bodega_id)->value('codigo') ?? 'PED');
-            $pedido->numero = $prefijo.'-'.str_pad((string) $pedido->id, 6, '0', STR_PAD_LEFT);
-            $pedido->saveQuietly();
+            // En la bitácora: quien la levantó (sin nadie en el sistema, su vendedor).
+            $quien = Auth::user();
+            $quien = $quien instanceof User ? $quien : User::query()->find($pedido->vendedor_id);
+            Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Preventa, Bitacora::delPedido($pedido).($pedido->en_bodega ? ' · venta en bodega' : ''), $quien, $pedido->id);
         });
     }
 

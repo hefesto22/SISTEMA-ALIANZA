@@ -8,9 +8,11 @@ use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\Receptor;
 use App\Domain\Inventario\SalidaDePedido;
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Enums\PrecioAlDespachar;
 use App\Enums\TipoMovimiento;
+use App\Models\Bitacora;
 use App\Models\Cliente;
 use App\Models\Configuracion;
 use App\Models\Pedido;
@@ -86,6 +88,8 @@ final class ValidarDespacho
                 'validado_por' => $usuario->id,
                 'validado_at'  => now(),
             ])->save();
+
+            Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Valido, Bitacora::delPedido($pedido).' · '.lempiras($pedido->total), $usuario, $pedido->id);
 
             return $pedido;
         });

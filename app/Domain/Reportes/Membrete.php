@@ -8,7 +8,7 @@ use App\Models\BrandingSetting;
 use App\Models\DatosFiscales;
 
 /**
- * El membrete de las hojas que se imprimen (sublistas, resumen, alisto): el
+ * El membrete de las hojas que se imprimen (sublistas, resumen, bitácora): el
  * logo de Configuración (o las iniciales, si no hay), el nombre, la razón
  * social si es otra, el RTN, el teléfono, el correo y la dirección.
  *

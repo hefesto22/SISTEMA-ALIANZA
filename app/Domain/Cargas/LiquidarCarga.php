@@ -7,8 +7,10 @@ namespace App\Domain\Cargas;
 use App\Domain\Devoluciones\Reposiciones;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Pedidos\AnularNoEntregado;
+use App\Enums\AccionBitacora;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoCarga;
+use App\Models\Bitacora;
 use App\Models\Carga;
 use App\Models\CargaFactura;
 use App\Models\CargaPago;
@@ -89,6 +91,11 @@ final class LiquidarCarga
                 throw new ReglaNegocioException(CuentaCarga::texto($cuenta['diferencia']).': escriba en la nota por qué no cuadra.');
             }
 
+            // Para la bitácora: de las vigentes, las que no se entregaron.
+            $noSeEntregaron = $carga->renglones
+                ->filter(fn (CargaFactura $renglon): bool => ! $renglon->factura->estaAnulada() && ($datos['entregas'][$renglon->factura_id] ?? CuentaCarga::ENTREGADA) === CuentaCarga::ANULAR)
+                ->count();
+
             $this->entregas($carga, $datos['entregas'], $usuario);
             $pasan = $this->cambios($carga, $datos['cambios'] ?? [], $usuario);
             $this->pagos($carga, CargaPago::CHEQUE, $datos['cheques']);
@@ -115,8 +122,16 @@ final class LiquidarCarga
             $carga->manifiesto?->forceFill(['liquidado_at' => now()])->save();
 
             foreach ($pasan as $renglon) {
-                $this->reposiciones->pasarAlSiguiente($renglon);
+                $this->reposiciones->pasarAlSiguiente($renglon, $usuario);
             }
+
+            Bitacora::anotar(
+                $carga->manifiesto_id,
+                AccionBitacora::Liquido,
+                "Entregadas {$cuenta['entregadas']} de ".($cuenta['entregadas'] + $noSeEntregaron).' · debía traer '.lempiras($cuenta['debe_traer']).' · trajo '.lempiras($cuenta['trajo']).' · '.CuentaCarga::texto($cuenta['diferencia'])
+                    .($carga->nota === null ? '' : ' · '.$carga->nota),
+                $usuario,
+            );
 
             return $carga;
         });

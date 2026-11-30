@@ -2,16 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Domain\Cargas\LiquidacionDelManifiesto;
+use App\Domain\Cargas\LiquidarCarga;
 use App\Domain\Facturacion\DiasDeFacturacion;
 use App\Domain\Facturacion\FiltroDeCuadros;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Domain\Reportes\Sublista;
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
 use App\Enums\Rol;
 use App\Filament\Resources\Facturas\Pages\ListFacturas;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
+use App\Models\Bitacora;
 use App\Models\Bodega;
 use App\Models\Cliente;
 use App\Models\Factura;
@@ -31,8 +35,8 @@ use Livewire\Livewire;
  * pedido. Sus hojas: la sublista de
  * productos (cajas y unidades en su columna, los regalos aparte), la de
  * facturas (por ruta, con subtotales), de todo, de una ruta o de un
- * vendedor, y el resumen para cuadrar. Y la hoja de alisto con el mismo
- * filtro.
+ * vendedor, el resumen para cuadrar y la bitácora (lo que se hizo y quién;
+ * solo administración).
  */
 beforeEach(function (): void {
     Filament::setCurrentPanel('admin');
@@ -369,11 +373,12 @@ test('en Pendiente y Validado las hojas salen de los pedidos (todavía sin factu
         ->assertSee((string) $deMarlon->numero)
         ->assertDontSee((string) $deAna->numero);
 
-    // En los cuadros: Hojas en Pendiente (la hoja de alisto primero) y en Validado.
+    // En los cuadros: Hojas en Pendiente y en Validado (bodega no ve la bitácora; la hoja de alisto ya no está).
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Pendiente->value)
         ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
-        ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001 · pedidos por validar', 'Hoja de alisto', 'Sublista de productos', 'Sublista de facturas', 'Resumen del manifiesto', 'Ruta CO22']);
+        ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001 · pedidos por validar', 'Sublista de productos', 'Sublista de facturas', 'Resumen del manifiesto', 'Ruta CO22'])
+        ->assertMountedActionModalDontSee(['Hoja de alisto', 'Bitácora']);
 
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::PorImprimir->value)
@@ -383,27 +388,44 @@ test('en Pendiente y Validado las hojas salen de los pedidos (todavía sin factu
         ->assertMountedActionModalDontSee('Hoja de alisto');
 });
 
-test('la hoja de alisto se puede sacar de una ruta (la que va a llevar al facturar) o de un vendedor', function (): void {
+test('la bitácora anota lo que se hace en el manifiesto y quién lo hizo; solo la ven administración y super admin', function (): void {
+    // ANA levanta la preventa (abre el manifiesto); bodega valida, imprime, saca una copia y liquida.
+    $this->actingAs($this->ana);
     $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($this->suave)->id, 2]]);
-    $deMarlon = pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->jabon)->id, 3]]);
-    $ids = $deAna->id.','.$deMarlon->id;
+    $manifiesto = Manifiesto::query()->sole();
 
     $this->actingAs($this->encargado);
+    [$factura] = imprimirParaManifiesto($this, [$deAna]);
+    imprimir($deAna, $this->encargado, ModoImpresion::Copia);
+    $carga = app(LiquidacionDelManifiesto::class)->preparar($manifiesto, $this->encargado);
+    app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => $factura->total, 'cheques' => [], 'transferencias' => []], $this->encargado);
 
-    $this->get(route('pedidos.alisto', ['ids' => $ids]))
-        ->assertOk()
-        ->assertSeeInOrder(['Hoja de alisto', 'Pedidos', 'Cajas', 'Unidades', 'Lo que se saca de la bodega'])
-        ->assertSee((string) $deAna->numero)
-        ->assertSee((string) $deMarlon->numero);
+    $anotado = Bitacora::query()->where('manifiesto_id', $manifiesto->id)->orderBy('id')->get();
 
-    $this->get(route('pedidos.alisto', ['ids' => $ids, 'filtro' => "ruta:{$this->r30->id}"]))
-        ->assertOk()
-        ->assertSee('Ruta CO30')
-        ->assertSee((string) $deMarlon->numero)
-        ->assertDontSee((string) $deAna->numero);
+    expect($anotado->map(fn (Bitacora $b): array => [$b->accion, $b->user_id])->all())->toBe([
+        [AccionBitacora::Abrio, $this->ana->id],
+        [AccionBitacora::Preventa, $this->ana->id],
+        [AccionBitacora::Valido, $this->encargado->id],
+        [AccionBitacora::Imprimio, $this->encargado->id],
+        [AccionBitacora::Copia, $this->encargado->id],
+        [AccionBitacora::AbrioLiquidacion, $this->encargado->id],
+        [AccionBitacora::Liquido, $this->encargado->id],
+    ])
+        ->and($anotado[1]->detalle)->toBe($deAna->numero.' · PULPERIA DEL CENTRO')
+        ->and($anotado[3]->detalle)->toStartWith($factura->numero.' · '.$deAna->numero)
+        ->and($anotado[6]->detalle)->toContain('Entregadas 1 de 1')->toContain('Cuadra');
 
-    $this->get(route('pedidos.alisto', ['ids' => $ids, 'filtro' => "vendedor:{$this->ana->id}"]))
+    // La hoja: solo administración y super admin.
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'bitacora']))->assertForbidden();
+
+    $this->actingAs($this->admin);
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'bitacora']))
         ->assertOk()
-        ->assertSee((string) $deAna->numero)
-        ->assertDontSee((string) $deMarlon->numero);
+        ->assertSeeInOrder(['Bitácora', 'MAN-COP-00001', 'Liquidado el', 'Abrió el manifiesto', 'HO32 · ANA PEREZ', 'Levantó la preventa', $deAna->numero, 'Validó', 'Imprimió la factura', $factura->numero, 'Imprimió una copia', 'Abrió la liquidación', 'Liquidó el manifiesto', 'Cuadra', 'Por persona', 'HO32 · ANA PEREZ']);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', ListPedidos::LIQUIDADO)
+        ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
+        ->assertMountedActionModalSee(['Sublista de productos', 'Resumen del manifiesto', 'Bitácora']);
 });

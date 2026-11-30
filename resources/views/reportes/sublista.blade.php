@@ -1,5 +1,5 @@
 {{--
-    Hoja tipo "sublista" (carta vertical) para tabular, alistar, cargar,
+    Hoja tipo "sublista" (carta vertical) para tabular, cargar,
     cuadrar y verificar la entrega. Arriba el membrete (logo o iniciales,
     nombre, razón social, RTN, teléfono, correo y dirección) y, a la derecha,
     el folio del documento (MANIFIESTO · MAN-COP-00012); debajo una banda con
@@ -15,8 +15,7 @@
     valor, nota?, tono?: 'total'|'regalo'|'alerta'}>), $parte y $d (el cuerpo
     y sus datos), $verificacion (list<string>), $firmas (list<string>),
     $usuario y $embebido.
-    Controladores: App\Http\Controllers\ManifiestoController,
-    App\Http\Controllers\HojaDeAlistoController.
+    Controlador: App\Http\Controllers\ManifiestoController.
 --}}
 @php
     $ficha ??= [];

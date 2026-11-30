@@ -83,7 +83,7 @@ final class EmitirFactura
      */
     private static function manifiestoDe(Pedido $pedido): int
     {
-        $manifiesto = Manifiesto::delDia($pedido->bodega_id, $pedido->fecha);
+        $manifiesto = Manifiesto::delDia($pedido->bodega_id, $pedido->fecha, 'Con una factura de un pedido de antes');
         $pedido->forceFill(['manifiesto_id' => $manifiesto->id])->saveQuietly();
 
         return $manifiesto->id;

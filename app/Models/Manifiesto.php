@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\AccionBitacora;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -44,6 +45,7 @@ use Illuminate\Support\Facades\DB;
  * @property-read Collection<int, Pedido> $pedidos
  * @property-read Collection<int, Reposicion> $reposiciones
  * @property-read Carga|null $liquidacion
+ * @property-read Collection<int, Bitacora> $bitacora
  */
 class Manifiesto extends Model
 {
@@ -73,13 +75,13 @@ class Manifiesto extends Model
      * Para abrir uno se toma la bodega (sin trabar los pedidos ni los
      * clientes que la usan), así dos preventas al mismo tiempo no abren dos
      * ni sacan el mismo número (además, solo puede haber uno abierto por
-     * bodega y día).
+     * bodega y día). Al abrirlo se anota en su bitácora ($porque).
      */
-    public static function delDia(int $bodegaId, ?CarbonInterface $cuando = null): self
+    public static function delDia(int $bodegaId, ?CarbonInterface $cuando = null, string $porque = 'Con la primera preventa del día'): self
     {
         $fecha = ($cuando ?? now())->toDateString();
 
-        return DB::transaction(function () use ($bodegaId, $fecha): self {
+        return DB::transaction(function () use ($bodegaId, $fecha, $porque): self {
             $ya = self::abiertoDe($bodegaId, $fecha);
 
             if ($ya !== null) {
@@ -97,12 +99,16 @@ class Manifiesto extends Model
 
             $numero = (int) self::query()->where('bodega_id', $bodegaId)->max('numero') + 1;
 
-            return self::query()->create([
+            $nuevo = self::query()->create([
                 'bodega_id' => $bodegaId,
                 'fecha'     => $fecha,
                 'numero'    => $numero,
                 'codigo'    => self::codigoPara((string) ($codigoBodega ?? $bodegaId), $numero),
             ]);
+
+            Bitacora::anotar($nuevo->id, AccionBitacora::Abrio, $porque);
+
+            return $nuevo;
         });
     }
 
@@ -113,12 +119,13 @@ class Manifiesto extends Model
      */
     public static function paraLoQueSigue(int $bodegaId): self
     {
+        $porque = 'Con una orden de cambio que va en él';
         $dia = now();
-        $manifiesto = self::delDia($bodegaId, $dia);
+        $manifiesto = self::delDia($bodegaId, $dia, $porque);
 
         for ($intento = 1; $intento < 7 && $manifiesto->liquidacion()->exists(); $intento++) {
             $dia = $dia->copy()->addDay();
-            $manifiesto = self::delDia($bodegaId, $dia);
+            $manifiesto = self::delDia($bodegaId, $dia, $porque);
         }
 
         return $manifiesto;
@@ -235,5 +242,15 @@ class Manifiesto extends Model
     public function liquidacion(): HasOne
     {
         return $this->hasOne(Carga::class);
+    }
+
+    /**
+     * Lo que se hizo en él y quién (solo administración la ve).
+     *
+     * @return HasMany<Bitacora, $this>
+     */
+    public function bitacora(): HasMany
+    {
+        return $this->hasMany(Bitacora::class);
     }
 }
