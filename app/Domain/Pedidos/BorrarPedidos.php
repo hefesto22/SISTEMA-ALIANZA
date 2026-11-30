@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Pedidos;
 
-use App\Domain\Cargas\ArmarCarga;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Models\Cai;
 use App\Models\Carga;
@@ -35,7 +35,8 @@ use Illuminate\Support\Facades\DB;
  *    un periodo de comisiones cerrado. Salen de las cargas del camión (la
  *    carga que se queda sin facturas se borra). Una factura de un CAI del
  *    SAR no se borra nunca: se anula.
- *  - El manifiesto que se queda sin facturas se borra.
+ *  - El manifiesto que se queda sin pedidos (ni facturas ni órdenes de
+ *    cambio) se borra, con su liquidación.
  *  - Los CAI de prueba (facturas y notas de crédito) vuelven a su primer
  *    número libre y, si ya no queda ningún pedido, la numeración de los
  *    pedidos empieza otra vez en 1.
@@ -130,13 +131,18 @@ final class BorrarPedidos
                 ...Factura::query()->whereIn('pedido_id', $ids)->distinct()->pluck('cai_id')->all(),
                 ...Devolucion::query()->whereIn('pedido_id', $ids)->whereNotNull('cai_id')->distinct()->pluck('cai_id')->all(),
             ])));
-            $manifiestos = Factura::query()->whereIn('pedido_id', $ids)->whereNotNull('manifiesto_id')->distinct()->pluck('manifiesto_id')->all();
+            $manifiestos = array_values(array_unique([
+                ...Pedido::query()->whereKey($ids)->whereNotNull('manifiesto_id')->pluck('manifiesto_id')->all(),
+                ...Factura::query()->whereIn('pedido_id', $ids)->whereNotNull('manifiesto_id')->pluck('manifiesto_id')->all(),
+            ]));
             $this->quitarDeCargas($ids);
             $facturas = (int) Factura::query()->whereIn('pedido_id', $ids)->delete();
             $pedidos = (int) Pedido::query()->whereKey($ids)->delete();
 
-            // El manifiesto que se queda sin facturas se borra (el número queda libre si era el último).
-            Manifiesto::query()->whereKey($manifiestos)->whereDoesntHave('facturas')->delete();
+            // El manifiesto que se queda sin pedidos se borra (el número queda libre si era el último).
+            $vacios = Manifiesto::query()->whereKey($manifiestos)->whereDoesntHave('pedidos')->whereDoesntHave('facturas')->whereDoesntHave('reposiciones');
+            Carga::query()->whereIn('manifiesto_id', (clone $vacios)->select('id'))->whereDoesntHave('renglones')->whereDoesntHave('cambios')->delete();
+            $vacios->whereDoesntHave('liquidacion')->delete();
 
             $this->reiniciarNumeros($cais);
 
@@ -170,7 +176,7 @@ final class BorrarPedidos
         Carga::query()->whereKey($cargas)->whereDoesntHave('renglones')->whereDoesntHave('cambios')->delete();
 
         foreach (Carga::query()->whereKey($cargas)->get() as $carga) {
-            ArmarCarga::conTotal($carga);
+            LiquidacionDelManifiesto::conTotal($carga);
         }
     }
 

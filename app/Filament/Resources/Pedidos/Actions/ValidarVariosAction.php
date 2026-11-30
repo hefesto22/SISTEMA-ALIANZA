@@ -32,7 +32,7 @@ use Livewire\Component as Livewire;
  * Validar muchos pendientes de un solo (App\Domain\Pedidos\ValidarVarios),
  * como si bodega abriera el Validar de cada uno y le diera Validar sin
  * cambiar nada:
- *  - "Validar las N" de un cuadro de Pendiente (ListPedidos::validarDiaAction).
+ *  - "Validar los N" de un cuadro de Pendiente (ListPedidos::validarManifiestoAction).
  *  - "Validar todos" de la pestaña Pendiente, con los filtros y la búsqueda.
  *  - "Validar seleccionados", los marcados en "Uno por uno" (seleccionados()).
  *
@@ -155,7 +155,7 @@ final class ValidarVariosAction
         $total = (float) (clone $pedidos)->sum('total');
 
         return ($cuantos === 1 ? 'Es 1 pedido por ' : "Son {$cuantos} pedidos por ").lempiras($total).'. '
-            .'Sale todo lo pedido de cada uno, del más viejo al más nuevo: se descuenta de la bodega y quedan Por imprimir. '
+            .'Sale todo lo pedido de cada uno, del más viejo al más nuevo: se descuenta de la bodega y quedan Validados. '
             .'Para cambiar algo de uno, valídelo uno por uno.';
     }
 

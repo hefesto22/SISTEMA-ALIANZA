@@ -36,7 +36,7 @@ final class CorregirPedidoAction
             ->modalHeading(fn (Pedido $record): string => "Corregir · {$record->numero} · {$record->cliente->nombre}")
             ->modalDescription(fn (Pedido $record): string => $record->factura !== null
                 ? "Se imprimió hoy con la factura N° {$record->factura->numero}: al guardar queda ANULADA (retírela al cliente) y al reimprimir sale otra. Solo se corrige hoy; desde mañana lo que devuelvan va como devolución. Cambie lo que sale con − y + o «No hay»."
-                : 'Cambie lo que sale con − y + o «No hay», o agregue un producto. Sigue Por imprimir.')
+                : 'Cambie lo que sale con − y + o «No hay», o agregue un producto. Sigue Validado.')
             ->modalWidth(Width::FourExtraLarge)
             ->modalSubmitActionLabel('Guardar corrección')
             ->fillForm(fn (Pedido $record): array => LineasPedido::datos($record))

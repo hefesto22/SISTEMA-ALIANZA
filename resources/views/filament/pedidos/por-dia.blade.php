@@ -1,27 +1,27 @@
 {{--
-    Pendiente, Por imprimir, Impreso y Cargado de Pedidos (App\Filament\Resources\Pedidos\Pages\ListPedidos):
-    arriba el cambio de vista (Por día / Uno por uno); por día, un cuadro por día y
-    bodega (App\Domain\Facturacion\DiaDeFacturacion), del más reciente al más viejo.
-      - Pendiente: Ver (las tarjetas de ese día) · Hoja de alisto (lo que se saca
-        de la bodega para apartarlo; ListPedidos::alistoDiaAction) · Validar los N
-        (todos de un solo, del más viejo al más nuevo; ListPedidos::validarDiaAction).
-      - Por imprimir: Ver (las tarjetas de ese día) · Imprimir las N (modal con la vista previa).
-      - Impreso (los manifiestos con facturas por cargar; cada cuadro es el
-        manifiesto de un día de una bodega, MAN-COP-00012): Ver · Hojas (la
+    Pendiente, Validado, Impreso y Liquidado de Pedidos (App\Filament\Resources\Pedidos\Pages\ListPedidos):
+    arriba el cambio de vista (Por manifiesto / Uno por uno); por manifiesto, un
+    cuadro por manifiesto (los pedidos de un día de una bodega, de todos sus
+    vendedores, MAN-COP-00012; App\Domain\Facturacion\DiaDeFacturacion), del
+    día más reciente al más viejo.
+      - Pendiente: Ver (las tarjetas de ese manifiesto) · Hoja de alisto (lo que
+        se saca de la bodega para apartarlo; ListPedidos::alistoManifiestoAction) ·
+        Validar los N (todos de un solo, del más viejo al más nuevo;
+        ListPedidos::validarManifiestoAction).
+      - Validado: Ver · Imprimir las N (modal con la vista previa).
+      - Impreso (los manifiestos con facturas por liquidar): Ver · Hojas (la
         sublista de productos, la de facturas y el resumen para cuadrar;
-        ListPedidos::hojasManifiestoAction) · Cargar camión (las facturas del
-        manifiesto que todavía se pueden cargar; ListPedidos::cargarDiasAction).
-        Cada cuadro dice cuántas van cargadas y cuántas faltan, y trae una
-        casilla: se marcan varios manifiestos de una bodega y la barra de abajo
-        carga el camión con todos.
-      - Cargado (los manifiestos con facturas que ya van en una carga): Ver · Hojas.
-    Arriba, junto a Por día / Uno por uno, se filtran los cuadros
-    (ListPedidos::filtroDeCuadros): la bodega (administración), el vendedor,
-    la ruta (Impreso y Cargado) y el conductor (Cargado). Los cuadros cuentan
-    solo eso, y Ver, Hojas, Cargar camión, Imprimir y Validar salen con eso.
-    Por día la tabla no se dibuja y con ella no salen los modales de las
+        ListPedidos::hojasManifiestoAction) · Liquidar (abre su liquidación, un
+        solo cuadre; ListPedidos::liquidarManifiestoAction). Si le faltan pedidos
+        por validar o imprimir, lo dice y Liquidar no se puede.
+      - Liquidado: lo que se entregó, cómo cuadró · Ver · Hojas · Ver liquidación.
+    Arriba se filtran los cuadros (ListPedidos::filtroDeCuadros): la bodega
+    (administración), el vendedor y la ruta (Impreso y Liquidado). Los cuadros
+    cuentan solo eso, y Ver, Hojas, Imprimir y Validar salen con eso; Liquidar
+    es de todo el manifiesto.
+    Por manifiesto la tabla no se dibuja y con ella no salen los modales de las
     acciones: aquí se ponen (x-filament-actions::modals).
-    Datos: ListPedidos::datosPorDia().
+    Datos: ListPedidos::datosPorManifiesto().
 --}}
 @php
     /** @var list<\App\Domain\Facturacion\DiaDeFacturacion> $dias */
@@ -30,12 +30,13 @@
     $porValidar ??= false;
     $valida ??= false;
     $impresos ??= false;
+    $liquidados ??= false;
     $hayMas ??= false;
     $veTodo ??= false;
     $imprime ??= false;
     $resumen ??= false;
-    $cargar ??= false;
-    $cargados ??= false;
+    $liquida ??= false;
+    $verLiquidacion ??= false;
     $filtros ??= null;
     $filtrando ??= false;
     $nombreDelFiltro ??= null;
@@ -92,18 +93,6 @@
     .pd-datos b.mal { color: var(--danger-600); }
     .dark .pd-datos b.mal { color: var(--danger-400); }
     .pd-botones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    /* Cuánto del día ya va en el camión. */
-    .pd-avance { display: grid; gap: 0.45rem; padding: 0.7rem 0.8rem; border-radius: 0.6rem; border: 1px solid var(--pd-borde); background: color-mix(in oklab, var(--gray-400) 7%, transparent); }
-    .pd-avance-texto { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; font-size: 0.8rem; }
-    .pd-avance-texto span { color: var(--pd-tenue); }
-    .pd-avance-texto b { font-weight: 600; font-variant-numeric: tabular-nums; }
-    .pd-avance-barra { height: 0.4rem; border-radius: 999px; overflow: hidden; background: color-mix(in oklab, var(--gray-400) 28%, transparent); }
-    .pd-avance-barra span { display: block; height: 100%; width: var(--avance, 0%); border-radius: inherit; background: var(--primary-500); }
-    .pd-avance.completo .pd-avance-barra span { background: var(--success-500); }
-    .pd-avance small { font-size: 0.75rem; font-weight: 600; color: var(--primary-600); }
-    .pd-avance.completo small { color: var(--success-600); }
-    .dark .pd-avance small { color: var(--primary-400); }
-    .dark .pd-avance.completo small { color: var(--success-400); }
     /* Abajo: los secundarios en una fila, parejos; el principal a todo lo ancho. */
     .pd-pie { margin-top: auto; display: grid; gap: 0.5rem; padding-top: 0.9rem; border-top: 1px solid var(--pd-borde); }
     .pd-secundarios { display: flex; gap: 0.5rem; min-width: 0; }
@@ -111,53 +100,24 @@
     .pd-pie > .fi-btn { width: 100%; justify-content: center; }
     .pd-vacio { padding: 3rem 1rem; text-align: center; color: var(--pd-tenue); border: 1px dashed var(--pd-borde); border-radius: 0.75rem; }
     .pd-mas { display: flex; justify-content: center; }
-    /* Escoger días para cargar el camión. */
-    .pd-titulo { display: flex; align-items: center; gap: 0.65rem; min-width: 0; cursor: pointer; }
-    .pd-titulo:has(.pd-escoger:disabled) { cursor: default; }
-    .pd-escoger { flex: none; }
-    .pd-cuadro:has(.pd-escoger:checked) { border-color: var(--primary-500); box-shadow: 0 0 0 1px var(--primary-500); background: color-mix(in oklab, var(--primary-500) 5%, var(--pd-fondo)); }
-    .pd-barra { position: sticky; bottom: 1rem; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; padding: 0.75rem 1rem; border-radius: 0.75rem; border: 1px solid color-mix(in oklab, var(--primary-500) 50%, transparent); background: var(--pd-fondo); box-shadow: 0 12px 28px -12px rgb(0 0 0 / 0.45); }
-    .pd-barra-texto { display: grid; gap: 0.1rem; min-width: 0; }
-    .pd-barra-texto b { font-size: 0.95rem; font-weight: 700; }
-    .pd-barra-texto span { font-size: 0.8rem; color: var(--pd-tenue); overflow-wrap: anywhere; }
+    .pd-aviso { display: grid; gap: 0.2rem; padding: 0.65rem 0.8rem; border-radius: 0.6rem; font-size: 0.8rem; border: 1px solid var(--pd-borde); background: color-mix(in oklab, var(--gray-400) 7%, transparent); }
+    .pd-aviso b { font-weight: 600; }
+    .pd-aviso span { color: var(--pd-tenue); }
+    .pd-aviso.falta { border-color: color-mix(in oklab, var(--warning-500) 45%, transparent); background: color-mix(in oklab, var(--warning-500) 8%, transparent); }
+    .pd-aviso.falta b { color: var(--warning-700); }
+    .dark .pd-aviso.falta b { color: var(--warning-400); }
+    .pd-aviso.bien b { color: var(--success-700); }
+    .dark .pd-aviso.bien b { color: var(--success-400); }
+    .pd-aviso.mal b { color: var(--danger-600); }
+    .dark .pd-aviso.mal b { color: var(--danger-400); }
 </style>
 
-<div
-    class="pd"
-    @if ($porDia) wire:poll.30s @endif
-    @if ($cargar)
-        x-data="{
-            escogidos: [],
-            marcados() {
-                const escogidos = this.escogidos;
-
-                return [...this.$root.querySelectorAll('input.pd-escoger')].filter((i) => escogidos.includes(i.value));
-            },
-            otra(bodega) {
-                return this.escogidos.length > 0 && this.escogidos[0].split('|')[1] !== String(bodega);
-            },
-            resumen() {
-                const dias = this.escogidos.length;
-                const facturas = this.marcados().reduce((suma, i) => suma + Number(i.dataset.cuantas), 0);
-
-                return (dias === 1 ? '1 manifiesto' : dias + ' manifiestos') + ' · ' + (facturas === 1 ? '1 factura' : facturas.toLocaleString('es-HN') + ' facturas') + ' para cargar';
-            },
-            detalle() {
-                const marcados = this.marcados().sort((a, b) => a.value.localeCompare(b.value));
-
-                return [marcados[0]?.dataset.bodega, marcados.map((i) => i.dataset.corto).join(', ')].filter(Boolean).join(' · ');
-            },
-            cargar() {
-                this.$wire.mountAction('cargarDias', { dias: this.escogidos.map((v) => v.split('|')[0]), bodega: Number(this.escogidos[0].split('|')[1]) });
-            },
-        }"
-    @endif
->
+<div class="pd" @if ($porDia) wire:poll.30s @endif>
     <div class="pd-arriba">
         <div class="pd-vistas" role="group" aria-label="Cómo ver los pedidos">
             <button type="button" wire:click="$set('vista', null)" @class(['pd-vista', 'activa' => $porDia]) aria-pressed="{{ $porDia ? 'true' : 'false' }}">
-                {{ svg('heroicon-o-calendar-days', 'pd-icono') }}
-                Por día
+                {{ svg('heroicon-o-clipboard-document-list', 'pd-icono') }}
+                Por manifiesto
             </button>
             <button type="button" wire:click="$set('vista', 'lista')" @class(['pd-vista', 'activa' => ! $porDia]) aria-pressed="{{ $porDia ? 'false' : 'true' }}">
                 {{ svg('heroicon-o-squares-2x2', 'pd-icono') }}
@@ -167,10 +127,10 @@
         @if ($porDia)
             <p class="pd-ayuda">
                 {{ match (true) {
-                    $cargados => 'Los manifiestos que ya tienen facturas en una carga del camión (o ya entregadas). Cada bodega abre uno por día, solo, con su número.',
-                    $impresos => 'Un manifiesto por día y bodega con las facturas que se imprimieron: cuántas, por cuánto, con qué números y cuántas faltan de cargar en el camión.'.($cargar ? ' Marque uno o varios para cargar el camión de un solo.' : ''),
-                    $porValidar => 'Los pedidos por validar, por el día del pedido: saque la hoja de alisto para apartar lo de un día y valídelos todos de un solo. Para revisar o cambiar uno, use Uno por uno.',
-                    default => 'Los pedidos listos para imprimir, por el día del pedido: imprima todas las de un día de un solo.',
+                    $liquidados => 'Los manifiestos ya liquidados: lo que se entregó y cómo cuadró el dinero.',
+                    $impresos => 'Los manifiestos con facturas impresas que faltan de liquidar. Cuando regresa el camión, «Liquidar»: lo que se entregó, lo que no y el dinero, en un solo cuadre.',
+                    $porValidar => 'Los pedidos por validar, por manifiesto (los de un día de cada bodega, de todos los vendedores): saque la hoja de alisto para apartarlo y valídelos todos de un solo. Para revisar o cambiar uno, use Uno por uno.',
+                    default => 'Los pedidos validados, por manifiesto: imprima todas las facturas de un manifiesto de un solo.',
                 } }}
             </p>
         @endif
@@ -178,7 +138,7 @@
 
     @if ($porDia && $filtros !== null)
         @php
-            $hayOpciones = $filtros['bodegas'] !== [] || $filtros['vendedores'] !== [] || ($impresos && $filtros['rutas'] !== []) || ($cargados && $filtros['conductores'] !== []);
+            $hayOpciones = $filtros['bodegas'] !== [] || $filtros['vendedores'] !== [] || ($impresos && $filtros['rutas'] !== []);
         @endphp
         @if ($hayOpciones)
             <div class="pd-filtros" role="group" aria-label="Filtrar los cuadros">
@@ -215,17 +175,6 @@
                         </select>
                     </label>
                 @endif
-                @if ($cargados && $filtros['conductores'] !== [])
-                    <label @class(['pd-filtro', 'activo' => ($filtro->conductor ?? null) !== null])>
-                        <span>Conductor</span>
-                        <select wire:model.live="conductorDeCuadros">
-                            <option value="">Todos los conductores</option>
-                            @foreach ($filtros['conductores'] as $id => $nombre)
-                                <option value="{{ $id }}">{{ $nombre }}</option>
-                            @endforeach
-                        </select>
-                    </label>
-                @endif
                 @if ($filtrando)
                     <button type="button" class="pd-quitar" wire:click="quitarFiltroDeCuadros">
                         {{ svg('heroicon-o-x-mark', 'pd-icono') }}
@@ -234,7 +183,7 @@
                 @endif
             </div>
             @if ($filtrando && filled($nombreDelFiltro))
-                <p class="pd-filtrado">Los cuadros cuentan solo lo de {{ $nombreDelFiltro }}.</p>
+                <p class="pd-filtrado">Los cuadros cuentan solo lo de {{ $nombreDelFiltro }}.{{ $liquida ? ' «Liquidar» es de todo el manifiesto.' : '' }}</p>
             @endif
         @endif
     @endif
@@ -243,65 +192,32 @@
         @if ($dias === [])
             <div class="pd-vacio">{{ match (true) {
                 $filtrando => 'No hay nada con ese filtro en esta pestaña. Quítelo o escoja otro.',
-                $cargados => 'Todavía no hay facturas en una carga del camión.',
-                $impresos => 'No hay facturas por cargar: todas las impresas ya van en una carga.',
+                $liquidados => 'Todavía no se ha liquidado ningún manifiesto.',
+                $impresos => 'No hay manifiestos por liquidar.',
                 $porValidar => 'No hay pedidos por validar.',
-                default => 'No hay pedidos por imprimir.',
+                default => 'No hay pedidos validados por imprimir.',
             } }}</div>
         @else
             <div class="pd-cuadros">
                 @foreach ($dias as $d)
                     @php
-                        $argumentos = \Illuminate\Support\Js::from(['dia' => $d->dia->format('Y-m-d'), 'bodega' => $d->bodegaId]);
-                        $valor = $d->dia->format('Y-m-d').'|'.$d->bodegaId;
-                        $pendientes = $d->sinCargar;
-                        $conManifiesto = $impresos && $d->manifiesto !== null;
+                        $argumentos = \Illuminate\Support\Js::from(['manifiesto' => $d->manifiestoId]);
+                        $cuadre = $d->cuadre();
+                        $verLaLiquidacion = $liquidados && $verLiquidacion && $d->cargaId !== null ? \App\Filament\Resources\Cargas\CargaResource::getUrl('view', ['record' => $d->cargaId]) : null;
                     @endphp
                     <article @class(['pd-cuadro', 'hoy' => $d->dia->isToday()]) wire:key="cuadro-{{ $d->clave() }}">
                         <header class="pd-cabeza">
-                            @if ($cargar)
-                                <label class="pd-titulo">
-                                    <input
-                                        type="checkbox"
-                                        class="fi-checkbox-input pd-escoger"
-                                        value="{{ $valor }}"
-                                        x-model="escogidos"
-                                        data-cuantas="{{ $pendientes }}"
-                                        data-corto="{{ $d->manifiesto ?? $d->dia->format('d/m') }}"
-                                        data-bodega="{{ $veTodo ? $d->bodega : '' }}"
-                                        @if ($pendientes === 0)
-                                            disabled
-                                            title="Ya no quedan facturas de este manifiesto para cargar"
-                                        @else
-                                            x-bind:disabled="otra({{ $d->bodegaId }})"
-                                            x-bind:title="otra({{ $d->bodegaId }}) ? 'Una carga lleva facturas de una sola bodega' : 'Escoger este manifiesto para cargar el camión'"
-                                        @endif
-                                    >
-                                    <span class="pd-titulos">
-                                        @if ($veTodo)
-                                            <span class="pd-bodega" title="{{ $d->bodega }}">{{ $d->bodega }}</span>
-                                        @endif
-                                        @if ($conManifiesto)
-                                            <span class="pd-manifiesto">{{ $d->manifiesto }}</span>
-                                            <span class="pd-cuando">{{ $d->nombre() }} · {{ $d->dia->format('d/m/Y') }}</span>
-                                        @else
-                                            @if ($conManifiesto)
-                                        <span class="pd-manifiesto">{{ $d->manifiesto }}</span>
-                                        <span class="pd-cuando">{{ $d->nombre() }} · {{ $d->dia->format('d/m/Y') }}</span>
-                                    @else
-                                        <span class="pd-dia">{{ $d->nombre() }}<span class="pd-fecha">{{ $d->dia->format('d/m/Y') }}</span></span>
-                                    @endif
-                                        @endif
-                                    </span>
-                                </label>
-                            @else
-                                <div class="pd-titulos">
-                                    @if ($veTodo)
-                                        <span class="pd-bodega" title="{{ $d->bodega }}">{{ $d->bodega }}</span>
-                                    @endif
+                            <div class="pd-titulos">
+                                @if ($veTodo)
+                                    <span class="pd-bodega" title="{{ $d->bodega }}">{{ $d->bodega }}</span>
+                                @endif
+                                @if ($d->manifiesto !== null)
+                                    <span class="pd-manifiesto">{{ $d->manifiesto }}</span>
+                                    <span class="pd-cuando">{{ $d->nombre() }} · {{ $d->dia->format('d/m/Y') }}</span>
+                                @else
                                     <span class="pd-dia">{{ $d->nombre() }}<span class="pd-fecha">{{ $d->dia->format('d/m/Y') }}</span></span>
-                                </div>
-                            @endif
+                                @endif
+                            </div>
                             @if ($d->dia->isToday())
                                 <span class="pd-hoy">Hoy</span>
                             @endif
@@ -309,11 +225,12 @@
 
                         <div class="pd-cifras">
                             <div class="pd-cuantas">
-                                <strong>{{ number_format($d->cuantas) }}</strong>
+                                <strong>{{ number_format($liquidados ? $d->liquidadas() : $d->cuantas) }}</strong>
                                 <span>{{ match (true) {
+                                    $liquidados => $d->liquidadas() === 1 ? 'entregada' : 'entregadas',
                                     $impresos => $d->cuantas === 1 ? 'factura' : 'facturas',
                                     $porValidar => 'por validar',
-                                    default => 'por imprimir',
+                                    default => $d->cuantas === 1 ? 'validado' : 'validados',
                                 } }}</span>
                             </div>
                             <div class="pd-total">{{ lempiras($d->total) }}</div>
@@ -321,11 +238,16 @@
 
                         <ul class="pd-datos">
                             @if ($impresos)
-                                <li title="Del {{ $d->desde }} al {{ $d->hasta }}"><span>Números</span><b>{{ $d->numeros() }}</b></li>
+                                @if ($d->numeros() !== null)
+                                    <li title="Del {{ $d->desde }} al {{ $d->hasta }}"><span>Números</span><b>{{ $d->numeros() }}</b></li>
+                                @endif
                                 <li><span>Anuladas</span><b @class(['mal' => $d->anuladas > 0])>{{ number_format($d->anuladas) }}</b></li>
                                 <li><span>Copias</span><b>{{ number_format($d->copias) }}</b></li>
                                 @if ($d->sustituciones > 0)
-                                    <li title="Facturas de este día que sustituyen a una anulada (de este día o de antes)"><span>Sustituyen a anuladas</span><b>{{ number_format($d->sustituciones) }}</b></li>
+                                    <li title="Facturas que sustituyen a una anulada (se corrigió el pedido)"><span>Sustituyen a anuladas</span><b>{{ number_format($d->sustituciones) }}</b></li>
+                                @endif
+                                @if ($d->cambios > 0)
+                                    <li title="Órdenes de cambio que van con este manifiesto: salen en sus hojas y se marcan entregadas al liquidarlo"><span>Órdenes de cambio</span><b>{{ number_format($d->cambios) }}</b></li>
                                 @endif
                             @else
                                 <li><span>Vendedores</span><b>{{ number_format($d->vendedores) }}</b></li>
@@ -335,45 +257,58 @@
                             @endif
                         </ul>
 
-                        @if ($impresos)
-                            @php
-                                $avance = $d->cuantas > 0 ? (int) round($d->cargadas() * 100 / $d->cuantas) : 0;
-                            @endphp
-                            <div @class(['pd-avance', 'completo' => $pendientes === 0]) title="Las que ya van en una carga, ya se entregaron o su día ya salió en su ruta">
-                                <div class="pd-avance-texto">
-                                    <span>En el camión</span>
-                                    <b>{{ number_format($d->cargadas()) }} de {{ number_format($d->cuantas) }}</b>
-                                </div>
-                                <div class="pd-avance-barra" style="--avance: {{ $avance }}%"><span></span></div>
-                                <small>{{ $pendientes === 0 ? 'Todas cargadas' : ($pendientes === 1 ? 'Falta 1 por cargar' : 'Faltan '.number_format($pendientes).' por cargar') }}</small>
+                        @if ($liquidados && $cuadre !== null)
+                            <div @class(['pd-aviso', 'bien' => abs((float) $d->diferencia) < 0.005, 'mal' => (float) $d->diferencia <= -0.005, 'falta' => (float) $d->diferencia >= 0.005])>
+                                <b>{{ $cuadre }}</b>
+                                <span>Así cuadró el dinero al liquidarlo.</span>
+                            </div>
+                        @elseif ($impresos && ! $liquidados && $d->sinImprimir > 0)
+                            <div class="pd-aviso falta">
+                                <b>{{ $d->sinImprimir === 1 ? 'Falta 1 pedido' : 'Faltan '.number_format($d->sinImprimir).' pedidos' }} por validar o imprimir</b>
+                                <span>Termínelos (o anúlelos) para poder liquidar.</span>
+                            </div>
+                        @elseif ($impresos && $d->liquidando)
+                            <div class="pd-aviso">
+                                <b>Liquidación empezada</b>
+                                <span>Falta guardarla: «Seguir liquidando».</span>
                             </div>
                         @endif
 
                         <footer class="pd-pie">
                             <div class="pd-secundarios">
-                                <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-eye" wire:click="verDia('{{ $d->dia->format('Y-m-d') }}', {{ $d->bodegaId }}, {{ $d->manifiestoId ?? 'null' }})">
+                                <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-eye" wire:click="verManifiesto({{ $d->manifiestoId ?? 'null' }})">
                                     Ver
                                 </x-filament::button>
-                                @if ($conManifiesto && $resumen)
-                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasManifiesto', {{ \Illuminate\Support\Js::from(['manifiesto' => $d->manifiestoId]) }})" title="Sublista de productos, sublista de facturas y resumen del manifiesto">
+                                @if ($impresos && $resumen && $d->manifiestoId !== null)
+                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasManifiesto', {{ $argumentos }})" title="Sublista de productos, sublista de facturas y resumen del manifiesto">
                                         Hojas
                                     </x-filament::button>
                                 @elseif ($porValidar && $valida)
-                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-clipboard-document-list" wire:click="mountAction('alistoDia', {{ $argumentos }})">
+                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-clipboard-document-list" wire:click="mountAction('alistoManifiesto', {{ $argumentos }})">
                                         Hoja de alisto
                                     </x-filament::button>
                                 @endif
                             </div>
-                            @if ($cargar && $pendientes > 0)
-                                <x-filament::button size="sm" icon="heroicon-o-truck" wire:click="mountAction('cargarDias', {{ \Illuminate\Support\Js::from(['dias' => [$d->dia->format('Y-m-d')], 'bodega' => $d->bodegaId]) }})">
-                                    Cargar camión
+                            @if ($liquida)
+                                @if ($d->sinImprimir > 0)
+                                    <x-filament::button size="sm" icon="heroicon-o-banknotes" :disabled="true" title="Faltan pedidos de este manifiesto por validar o imprimir">
+                                        Liquidar
+                                    </x-filament::button>
+                                @else
+                                    <x-filament::button size="sm" icon="heroicon-o-banknotes" wire:click="mountAction('liquidarManifiesto', {{ $argumentos }})">
+                                        {{ $d->liquidando ? 'Seguir liquidando' : 'Liquidar' }}
+                                    </x-filament::button>
+                                @endif
+                            @elseif ($verLaLiquidacion !== null)
+                                <x-filament::button size="sm" color="gray" icon="heroicon-o-banknotes" tag="a" :href="$verLaLiquidacion">
+                                    Ver liquidación
                                 </x-filament::button>
                             @elseif ($porValidar && $valida)
-                                <x-filament::button size="sm" color="success" icon="heroicon-o-clipboard-document-check" wire:click="mountAction('validarDia', {{ $argumentos }})">
+                                <x-filament::button size="sm" color="success" icon="heroicon-o-clipboard-document-check" wire:click="mountAction('validarManifiesto', {{ $argumentos }})">
                                     {{ $d->cuantas === 1 ? 'Validar' : 'Validar los '.number_format($d->cuantas) }}
                                 </x-filament::button>
                             @elseif (! $impresos && ! $porValidar && $imprime)
-                                <x-filament::button size="sm" icon="heroicon-o-printer" wire:click="mountAction('imprimirDia', {{ $argumentos }})">
+                                <x-filament::button size="sm" icon="heroicon-o-printer" wire:click="mountAction('imprimirManifiesto', {{ $argumentos }})">
                                     {{ $d->cuantas === 1 ? 'Imprimir' : 'Imprimir las '.number_format($d->cuantas) }}
                                 </x-filament::button>
                             @endif
@@ -382,33 +317,16 @@
                 @endforeach
             </div>
 
-            @if ($cargar)
-                <div class="pd-barra" x-show="escogidos.length > 0" x-cloak x-transition.opacity>
-                    <div class="pd-barra-texto">
-                        <b x-text="resumen()"></b>
-                        <span x-text="detalle()"></span>
-                    </div>
-                    <div class="pd-botones">
-                        <x-filament::button size="sm" color="gray" outlined x-on:click="escogidos = []">
-                            Quitar
-                        </x-filament::button>
-                        <x-filament::button size="sm" icon="heroicon-o-truck" x-on:click="cargar()">
-                            Cargar camión
-                        </x-filament::button>
-                    </div>
-                </div>
-            @endif
-
             @if ($hayMas)
                 <div class="pd-mas">
                     <x-filament::button color="gray" outlined icon="heroicon-o-chevron-down" wire:click="masDias">
-                        {{ $impresos ? 'Ver más manifiestos' : 'Ver más días' }}
+                        Ver más manifiestos
                     </x-filament::button>
                 </div>
             @endif
         @endif
 
-        {{-- Por día no se dibuja la tabla, que es la que trae los modales de las acciones (Hoja de alisto, Validar, Imprimir, Hojas). --}}
+        {{-- Por manifiesto no se dibuja la tabla, que es la que trae los modales de las acciones (Hoja de alisto, Validar, Imprimir, Hojas). --}}
         <x-filament-actions::modals />
     @endif
 </div>

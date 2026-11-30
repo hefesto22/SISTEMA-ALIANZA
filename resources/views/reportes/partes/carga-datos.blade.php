@@ -1,7 +1,8 @@
 {{--
-    Arriba de las hojas de una carga (carga, cobro y liquidación) y de la
-    carga en pantalla: quién sale, cuántas facturas (y cambios) y con cuánto
-    sale. Trae los estilos que comparten las tres hojas.
+    Arriba de las hojas de una liquidación (o carga de antes: carga, cobro y
+    liquidación) y en pantalla: el manifiesto (o quién salió), cuántas
+    facturas (y cambios) y con cuánto salió. Trae los estilos que comparten
+    las tres hojas.
     Datos: $d = App\Domain\Cargas\HojaDeCarga::datos(); $pantalla (en el panel, sin firmas).
 --}}
 @php
@@ -53,11 +54,19 @@
 </style>
 
 <section class="rp-kpis">
-    <div class="rp-kpi">
-        <span>{{ $d['liquidada'] ? 'Salió' : 'Sale' }}</span>
-        <strong>{{ $d['sale'] }}</strong>
-        <small>{{ $d['liquidada'] ? 'llevó la mercadería y trajo el dinero' : 'lleva la mercadería y trae el dinero' }}</small>
-    </div>
+    @if (($d['manifiesto'] ?? null) !== null)
+        <div class="rp-kpi">
+            <span>Manifiesto</span>
+            <strong>{{ $d['manifiesto'] }}</strong>
+            <small>los pedidos del {{ mb_strtolower($d['fecha']) }}</small>
+        </div>
+    @else
+        <div class="rp-kpi">
+            <span>{{ $d['liquidada'] ? 'Salió' : 'Sale' }}</span>
+            <strong>{{ $d['sale'] ?? '—' }}</strong>
+            <small>{{ $d['liquidada'] ? 'llevó la mercadería y trajo el dinero' : 'lleva la mercadería y trae el dinero' }}</small>
+        </div>
+    @endif
     <div class="rp-kpi">
         <span>Facturas</span>
         <strong>{{ number_format($d['cuantas']) }}</strong>

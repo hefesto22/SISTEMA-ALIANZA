@@ -9,10 +9,12 @@ use App\Models\User;
 use Illuminate\Auth\Access\HandlesAuthorization;
 
 /**
- * Las cargas las arman y las liquidan los que despachan: los que validan
- * pedidos (Shield "Validar:Pedido", bodega y administración). Administración
- * ve las de todas las bodegas; el encargado, las de la suya. Mientras va en
- * ruta se cambia lo que lleva o se borra la carga; liquidada, solo se ve.
+ * Las liquidaciones de los manifiestos (y las cargas de antes) las hacen los
+ * que despachan: los que validan pedidos (Shield "Validar:Pedido", bodega y
+ * administración). Administración ve las de todas las bodegas; el
+ * encargado, las de la suya. create = puede liquidar un manifiesto. Sin
+ * guardar se sigue liquidando; liquidada, solo se ve. No se editan ni se
+ * borran: lo que entra lo pone LiquidacionDelManifiesto.
  */
 class CargaPolicy
 {
@@ -35,7 +37,7 @@ class CargaPolicy
 
     public function update(User $user, Carga $carga): bool
     {
-        return $carga->enRuta() && $this->leToca($user, $carga);
+        return false;
     }
 
     public function liquidar(User $user, Carga $carga): bool
@@ -45,7 +47,7 @@ class CargaPolicy
 
     public function delete(User $user, Carga $carga): bool
     {
-        return $carga->enRuta() && $this->leToca($user, $carga);
+        return false;
     }
 
     public function deleteAny(User $user): bool

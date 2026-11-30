@@ -6,10 +6,12 @@ namespace App\Filament\Resources\Cargas\Pages;
 
 use App\Domain\Cargas\CuentaCarga;
 use App\Domain\Cargas\HojaDeCarga;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Cargas\LiquidarCarga;
 use App\Domain\Devoluciones\CambiosDelCamion;
 use App\Domain\Devoluciones\Reposiciones;
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Facturacion\ResumenDelDia;
 use App\Enums\EntregaFactura;
 use App\Enums\TipoDevolucion;
 use App\Filament\Resources\Cargas\CargaResource;
@@ -45,13 +47,15 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Liquidar la carga cuando el camión regresa.
+ * Liquidar un manifiesto completo (o una carga de antes) cuando el camión
+ * regresa, con un solo cuadre. Al abrirla se pone al día lo que entra
+ * (LiquidacionDelManifiesto::sincronizar).
  *
  *  - Cada factura viene como entregada; se cambian solo las que no se
- *    entregaron: Anular (la factura se anula y lo que llevaba regresa a la
- *    bodega) u Otra carga (sale otro día).
- *  - Cada cambio que llevaba viene como entregado; el que no se entregó
- *    regresa a la bodega y espera otra carga.
+ *    entregaron (la factura se anula y lo que llevaba regresa a la bodega).
+ *  - Cada orden de cambio que iba viene como entregada; la que no se
+ *    entregó pasa al manifiesto siguiente (en una carga de antes, regresa a
+ *    la bodega).
  *  - Lo que trajo: el efectivo, y los cheques y las transferencias uno por
  *    uno (de qué factura, banco, número o referencia, monto).
  *  - Al lado, el cuadre en vivo (CuentaCarga): debía traer, trajo y la
@@ -90,6 +94,9 @@ class Liquidacion extends Page
     {
         $this->record = $this->resolveRecord($record);
 
+        // Lo que se imprimió o se registró desde que se abrió (facturas, órdenes de cambio, devoluciones).
+        app(LiquidacionDelManifiesto::class)->sincronizar($this->carga());
+
         $this->form->fill([
             'facturas'       => $this->filas(),
             'cambios'        => $this->filasDeCambios(),
@@ -114,14 +121,21 @@ class Liquidacion extends Page
 
     public function getTitle(): string|Htmlable
     {
-        return 'Liquidar carga '.$this->carga()->numero();
+        $carga = $this->carga();
+
+        return ($carga->manifiesto_id === null ? 'Liquidar carga ' : 'Liquidar manifiesto ').$carga->nombre();
     }
 
     public function getSubheading(): string
     {
         $carga = $this->carga();
+        $manifiesto = $carga->manifiesto;
 
-        return 'Salió '.$carga->fecha->format('d/m/Y').' con '.lempiras($carga->total_carga).' · '.$carga->repartidor->name;
+        if ($manifiesto === null) {
+            return 'Salió '.$carga->fecha->format('d/m/Y').' con '.lempiras($carga->total_carga).($carga->repartidor === null ? '' : ' · '.$carga->repartidor->name);
+        }
+
+        return 'Pedidos del '.ResumenDelDia::fechaLarga($manifiesto->fecha->toDateString()).' · salió con '.lempiras($carga->total_carga).' · '.$carga->bodega->nombre;
     }
 
     public function getBreadcrumb(): string
@@ -137,7 +151,7 @@ class Liquidacion extends Page
             ->components([
                 Group::make([
                     Section::make('Cada factura')
-                        ->description('Todas vienen como entregadas: cambie solo las que no se entregaron. Anular: la factura se anula y lo que llevaba regresa a la bodega. Otra carga: sale otro día. Si un cliente devolvió algo o le faltó producto, regístrelo con el botón de devolución de su fila: lo de crédito se descuenta del cuadre.')
+                        ->description('Todas vienen como entregadas: cambie solo las que no se entregaron (la factura se anula y lo que llevaba regresa a la bodega). Si un cliente devolvió algo o le faltó producto, regístrelo con el botón de devolución de su fila: lo de crédito se descuenta del cuadre.')
                         ->icon(Heroicon::OutlinedDocumentText)
                         ->compact()
                         ->schema([
@@ -188,14 +202,12 @@ class Liquidacion extends Page
                                     ToggleButtons::make('entrega')
                                         ->hiddenLabel()
                                         ->options([
-                                            CuentaCarga::ENTREGADA  => 'Entregada',
-                                            CuentaCarga::ANULAR     => 'Anular',
-                                            CuentaCarga::OTRA_CARGA => 'Otra carga',
+                                            CuentaCarga::ENTREGADA => 'Entregada',
+                                            CuentaCarga::ANULAR    => 'No se entregó',
                                         ])
                                         ->colors([
-                                            CuentaCarga::ENTREGADA  => 'success',
-                                            CuentaCarga::ANULAR     => 'danger',
-                                            CuentaCarga::OTRA_CARGA => 'info',
+                                            CuentaCarga::ENTREGADA => 'success',
+                                            CuentaCarga::ANULAR    => 'danger',
                                         ])
                                         ->grouped()
                                         ->required()
@@ -206,8 +218,8 @@ class Liquidacion extends Page
                                 ->viewData(fn (): array => ['filas' => CambiosDelCamion::sinCuadrar($this->carga())]),
                         ]),
 
-                    Section::make('Cambios que llevaba')
-                        ->description('Lo que se le debía a cada cliente por un cambio por cambio. Todos vienen como entregados: cambie solo los que no se entregaron (regresan a la bodega y esperan otra carga).')
+                    Section::make('Órdenes de cambio que iban')
+                        ->description(fn (): string => 'Lo que se le debía a cada cliente por un cambio por cambio. Todas vienen como entregadas: cambie solo las que no se entregaron '.($this->carga()->manifiesto_id === null ? '(regresan a la bodega y vuelven a Por imprimir).' : '(siguen apartadas y pasan al manifiesto de hoy).'))
                         ->icon(Heroicon::OutlinedArrowsRightLeft)
                         ->compact()
                         ->visible(fn (): bool => $this->carga()->cambios()->where('estado', EntregaFactura::EnRuta->value)->exists())
@@ -328,7 +340,7 @@ class Liquidacion extends Page
             ->mountUsing(fn () => $this->form->validate())
             ->requiresConfirmation()
             ->modalIcon(Heroicon::OutlinedBanknotes)
-            ->modalHeading(fn (): string => 'Liquidar la carga '.$this->carga()->numero())
+            ->modalHeading(fn (): string => 'Liquidar '.$this->carga()->nombre())
             ->modalDescription(fn (): string => $this->resumen())
             ->modalSubmitActionLabel('Sí, liquidar')
             ->action(fn () => $this->liquidar());
@@ -349,7 +361,7 @@ class Liquidacion extends Page
         }
 
         Notification::make()
-            ->title("Carga {$carga->numero()} liquidada: ".mb_strtolower($carga->diferenciaTexto()))
+            ->title("{$carga->nombre()} liquidado: ".mb_strtolower($carga->diferenciaTexto()))
             ->success()
             ->send();
 
@@ -408,7 +420,7 @@ class Liquidacion extends Page
     }
 
     /**
-     * Qué pasó con cada factura o cambio: [id => entregada | anular | otra_carga].
+     * Qué pasó con cada factura o cambio: [id => entregada | anular (factura) | otra_carga (cambio)].
      *
      * @return array<int, string>
      */
@@ -460,7 +472,6 @@ class Liquidacion extends Page
         $c = $this->cuenta();
         $entregas = array_count_values($this->datos()['entregas']);
         $anular = $entregas[CuentaCarga::ANULAR] ?? 0;
-        $otra = $entregas[CuentaCarga::OTRA_CARGA] ?? 0;
 
         $partes = ['Debía traer '.lempiras($c['debe_traer']).' y trajo '.lempiras($c['trajo']).': '.mb_strtolower(CuentaCarga::texto($c['diferencia'])).'.'];
 
@@ -468,17 +479,14 @@ class Liquidacion extends Page
             $partes[] = ($anular === 1 ? '1 factura no se entregó y se anula' : "{$anular} facturas no se entregaron y se anulan").' (lo que llevaban regresa a la bodega).';
         }
 
-        if ($otra > 0) {
-            $partes[] = ($otra === 1 ? '1 factura sale en otra carga.' : "{$otra} facturas salen en otra carga.");
-        }
-
         $cambios = array_count_values($this->datos()['cambios']);
         $sinEntregar = $cambios[CuentaCarga::OTRA_CARGA] ?? 0;
         $entregados = $cambios[CuentaCarga::ENTREGADA] ?? 0;
 
         if ($entregados + $sinEntregar > 0) {
-            $partes[] = ($entregados === 1 ? '1 cambio entregado' : "{$entregados} cambios entregados")
-                .($sinEntregar === 0 ? '.' : ($sinEntregar === 1 ? '; 1 no se entregó: regresa a la bodega y espera otra carga.' : "; {$sinEntregar} no se entregaron: regresan a la bodega y esperan otra carga."));
+            $siguiente = $this->carga()->manifiesto_id === null ? 'regresa a la bodega' : 'pasa al manifiesto de hoy';
+            $partes[] = ($entregados === 1 ? '1 orden de cambio entregada' : "{$entregados} órdenes de cambio entregadas")
+                .($sinEntregar === 0 ? '.' : ($sinEntregar === 1 ? "; 1 no se entregó: {$siguiente}." : "; {$sinEntregar} no se entregaron: ".str_replace(['regresa', 'pasa'], ['regresan', 'pasan'], $siguiente).'.'));
         }
 
         if (CambiosDelCamion::sinCuadrar($this->carga()) !== []) {
@@ -549,7 +557,7 @@ class Liquidacion extends Page
     }
 
     /**
-     * Las facturas de la carga para "De cuál": "4106 · PULPERÍA LA ROCA".
+     * Las facturas de la liquidación para "De cuál": "4106 · PULPERÍA LA ROCA".
      *
      * @return array<int, string>
      */
@@ -571,8 +579,8 @@ class Liquidacion extends Page
     }
 
     /**
-     * Una fila por cada factura vigente de la carga (las anuladas al corregir
-     * el pedido no se cobran: va la que la sustituye).
+     * Una fila por cada factura vigente de la liquidación (las anuladas no
+     * se cobran: al corregir el pedido va la que la sustituye).
      *
      * @return list<array<string, mixed>>
      */
@@ -609,7 +617,7 @@ class Liquidacion extends Page
     }
 
     /**
-     * Las devoluciones registradas de cada factura de la carga:
+     * Las devoluciones registradas de cada factura de la liquidación:
      * [factura_id => "· Devolución DEV-000012 (Crédito)"].
      *
      * @return array<int, string>
@@ -626,7 +634,7 @@ class Liquidacion extends Page
     }
 
     /**
-     * Una fila por cada cambio que lleva en ruta.
+     * Una fila por cada orden de cambio que va.
      *
      * @return list<array<string, mixed>>
      */

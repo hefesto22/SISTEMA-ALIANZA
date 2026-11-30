@@ -31,7 +31,7 @@ class ImprimirOrdenDeCambioController extends Controller
 
         $ordenes = $ids === [] ? collect() : OrdenesDeCambio::visibles($usuario)
             ->whereKey($ids)
-            ->with([...Reposiciones::DATOS, 'bodega', 'devolucion.cliente', 'pedido'])
+            ->with([...Reposiciones::DATOS, 'bodega', 'manifiesto', 'devolucion.cliente', 'pedido'])
             ->orderBy('id')
             ->get()
             ->filter(fn (Reposicion $orden): bool => Gate::forUser($usuario)->allows('view', $orden->devolucion))

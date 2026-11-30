@@ -10,28 +10,40 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
- * Manifiesto: las facturas de un día de una bodega, con un número
- * consecutivo propio de la bodega (MAN-COP-00012). Lo abre solo la primera
- * factura que se imprime ese día en esa bodega (delDia, desde EmitirFactura)
- * y no se escoge ni se edita: es para el orden y el control de lo que sale
- * cada día. Las sublistas (de productos y de facturas), el resumen y los
- * cuadros de Pedidos > Impreso y Cargado van por manifiesto.
+ * Manifiesto: los pedidos de un día de una bodega (de todos sus vendedores)
+ * y sus facturas, con un número consecutivo propio de la bodega
+ * (MAN-COP-00012). Lo abre sola la primera preventa del día en esa bodega
+ * (delDia, al crear el pedido) y no se escoge ni se edita: la factura de cada
+ * pedido va en el manifiesto de su pedido. Las pestañas de Pedidos
+ * (Pendiente, Validado, Impreso y Liquidado), las sublistas y el resumen van
+ * por manifiesto.
+ *
+ * Se liquida completo, con un solo cuadre (App\Domain\Cargas\
+ * LiquidacionDelManifiesto y LiquidarCarga): lo entregado, lo que no se
+ * entregó y el dinero. Liquidado ($liquidado_at), ya no recibe pedidos: si
+ * llega otra preventa ese mismo día, abre otro.
  *
  * El código queda guardado tal como se abrió (si después cambia el código de
  * la bodega, los viejos no cambian).
  *
  * @property int $id
  * @property int $bodega_id
- * @property Carbon $fecha
+ * @property Carbon $fecha el día de sus pedidos
  * @property int $numero consecutivo de la bodega: 1, 2, 3…
  * @property string $codigo MAN-COP-00012
+ * @property Carbon|null $liquidado_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Bodega $bodega
  * @property-read Collection<int, Factura> $facturas
+ * @property-read Collection<int, Pedido> $pedidos
+ * @property-read Collection<int, Reposicion> $reposiciones
+ * @property-read Carga|null $liquidacion
  */
 class Manifiesto extends Model
 {
@@ -46,45 +58,84 @@ class Manifiesto extends Model
     protected function casts(): array
     {
         return [
-            'fecha'  => 'date',
-            'numero' => 'integer',
+            'fecha'        => 'date',
+            'numero'       => 'integer',
+            'liquidado_at' => 'datetime',
         ];
     }
 
     /**
-     * El manifiesto de la bodega para ese día (hoy si no se dice); si todavía
-     * no tiene, lo abre con el siguiente número de la bodega.
+     * El manifiesto abierto (sin liquidar) de la bodega para ese día (hoy si
+     * no se dice); si todavía no tiene, lo abre con el siguiente número de la
+     * bodega. Lo pide cada preventa al crearse (Pedido) y la orden de cambio
+     * al imprimirse (va con el de ese día).
      *
-     * Se llama dentro de la transacción de la impresión: para abrir uno se
-     * toma la bodega (sin trabar los pedidos ni los clientes que la usan), así
-     * dos impresiones al mismo tiempo no abren dos ni sacan el mismo número.
+     * Para abrir uno se toma la bodega (sin trabar los pedidos ni los
+     * clientes que la usan), así dos preventas al mismo tiempo no abren dos
+     * ni sacan el mismo número (además, solo puede haber uno abierto por
+     * bodega y día).
      */
     public static function delDia(int $bodegaId, ?CarbonInterface $cuando = null): self
     {
         $fecha = ($cuando ?? now())->toDateString();
-        $ya = self::query()->where('bodega_id', $bodegaId)->whereDate('fecha', $fecha)->first();
 
-        if ($ya !== null) {
-            return $ya;
+        return DB::transaction(function () use ($bodegaId, $fecha): self {
+            $ya = self::abiertoDe($bodegaId, $fecha);
+
+            if ($ya !== null) {
+                return $ya;
+            }
+
+            $codigoBodega = Bodega::query()->whereKey($bodegaId)->lock('for no key update')->value('codigo');
+
+            // Otra preventa pudo abrirlo mientras se esperaba la bodega.
+            $ya = self::abiertoDe($bodegaId, $fecha);
+
+            if ($ya !== null) {
+                return $ya;
+            }
+
+            $numero = (int) self::query()->where('bodega_id', $bodegaId)->max('numero') + 1;
+
+            return self::query()->create([
+                'bodega_id' => $bodegaId,
+                'fecha'     => $fecha,
+                'numero'    => $numero,
+                'codigo'    => self::codigoPara((string) ($codigoBodega ?? $bodegaId), $numero),
+            ]);
+        });
+    }
+
+    /**
+     * Con el que va lo que sale después (una orden de cambio que se
+     * imprime, o la que no se entregó): el abierto de hoy, si todavía no se
+     * empieza a liquidar; si ya se está liquidando, el del día siguiente.
+     */
+    public static function paraLoQueSigue(int $bodegaId): self
+    {
+        $dia = now();
+        $manifiesto = self::delDia($bodegaId, $dia);
+
+        for ($intento = 1; $intento < 7 && $manifiesto->liquidacion()->exists(); $intento++) {
+            $dia = $dia->copy()->addDay();
+            $manifiesto = self::delDia($bodegaId, $dia);
         }
 
-        $codigoBodega = Bodega::query()->whereKey($bodegaId)->lock('for no key update')->value('codigo');
+        return $manifiesto;
+    }
 
-        // Otra impresión pudo abrirlo mientras se esperaba la bodega.
-        $ya = self::query()->where('bodega_id', $bodegaId)->whereDate('fecha', $fecha)->first();
+    private static function abiertoDe(int $bodegaId, string $fecha): ?self
+    {
+        return self::query()
+            ->where('bodega_id', $bodegaId)
+            ->whereDate('fecha', $fecha)
+            ->whereNull('liquidado_at')
+            ->first();
+    }
 
-        if ($ya !== null) {
-            return $ya;
-        }
-
-        $numero = (int) self::query()->where('bodega_id', $bodegaId)->max('numero') + 1;
-
-        return self::query()->create([
-            'bodega_id' => $bodegaId,
-            'fecha'     => $fecha,
-            'numero'    => $numero,
-            'codigo'    => self::codigoPara((string) ($codigoBodega ?? $bodegaId), $numero),
-        ]);
+    public function estaLiquidado(): bool
+    {
+        return $this->liquidado_at !== null;
     }
 
     /**
@@ -156,5 +207,33 @@ class Manifiesto extends Model
     public function facturas(): HasMany
     {
         return $this->hasMany(Factura::class);
+    }
+
+    /**
+     * @return HasMany<Pedido, $this>
+     */
+    public function pedidos(): HasMany
+    {
+        return $this->hasMany(Pedido::class);
+    }
+
+    /**
+     * Las órdenes de cambio que van (o fueron) con él.
+     *
+     * @return HasMany<Reposicion, $this>
+     */
+    public function reposiciones(): HasMany
+    {
+        return $this->hasMany(Reposicion::class);
+    }
+
+    /**
+     * Su liquidación (el cuadre); null si todavía no se empieza a liquidar.
+     *
+     * @return HasOne<Carga, $this>
+     */
+    public function liquidacion(): HasOne
+    {
+        return $this->hasOne(Carga::class);
     }
 }

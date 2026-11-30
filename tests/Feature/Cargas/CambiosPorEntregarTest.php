@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-use App\Domain\Cargas\ArmarCarga;
 use App\Domain\Cargas\CuentaCarga;
 use App\Domain\Cargas\HojaDeCarga;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Cargas\LiquidarCarga;
 use App\Domain\Devoluciones\CambiosDelCamion;
 use App\Domain\Devoluciones\OrdenesDeCambio;
 use App\Domain\Devoluciones\RegistrarDevolucion;
-use App\Domain\Devoluciones\Reposiciones;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
+use App\Domain\Reportes\Sublista;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
@@ -21,7 +21,6 @@ use App\Enums\EstadoReposicion;
 use App\Enums\Rol;
 use App\Enums\TipoDevolucion;
 use App\Filament\Resources\Cargas\CargaResource;
-use App\Filament\Resources\Cargas\Pages\CreateCarga;
 use App\Filament\Resources\Cargas\Pages\Liquidacion;
 use App\Filament\Resources\Cargas\Pages\ListCargas;
 use App\Filament\Resources\Cargas\Pages\ViewCarga;
@@ -36,6 +35,7 @@ use App\Models\Configuracion;
 use App\Models\Devolucion;
 use App\Models\Existencia;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\Reposicion;
@@ -49,9 +49,10 @@ use Livewire\Livewire;
  * Cambios por entregar: lo que se le debe a un cliente por un cambio por
  * cambio queda Por entregar (a su nombre o, si ya se le dio con producto
  * del pedido de otro cliente, a nombre de ese otro) como orden de cambio
- * (CAM-000001): se imprime en Pedidos → Por imprimir, ya impresa se escoge
- * al armar la carga y sale de la bodega al subirlo al camión; al liquidar,
- * entregado o no se entregó (regresa a la bodega y espera otra carga).
+ * (CAM-000001). Al imprimir la orden sale de la bodega y va con el
+ * manifiesto abierto de ese día (si ya se está liquidando, con el del día
+ * siguiente): sale en sus hojas y, al liquidarlo, entregada o pasa al
+ * manifiesto que sigue (sigue apartada, no regresa a la bodega).
  *
  * Hay 12 UN y 3 CJ12 de jabón.
  */
@@ -65,8 +66,6 @@ beforeEach(function (): void {
     $this->encargado->assignRole(Rol::Bodega->value);
     $this->vendedor = User::factory()->create(['bodega_id' => $this->bodega->id]);
     $this->vendedor->assignRole(Rol::Vendedor->value);
-    $this->sale = User::factory()->create(['bodega_id' => $this->bodega->id, 'name' => 'JOSE RAMIREZ']);
-    $this->sale->assignRole(Rol::Vendedor->value);
 
     $this->jabon = Producto::factory()->precio(8.0, 10.0)->create(['margen' => 0.20, 'descripcion' => 'JABON BEST 250G']);
     $this->un = presentacion($this->jabon);
@@ -95,12 +94,12 @@ function pedidoDeCambios(object $prueba, int $cantidad, string $cliente): Pedido
     app(ValidarDespacho::class)->ejecutar(app(RecalcularPedido::class)->ejecutar($pedido), [], $prueba->encargado);
     imprimir($pedido, $prueba->encargado);
 
-    return $pedido->fresh();
+    return $pedido->fresh() ?? $pedido;
 }
 
 /**
  * Cambio de $danadas UN dañadas del pedido, con su orden de cambio ya
- * impresa (lista para subirse a la carga).
+ * impresa (salió de la bodega y va con el manifiesto de hoy).
  */
 function cambioDe(object $prueba, Pedido $pedido, int $danadas, ?Pedido $seLeDebeA = null): Reposicion
 {
@@ -112,69 +111,53 @@ function cambioDe(object $prueba, Pedido $pedido, int $danadas, ?Pedido $seLeDeb
 }
 
 /**
- * @param list<Pedido> $pedidos
- * @param list<Reposicion> $cambios
+ * Abre la liquidación del manifiesto del pedido.
  */
-function cargaConCambios(object $prueba, array $pedidos, array $cambios, ?Carga $carga = null): Carga
+function liquidacionDe(object $prueba, Pedido $pedido): Carga
 {
-    return app(ArmarCarga::class)->ejecutar($carga, [
-        'bodega_id'     => $prueba->bodega->id,
-        'fecha'         => today()->toDateString(),
-        'repartidor_id' => $prueba->sale->id,
-        'facturas'      => array_map(fn (Pedido $pedido): int => Factura::query()->where('pedido_id', $pedido->id)->where('estado', EstadoFactura::Vigente)->sole()->id, $pedidos),
-        'cambios'       => array_map(fn (Reposicion $cambio): int => $cambio->id, $cambios),
-    ], $prueba->encargado);
+    return app(LiquidacionDelManifiesto::class)->preparar(Manifiesto::query()->findOrFail($pedido->manifiesto_id), $prueba->encargado);
 }
 
-test('el cambio queda por entregar a nombre del cliente; sale de la bodega al subirlo al camión y regresa si se quita', function (): void {
+test('el cambio queda por entregar a nombre del cliente; al imprimir su orden sale de la bodega y va con el manifiesto de hoy', function (): void {
     $pedido = pedidoDeCambios($this, 10, 'PULPERIA LA BENDICION');
 
     expect(Existencia::de($this->bodega->id, $this->un->id))->toBe(2);
 
     $devolucion = app(RegistrarDevolucion::class)->ejecutar($pedido, TipoDevolucion::Cambio, [$pedido->items()->sole()->id => ['buenas' => 1, 'danadas' => 2]], $this->encargado);
     $uno = $devolucion->reposicion()->firstOrFail();
+
+    // Solo entra la buena: lo del cambio todavía no sale (su orden no se ha impreso).
+    expect(Existencia::de($this->bodega->id, $this->un->id))->toBe(3)
+        ->and([$uno->estado, $uno->cliente_id, $uno->pedido_id, $uno->nota, $uno->manifiesto_id])->toBe([EstadoReposicion::PorEntregar, $pedido->cliente_id, $pedido->id, null, null])
+        ->and($uno->texto())->toBe('3 UN JABON BEST 250G')
+        ->and([$uno->numero, $uno->estaImpresa()])->toBe([sprintf('CAM-%06d', $uno->id), false])
+        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_IMPRIMIR)->modelKeys())->toBe([$uno->id]);
+
+    // Otro cambio, impreso de una vez: salen 2 de las 3 sueltas.
     $dos = cambioDe($this, $pedido, 2);
 
-    // Solo entra la buena: lo del cambio todavía no sale.
-    expect(Existencia::de($this->bodega->id, $this->un->id))->toBe(3)
-        ->and([$uno->estado, $uno->cliente_id, $uno->pedido_id, $uno->nota])->toBe([EstadoReposicion::PorEntregar, $pedido->cliente_id, $pedido->id, null])
-        ->and($uno->texto())->toBe('3 UN JABON BEST 250G');
+    expect(Existencia::de($this->bodega->id, $this->un->id))->toBe(1);
 
-    // Su orden de cambio todavía no se imprime: no se puede subir a la carga.
-    expect([$uno->numero, $uno->estaImpresa()])->toBe([sprintf('CAM-%06d', $uno->id), false])
-        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_IMPRIMIR)->modelKeys())->toBe([$uno->id])
-        ->and(Reposiciones::paraCarga($this->bodega->id)->modelKeys())->toBe([$dos->id])
-        ->and(fn () => cargaConCambios($this, [], [$uno]))->toThrow(ReglaNegocioException::class, "La orden de cambio {$uno->numero}");
-
+    // Al imprimir el primero salen 3: hay 1 suelta y se abre una CJ12. Reimprimir no vuelve a sacar.
     expect(app(OrdenesDeCambio::class)->imprimir([$uno->id], $this->encargado))->toBe([$uno->id])
-        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_CARGAR)->modelKeys())->toBe([$uno->id, $dos->id])
-        ->and(Reposiciones::paraCarga($this->bodega->id)->modelKeys())->toBe([$uno->id, $dos->id]);
+        ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(10)
+        ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(2);
 
-    // Una carga solo con los cambios: salen 3 sueltas y, para las otras 2, se abre una CJ12.
-    $carga = cargaConCambios($this, [], [$uno, $dos]);
+    app(OrdenesDeCambio::class)->imprimir([$uno->id], $this->encargado);
+
+    expect(Existencia::de($this->bodega->id, $this->un->id))->toBe(10)
+        ->and($uno->fresh()?->impresiones)->toBe(2)
+        // Van con el manifiesto de hoy (el del pedido) y quedan por entregar.
+        ->and([$uno->fresh()?->manifiesto_id, $dos->manifiesto_id])->toBe([$pedido->manifiesto_id, $pedido->manifiesto_id])
+        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_IMPRIMIR)->exists())->toBeFalse()
+        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_ENTREGAR)->modelKeys())->toBe([$uno->id, $dos->id]);
+
+    // Al abrir la liquidación del manifiesto entran, en ruta.
+    $carga = liquidacionDe($this, $pedido);
 
     expect($carga->cambios()->pluck('estado')->all())->toBe([EntregaFactura::EnRuta, EntregaFactura::EnRuta])
         ->and([$uno->fresh()?->estado, $dos->fresh()?->estado])->toBe([EstadoReposicion::EnRuta, EstadoReposicion::EnRuta])
-        ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(10)
-        ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(2)
-        ->and(Reposiciones::paraCarga($this->bodega->id))->toBeEmpty()
-        ->and(Reposiciones::paraCarga($this->bodega->id, $carga->id)->modelKeys())->toBe([$uno->id, $dos->id])
-        ->and(fn () => cargaConCambios($this, [], [$uno]))->toThrow(ReglaNegocioException::class, 'ya va en la carga '.$carga->numero());
-
-    // Se quita uno al cambiar la carga: regresa a la bodega y vuelve a esperar.
-    cargaConCambios($this, [], [$uno], $carga);
-
-    expect($dos->fresh()?->estado)->toBe(EstadoReposicion::PorEntregar)
-        ->and($carga->cambios()->count())->toBe(1)
-        ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(12);
-
-    // La carga se borra: el que llevaba también regresa.
-    app(ArmarCarga::class)->borrar($carga, $this->encargado);
-
-    expect(Carga::query()->count())->toBe(0)
-        ->and($uno->fresh()?->estado)->toBe(EstadoReposicion::PorEntregar)
-        ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(15)
-        ->and(fn () => cargaConCambios($this, [], []))->toThrow(ReglaNegocioException::class, 'Escoja las facturas');
+        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_ENTREGAR)->modelKeys())->toBe([$uno->id, $dos->id]);
 });
 
 test('ya se le dio con producto del pedido de otro cliente: lo que queda por entregar es para ese otro', function (): void {
@@ -187,7 +170,7 @@ test('ya se le dio con producto del pedido de otro cliente: lo que queda por ent
 
     expect([$cambio->cliente_id, $cambio->pedido_id, $cambio->estado])->toBe([$roca->cliente_id, $roca->id, EstadoReposicion::PorEntregar])
         ->and($cambio->nota)->toBe("SE LE QUEDÓ DEBIENDO: LO DE SU PEDIDO SE LE DIO A PULPERIA LA BENDICION ({$cambio->devolucion->numero})")
-        ->and($cambio->etiqueta())->toContain('PULPERIA LA ROCA: 1 UN JABON BEST 250G');
+        ->and($cambio->texto())->toBe('1 UN JABON BEST 250G');
 
     // No sirve el mismo pedido ni uno sin entregar; en un crédito no aplica.
     $pendiente = Pedido::query()->create(['bodega_id' => $this->bodega->id, 'cliente_id' => $roca->cliente_id, 'vendedor_id' => $this->vendedor->id, 'fecha' => now()]);
@@ -199,22 +182,34 @@ test('ya se le dio con producto del pedido de otro cliente: lo que queda por ent
         ->and(Reposicion::query()->count())->toBe(1);
 });
 
-test('liquidar: el entregado queda entregado y el que no se entregó regresa a la bodega y sale en otra carga', function (): void {
+test('liquidar: la orden entregada queda entregada y la que no se entregó pasa al manifiesto que sigue, sin regresar a la bodega', function (): void {
     $bendicion = pedidoDeCambios($this, 4, 'PULPERIA LA BENDICION');
     $roca = pedidoDeCambios($this, 3, 'PULPERIA LA ROCA');
     $nuevo = pedidoDeCambios($this, 2, 'PULPERIA EL SOL');
     $uno = cambioDe($this, $bendicion, 1);
     $dos = cambioDe($this, $roca, 2);
+    $manifiesto = Manifiesto::query()->findOrFail($nuevo->manifiesto_id);
 
-    $carga = cargaConCambios($this, [$nuevo], [$uno, $dos]);
-    $hoja = HojaDeCarga::datos($carga->fresh());
+    // Salen en las sublistas del manifiesto, para cargarlas y entregarlas.
+    expect(array_map(fn (array $c): array => [$c['numero'], $c['cliente'], $c['lleva']], Sublista::delManifiesto($this->encargado, $manifiesto, null)['cambios']))->toBe([
+        [$uno->numero, 'PULPERIA LA BENDICION', '1 UN JABON BEST 250G'],
+        [$dos->numero, 'PULPERIA LA ROCA', '2 UN JABON BEST 250G'],
+    ]);
 
-    // La hoja de carga suma lo de los cambios y dice a quién se le da cada uno.
+    $this->actingAs($this->encargado);
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'productos']))
+        ->assertOk()
+        ->assertSeeInOrder(['Órdenes de cambio que van', (string) $uno->numero, 'PULPERIA LA BENDICION', (string) $dos->numero, 'PULPERIA LA ROCA']);
+
+    $carga = liquidacionDe($this, $nuevo);
+    $hoja = HojaDeCarga::datos($carga->fresh() ?? $carga);
+
+    // La hoja de la liquidación suma lo de los cambios y dice a quién se le da cada uno.
     expect($hoja['productos'])->toBe([[
         'codigo'      => $this->jabon->codigo,
         'descripcion' => 'JABON BEST 250G',
         'cajas'       => [],
-        'unidades'    => 5,
+        'unidades'    => 12,
         'suelta'      => 'UN',
         'regalo'      => null,
         'cambio'      => '3 UN',
@@ -223,13 +218,6 @@ test('liquidar: el entregado queda entregado y el que no se entregó regresa a l
             ['PULPERIA LA BENDICION', ['1 UN JABON BEST 250G']],
             ['PULPERIA LA ROCA', ['2 UN JABON BEST 250G']],
         ]);
-
-    $this->actingAs($this->encargado);
-    $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'carga']))
-        ->assertOk()
-        ->assertSee('Cambios que lleva')
-        ->assertSee('Incluye de cambios: 3 UN')
-        ->assertSee('Recibió (firma)');
 
     $antes = Existencia::de($this->bodega->id, $this->un->id);
 
@@ -241,24 +229,28 @@ test('liquidar: el entregado queda entregado y el que no se entregó regresa a l
         'transferencias' => [],
     ], $this->encargado);
 
+    $siguiente = Manifiesto::query()->findOrFail($dos->fresh()?->manifiesto_id);
+
     expect($uno->fresh()?->estado)->toBe(EstadoReposicion::Entregada)
         ->and($uno->fresh()?->entregada_at)->not->toBeNull()
         ->and($dos->fresh()?->estado)->toBe(EstadoReposicion::PorEntregar)
+        ->and([$siguiente->codigo, $siguiente->fecha->toDateString(), $siguiente->estaLiquidado()])->toBe(['MAN-COP-00002', today()->toDateString(), false])
         ->and($carga->cambios()->pluck('estado')->all())->toBe([EntregaFactura::Entregada, EntregaFactura::OtraCarga])
-        ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe($antes + 2)
-        ->and(Reposiciones::paraCarga($this->bodega->id)->modelKeys())->toBe([$dos->id]);
+        ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe($antes)
+        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_ENTREGAR)->modelKeys())->toBe([$dos->id]);
 
     $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'liquidacion']))
         ->assertOk()
-        ->assertSee('Cambios que llevaba')
-        ->assertSee('No se entregó: regresó a la bodega');
+        ->assertSee('Órdenes de cambio que iban')
+        ->assertSee('No se entregó: pasó al manifiesto siguiente');
 
-    // Sale en otra carga.
-    expect(cargaConCambios($this, [], [$dos])->cambios()->count())->toBe(1)
-        ->and($dos->fresh()?->estado)->toBe(EstadoReposicion::EnRuta);
+    // En Pedidos → Impreso sale el manifiesto que sigue, por esa orden.
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->assertSee(['Órdenes de cambio por entregar', (string) $dos->numero, 'MAN-COP-00002']);
 });
 
-test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al que al final le faltó se le lleva en la próxima carga: sale marcado al cargar, va en la hoja y se liquida en pantalla', function (): void {
+test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al que al final le faltó se le lleva en el próximo viaje: la orden se imprime al registrar, va con el manifiesto, sale en sus hojas y se liquida en pantalla', function (): void {
     $bendicion = pedidoDeCambios($this, 4, 'PULPERIA LA BENDICION');
     $roca = pedidoDeCambios($this, 3, 'PULPERIA LA ROCA');
     $this->actingAs($this->encargado);
@@ -267,10 +259,10 @@ test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al qu
     // A la Bendición se le cambió 1 dañada con lo del camión: eso no se registra (ya no se ofrece).
     Livewire::test(ViewPedido::class, ['record' => $bendicion->getRouteKey()])
         ->mountAction('devolucion')
-        ->assertMountedActionModalSee(['Lo mismo, en la próxima carga', 'Su dinero'])
+        ->assertMountedActionModalSee(['Lo mismo, en el próximo viaje', 'Su dinero', 'va con el manifiesto de hoy'])
         ->assertMountedActionModalDontSee('Ya se le cambió del camión');
 
-    // A la Roca, al final, le faltó 1 (se le dio a la Bendición): se le lleva en la próxima carga.
+    // A la Roca, al final, le faltó 1 (se le dio a la Bendición): se le lleva en el próximo viaje.
     // Su orden de cambio se imprime de una vez (así el conductor sabe qué llevarle).
     Livewire::test(ViewPedido::class, ['record' => $roca->getRouteKey()])
         ->callAction('devolucion', data: [
@@ -286,18 +278,20 @@ test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al qu
     $undoRepeaterFake();
     $cambio = Reposicion::query()->sole();
     $faltante = Devolucion::query()->where('pedido_id', $roca->id)->sole();
+    $manifiesto = Manifiesto::query()->findOrFail($roca->manifiesto_id);
 
     // Lo que se le dio a la Bendición es la pérdida (lo dañado regresó con el camión): queda en el faltante de la Roca.
     expect([$cambio->cliente_id, $cambio->nota, $faltante->falto, $faltante->items->sole()->faltante, $faltante->items->sole()->danado])->toBe([$roca->cliente_id, "LE FALTÓ EN LA ENTREGA ({$faltante->numero})", true, false, true])
         ->and($faltante->motivo)->toBe('LE FALTÓ: SE LE DIO A OTRO CLIENTE EN UN CAMBIO')
         ->and(Devolucion::query()->where('pedido_id', $bendicion->id)->exists())->toBeFalse();
 
-    // Ya impresa: no queda en Pedidos → Por imprimir, sino en Impreso, por cargar (ahí se reimprime).
-    expect($cambio->fresh()?->estaImpresa())->toBeTrue()
+    // Ya impresa: va con el manifiesto de hoy y queda en Impreso, por entregar (ahí se reimprime).
+    expect([$cambio->estaImpresa(), $cambio->manifiesto_id])->toBe([true, $manifiesto->id])
         ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_IMPRIMIR)->exists())->toBeFalse();
 
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
+        ->assertSee(['Órdenes de cambio por entregar', (string) $cambio->numero, $manifiesto->codigo])
         ->callAction('imprimirCambios', arguments: ['ids' => [$cambio->id]])
         ->assertDispatched(ImprimirPedidoAction::EVENTO)
         ->assertNotified('Orden de cambio enviada a imprimir');
@@ -307,33 +301,17 @@ test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al qu
         ->assertSee('ORDEN DE CAMBIO')
         ->assertSee((string) $cambio->numero)
         ->assertSee('PULPERIA LA ROCA')
+        ->assertSee(['Va con el manifiesto', $manifiesto->codigo])
         ->assertSee('Recibió conforme');
 
+    // Liquidar el manifiesto desde Impreso: la orden va en la liquidación.
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
-        ->assertSee('Órdenes de cambio por cargar')
-        ->assertSee((string) $cambio->numero);
-
-    // Nueva carga desde Impresos ("Escoger una por una"): el cambio de esa ruta viene marcado.
-    Livewire::withQueryParams(['dias' => today()->toDateString(), 'bodega' => $this->bodega->id])
-        ->test(CreateCarga::class)
-        ->assertOk()
-        ->assertSee('Cambios por entregar')
-        ->assertFormSet(['cambios' => [(string) $cambio->id]]);
-
-    // "Cargar camión" de Impresos: también viene marcado.
-    Livewire::test(ListPedidos::class)
-        ->set('activeTab', EstadoPedido::Impreso->value)
-        ->mountAction('cargarDias', ['dias' => [today()->toDateString()], 'bodega' => $this->bodega->id])
-        ->assertMountedActionModalSee(['Cambios por entregar que lleva', 'PULPERIA LA ROCA']);
-
-    Livewire::test(ListPedidos::class)
-        ->set('activeTab', EstadoPedido::Impreso->value)
-        ->callAction('cargarDias', data: ['repartidor_id' => $this->sale->id], arguments: ['dias' => [today()->toDateString()], 'bodega' => $this->bodega->id])
-        ->assertHasNoActionErrors()
+        ->assertSee('Órdenes de cambio')
+        ->callAction('liquidarManifiesto', arguments: ['manifiesto' => $manifiesto->id])
         ->assertRedirect();
 
-    $carga = Carga::query()->latest('id')->firstOrFail();
+    $carga = Carga::query()->where('manifiesto_id', $manifiesto->id)->sole();
 
     expect([$carga->renglones()->count(), $carga->cambios()->sole()->reposicion_id])->toBe([2, $cambio->id]);
 
@@ -344,7 +322,7 @@ test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al qu
 
     Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()])
         ->assertOk()
-        ->assertSee('Cambios que llevaba')
+        ->assertSee('Órdenes de cambio que iban')
         ->assertSee('PULPERIA LA ROCA')
         ->set('data.efectivo', $carga->total_carga)
         ->call('liquidar')
@@ -354,16 +332,16 @@ test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al qu
     expect($cambio->fresh()?->estado)->toBe(EstadoReposicion::Entregada);
 });
 
-test('la devolución se registra desde la carga, por factura: en Ver carga y en Liquidar; la de crédito se descuenta del cuadre', function (): void {
+test('la devolución se registra al liquidar, por factura: en Ver liquidación y en Liquidar; la de crédito se descuenta y la orden va con el manifiesto siguiente', function (): void {
     $bendicion = pedidoDeCambios($this, 4, 'PULPERIA LA BENDICION');
     $roca = pedidoDeCambios($this, 3, 'PULPERIA LA ROCA');
-    $carga = cargaConCambios($this, [$bendicion, $roca], []);
+    $carga = liquidacionDe($this, $bendicion);
     $facturaDe = fn (Pedido $pedido): Factura => Factura::query()->where('pedido_id', $pedido->id)->where('estado', EstadoFactura::Vigente)->sole();
 
     $this->actingAs($this->encargado);
     $undoRepeaterFake = Repeater::fake();
 
-    // Ver carga: cada factura trae Devolución; solo de las facturas que lleva.
+    // Ver liquidación: cada factura trae Devolución; solo de las facturas que lleva.
     Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
         ->assertSee('Devolución')
         ->assertActionVisible('devolucion', ['factura' => $facturaDe($bendicion)->id])
@@ -376,16 +354,19 @@ test('la devolución se registra desde la carga, por factura: en Ver carga y en 
         ->assertNotified();
 
     $cambio = Reposicion::query()->sole();
+    $siguiente = Manifiesto::query()->findOrFail($cambio->manifiesto_id);
 
-    // Su orden de cambio se imprimió al registrarla: queda por cargar.
+    // Su orden se imprimió al registrarla: como el de hoy ya se está liquidando, va con el de mañana.
     expect([$cambio->devolucion->carga_id, $cambio->cliente_id, $cambio->estaImpresa()])->toBe([$carga->id, $bendicion->cliente_id, true])
-        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_CARGAR)->modelKeys())->toBe([$cambio->id]);
+        ->and([$siguiente->codigo, $siguiente->fecha->toDateString()])->toBe(['MAN-COP-00002', today()->addDay()->toDateString()])
+        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_ENTREGAR)->modelKeys())->toBe([$cambio->id]);
 
     Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
         ->assertSee('Devolución: '.$cambio->devolucion->numero.' · Cambio');
 
-    // Liquidar: la de crédito se descuenta de lo que debe traer.
+    // Liquidar: la de crédito se descuenta de lo que debe traer; la orden no entra en esta liquidación.
     Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()])
+        ->assertDontSee('Órdenes de cambio que iban')
         ->callAction('devolucion', data: [
             'tipo'   => TipoDevolucion::Credito->value,
             'lineas' => [['id' => $roca->items()->sole()->id, 'un' => 1]],
@@ -398,15 +379,19 @@ test('la devolución se registra desde la carga, por factura: en Ver carga y en 
     $credito = $carga->devoluciones()->where('tipo', TipoDevolucion::Credito->value)->sole();
 
     expect($credito->total)->toBeGreaterThan(0.0)
+        ->and($carga->cambios()->exists())->toBeFalse()
         ->and(CuentaCarga::de($carga->fresh() ?? $carga, [], 0.0, [], [])['devuelto'])->toBe($credito->total);
 });
 
-test('en la lista de cargas, Devolución va al lado de Liquidar: se escoge la factura (con una sola, directo) y abre la devolución', function (): void {
+test('en la lista de liquidaciones, Devolución va al lado de Seguir liquidando: se escoge la factura (con una sola, directo) y abre la devolución', function (): void {
+    // Dos manifiestos: el de ayer (dos facturas) y el de hoy (una).
+    $this->travelTo(now()->subDay());
     $bendicion = pedidoDeCambios($this, 4, 'PULPERIA LA BENDICION');
     $roca = pedidoDeCambios($this, 3, 'PULPERIA LA ROCA');
+    $this->travelBack();
     $sola = pedidoDeCambios($this, 2, 'PULPERIA EL SOL');
-    $dos = cargaConCambios($this, [$bendicion, $roca], []);
-    $una = cargaConCambios($this, [$sola], []);
+    $dos = liquidacionDe($this, $bendicion);
+    $una = liquidacionDe($this, $sola);
     $facturaDe = fn (Pedido $pedido): Factura => Factura::query()->where('pedido_id', $pedido->id)->where('estado', EstadoFactura::Vigente)->sole();
 
     expect(array_keys(DevolucionAction::facturasDe($dos)))->toBe([$facturaDe($bendicion)->id, $facturaDe($roca)->id])
@@ -451,7 +436,7 @@ test('en la lista de cargas, Devolución va al lado de Liquidar: se escoge la fa
 test('del camión y faltante: lo que se dio del camión le faltó a otro; el faltante no regresa a la bodega ni es pérdida y al liquidar se revisa que cuadre', function (): void {
     $bendicion = pedidoDeCambios($this, 4, 'PULPERIA LA BENDICION');
     $roca = pedidoDeCambios($this, 3, 'PULPERIA LA ROCA');
-    $carga = cargaConCambios($this, [$bendicion, $roca], []);
+    $carga = liquidacionDe($this, $bendicion);
     $registrar = app(RegistrarDevolucion::class);
     $antes = Existencia::de($this->bodega->id, $this->un->id);
 

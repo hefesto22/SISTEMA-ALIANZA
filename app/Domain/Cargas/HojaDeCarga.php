@@ -18,8 +18,8 @@ use App\Models\Presentacion;
 use App\Models\Producto;
 
 /**
- * Lo que muestran la carga en pantalla y sus hojas para imprimir
- * (App\Http\Controllers\ImprimirCargaController):
+ * Lo que muestran la liquidación de un manifiesto (o una carga de antes) en
+ * pantalla y sus hojas para imprimir (App\Http\Controllers\ImprimirCargaController):
  *
  *  - Hoja de carga: lo que se sube al camión, un renglón por producto con
  *    cuántas cajas y cuántas unidades (con los regalos de las
@@ -36,9 +36,10 @@ final class HojaDeCarga
      * @return array{
      *     carga: Carga,
      *     numero: string,
+     *     manifiesto: string|null,
      *     fecha: string,
      *     bodega: string,
-     *     sale: string,
+     *     sale: string|null,
      *     liquidada: bool,
      *     facturas: list<array{id: int, numero: string, corto: string, cliente: string, municipio: string|null, vendio: string, ruta: string|null, pedido: string, pedido_id: int, total: float, credito: bool, vence: string|null, vigente: bool, salio: bool, estado: EntregaFactura, nota: string|null, devoluciones: list<string>}>,
      *     cuantas: int,
@@ -59,6 +60,7 @@ final class HojaDeCarga
     {
         $carga->loadMissing([
             'bodega',
+            'manifiesto',
             'repartidor',
             'liquidador',
             'renglones.factura.pedido.cliente.municipio',
@@ -119,10 +121,11 @@ final class HojaDeCarga
 
         return [
             'carga'          => $carga,
-            'numero'         => $carga->numero(),
-            'fecha'          => mb_ucfirst(ResumenDelDia::fechaLarga($carga->fecha->toDateString())),
+            'numero'         => $carga->nombre(),
+            'manifiesto'     => $carga->manifiesto === null ? null : $carga->manifiesto->codigo,
+            'fecha'          => mb_ucfirst(ResumenDelDia::fechaLarga(($carga->manifiesto === null ? $carga->fecha : $carga->manifiesto->fecha)->toDateString())),
             'bodega'         => $carga->bodega->nombre,
-            'sale'           => $carga->repartidor->name,
+            'sale'           => $carga->repartidor === null ? null : $carga->repartidor->name,
             'liquidada'      => ! $carga->enRuta(),
             'facturas'       => $facturas,
             'cuantas'        => $cuantas,
@@ -326,10 +329,10 @@ final class HojaDeCarga
         $factura = $renglon->factura;
 
         return match (true) {
-            $renglon->estado === EntregaFactura::OtraCarga          => 'No se entregó: sale en otra carga',
+            $renglon->estado === EntregaFactura::OtraCarga          => 'No se entregó: quedó para otra carga',
             self::noSeEntrego($renglon)                             => 'No se entregó: se anuló',
             $factura->estaAnulada() && $factura->reemplazo !== null => 'Anulada al corregir el pedido: la sustituye '.self::corto($factura->reemplazo->numero),
-            $factura->estaAnulada()                                 => 'Anulada al corregir el pedido',
+            $factura->estaAnulada()                                 => 'Anulada',
             default                                                 => null,
         };
     }

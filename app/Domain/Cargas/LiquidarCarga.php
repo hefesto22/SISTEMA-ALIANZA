@@ -17,20 +17,23 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Liquida la carga cuando el camión regresa.
+ * Liquida un manifiesto (LiquidacionDelManifiesto), o una carga de antes,
+ * con un solo cuadre.
  *
- *  - Cada factura: entregada (lo normal), o no se entregó y se anula
+ *  - Cada factura: entregada (lo normal) o no se entregó y se anula
  *    (AnularNoEntregado: la factura se anula y lo que salió regresa a la
- *    bodega), o no se entregó y sale en otra carga (queda libre para otra).
- *    Las que se anularon ese día al corregir el pedido quedan anuladas.
- *  - Cada cambio que llevaba: entregado (lo normal) o no se entregó (regresa
- *    a la bodega y espera otra carga: Reposiciones).
+ *    bodega). Las que se anularon al corregir el pedido quedan anuladas.
+ *  - Cada orden de cambio que iba: entregada (lo normal) o no se entregó:
+ *    pasa al manifiesto abierto de hoy (en una carga de antes, regresa a la
+ *    bodega; Reposiciones).
  *  - Lo que trajo: efectivo, y los cheques y las transferencias uno por
  *    uno (de qué factura, banco, número o referencia, monto).
  *  - Se guarda el cuadre (CuentaCarga). Si no cuadra, la nota es
  *    obligatoria: por qué falta o sobra.
  *
- * Queda Liquidada y ya no cambia.
+ * Un manifiesto no se liquida si le faltan pedidos por imprimir o si se
+ * imprimió una factura suya después de abrir la liquidación. Queda
+ * Liquidada (y el manifiesto, liquidado) y ya no cambia.
  */
 final class LiquidarCarga
 {
@@ -57,8 +60,10 @@ final class LiquidarCarga
             $carga = Carga::query()->lockForUpdate()->findOrFail($carga->id);
 
             if (! $carga->enRuta()) {
-                throw new ReglaNegocioException("La carga {$carga->numero()} ya se liquidó.");
+                throw new ReglaNegocioException("{$carga->nombre()} ya se liquidó.");
             }
+
+            LiquidacionDelManifiesto::revisarAntesDeLiquidar($carga);
 
             if ($datos['efectivo'] < 0) {
                 throw new ReglaNegocioException('El efectivo no puede ser negativo.');
@@ -85,7 +90,7 @@ final class LiquidarCarga
             }
 
             $this->entregas($carga, $datos['entregas'], $usuario);
-            $this->cambios($carga, $datos['cambios'] ?? [], $usuario);
+            $pasan = $this->cambios($carga, $datos['cambios'] ?? [], $usuario);
             $this->pagos($carga, CargaPago::CHEQUE, $datos['cheques']);
             $this->pagos($carga, CargaPago::TRANSFERENCIA, $datos['transferencias']);
 
@@ -106,6 +111,13 @@ final class LiquidarCarga
                 'liquidada_por'  => $usuario->id,
             ])->save();
 
+            // Ya liquidado, el manifiesto no recibe más: lo que no se entregó va al abierto de hoy.
+            $carga->manifiesto?->forceFill(['liquidado_at' => now()])->save();
+
+            foreach ($pasan as $renglon) {
+                $this->reposiciones->pasarAlSiguiente($renglon);
+            }
+
             return $carga;
         });
     }
@@ -123,14 +135,13 @@ final class LiquidarCarga
             $decision = $entregas[$factura->id] ?? CuentaCarga::ENTREGADA;
 
             $estado = match (true) {
-                $factura->estaAnulada()               => EntregaFactura::Anulada,
-                $decision === CuentaCarga::ANULAR     => EntregaFactura::Anulada,
-                $decision === CuentaCarga::OTRA_CARGA => EntregaFactura::OtraCarga,
-                default                               => EntregaFactura::Entregada,
+                $factura->estaAnulada()           => EntregaFactura::Anulada,
+                $decision === CuentaCarga::ANULAR => EntregaFactura::Anulada,
+                default                           => EntregaFactura::Entregada,
             };
 
             if (! $factura->estaAnulada() && $decision === CuentaCarga::ANULAR) {
-                $this->anular->ejecutar($factura->pedido, $usuario, "CARGA {$carga->numero()}");
+                $this->anular->ejecutar($factura->pedido, $usuario, $carga->manifiesto_id === null ? "CARGA {$carga->numero()}" : "MANIFIESTO {$carga->nombre()}");
             }
 
             $renglon->forceFill(['estado' => $estado])->save();
@@ -139,22 +150,30 @@ final class LiquidarCarga
 
     /**
      * Los cambios que llevaba: entregados, salvo los que se marcaron "No se
-     * entregó".
+     * entregó". En una carga de antes regresan a la bodega; los de un
+     * manifiesto pasan al siguiente (se devuelven para hacerlo ya liquidado).
      *
      * @param array<int, string> $cambios [id del cambio (reposición) => entregada | otra_carga]
+     *
+     * @return list<CargaReposicion> los que pasan al manifiesto siguiente
      */
-    private function cambios(Carga $carga, array $cambios, User $usuario): void
+    private function cambios(Carga $carga, array $cambios, User $usuario): array
     {
         $renglones = $carga->cambios()->where('estado', EntregaFactura::EnRuta->value)->with(['carga', 'reposicion'])->get();
+        $pasan = [];
 
         /** @var CargaReposicion $renglon */
         foreach ($renglones as $renglon) {
-            if (($cambios[$renglon->reposicion_id] ?? CuentaCarga::ENTREGADA) === CuentaCarga::OTRA_CARGA) {
+            if (($cambios[$renglon->reposicion_id] ?? CuentaCarga::ENTREGADA) !== CuentaCarga::OTRA_CARGA) {
+                $this->reposiciones->entregar($renglon);
+            } elseif ($carga->manifiesto_id === null) {
                 $this->reposiciones->noSeEntrego($renglon, $usuario);
             } else {
-                $this->reposiciones->entregar($renglon);
+                $pasan[] = $renglon;
             }
         }
+
+        return $pasan;
     }
 
     /**

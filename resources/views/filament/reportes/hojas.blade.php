@@ -4,22 +4,21 @@
     qué sacarla (todo, una ruta o un vendedor); abajo la hoja como papel. Al
     cambiar algo se vuelve a cargar la hoja; "Imprimir o guardar PDF" del modal
     imprime este marco (App\Filament\Support\VistaImpresion::MARCO).
-    La usan ListPedidos::hojasManifiestoAction (Impreso y Cargado) y
+    La usan ListPedidos::hojasManifiestoAction (Impreso y Liquidado) y
     HojaDeAlistoAction (Pendiente).
     Datos: $hojas (list<array{clave, nombre, url, filtra: bool}>, la url ya con
     embebido=1), $hoja (la que abre), $filtro (con qué abre: "ruta:3", el de
     arriba de los cuadros, o ''), $opciones (['rutas' => [clave => nombre],
-    'vendedores' => [...], 'conductores' => [...]]) y $marco.
+    'vendedores' => [...]]) y $marco.
 --}}
 @php
     /** @var list<array{clave: string, nombre: string, url: string, filtra: bool}> $hojas */
     $rutas = $opciones['rutas'] ?? [];
     $vendedores = $opciones['vendedores'] ?? [];
-    $conductores = $opciones['conductores'] ?? [];
-    $hayFiltro = $rutas !== [] || $vendedores !== [] || $conductores !== [];
+    $hayFiltro = $rutas !== [] || $vendedores !== [];
     $filtro ??= '';
     // Solo si es una de las opciones (si no, todo).
-    $filtro = isset($rutas[$filtro]) || isset($vendedores[$filtro]) || isset($conductores[$filtro]) ? $filtro : '';
+    $filtro = isset($rutas[$filtro]) || isset($vendedores[$filtro]) ? $filtro : '';
 @endphp
 
 <div
@@ -76,13 +75,6 @@
                     @if ($vendedores !== [])
                         <optgroup label="Un vendedor">
                             @foreach ($vendedores as $clave => $nombre)
-                                <option value="{{ $clave }}">{{ $nombre }}</option>
-                            @endforeach
-                        </optgroup>
-                    @endif
-                    @if ($conductores !== [])
-                        <optgroup label="Un conductor">
-                            @foreach ($conductores as $clave => $nombre)
                                 <option value="{{ $clave }}">{{ $nombre }}</option>
                             @endforeach
                         </optgroup>

@@ -55,8 +55,8 @@ class ResumenOperacion extends StatsOverviewWidget
         if (! $esVendedor) {
             $porImprimir = $this->pedidos()->where('estado', EstadoPedido::PorImprimir)->count();
 
-            $stats[] = Stat::make('Por imprimir', $porImprimir)
-                ->description($porImprimir > 0 ? 'Validados, falta la hoja' : 'Nada en cola')
+            $stats[] = Stat::make('Validados', $porImprimir)
+                ->description($porImprimir > 0 ? 'Por imprimir' : 'Nada en cola')
                 ->descriptionIcon(Heroicon::OutlinedPrinter)
                 ->color($porImprimir > 0 ? 'info' : 'success')
                 ->url(PedidoResource::getUrl('index', ['tab' => EstadoPedido::PorImprimir->value]));

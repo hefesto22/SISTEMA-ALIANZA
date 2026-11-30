@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Facturacion;
 
-use App\Domain\Cargas\ArmarCarga;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Models\Cai;
@@ -26,8 +26,8 @@ use App\Models\User;
  * Si el pedido tenía una factura anulada (se corrigió después de impreso),
  * la nueva queda como la que la sustituye.
  *
- * Va en el manifiesto de ese día de su bodega; la primera del día lo abre
- * con el siguiente número (Manifiesto::delDia).
+ * Va en el manifiesto de su pedido (el del día del pedido en su bodega, que
+ * abrió la primera preventa de ese día).
  *
  * Lleva la condición del pedido: al contado o a crédito, y entonces vence
  * 30 días después (CuentaDelCliente::PLAZO).
@@ -64,7 +64,7 @@ final class EmitirFactura
 
         $factura = Factura::query()->create(self::datos($pedido, $cai, $correlativo) + [
             'emitida_por'   => $usuario->id,
-            'manifiesto_id' => Manifiesto::delDia($pedido->bodega_id)->id,
+            'manifiesto_id' => $pedido->manifiesto_id ?? self::manifiestoDe($pedido),
         ]);
 
         // La ruta del pedido queda fija desde su primera factura.
@@ -72,10 +72,21 @@ final class EmitirFactura
             $pedido->forceFill(['ruta_id' => Ruta::delPedido($pedido)?->id])->saveQuietly();
         }
 
-        // Si sustituye a una que iba en un camión, sube a la misma carga.
-        ArmarCarga::subirSustituta($factura);
+        // Si sustituye a una que iba por liquidar, entra en la misma liquidación.
+        LiquidacionDelManifiesto::subirSustituta($factura);
 
         return $factura;
+    }
+
+    /**
+     * Un pedido sin manifiesto (de antes): el abierto del día del pedido.
+     */
+    private static function manifiestoDe(Pedido $pedido): int
+    {
+        $manifiesto = Manifiesto::delDia($pedido->bodega_id, $pedido->fecha);
+        $pedido->forceFill(['manifiesto_id' => $manifiesto->id])->saveQuietly();
+
+        return $manifiesto->id;
     }
 
     /**

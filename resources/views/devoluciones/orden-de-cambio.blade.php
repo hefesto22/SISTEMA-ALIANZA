@@ -97,6 +97,9 @@
                 <div><b>RTN:</b> {{ $cliente->rtn ?: 'Consumidor final' }}</div>
                 <div><b>Municipio:</b> {{ $cliente->municipio->nombre ?? '—' }}</div>
                 <div><b>Ruta · vendedor:</b> {{ $orden->deRuta() ?? '—' }}</div>
+                @if ($orden->manifiesto !== null)
+                    <div><b>Va con el manifiesto:</b> {{ $orden->manifiesto->codigo }} · {{ $orden->manifiesto->fecha->format('d/m/Y') }}</div>
+                @endif
                 @if ($cliente->direccion)
                     <div style="grid-column: 1 / -1"><b>Dirección:</b> {{ $cliente->direccion }}</div>
                 @endif
@@ -153,7 +156,7 @@
             </div>
 
             <div class="pie">
-                Original: bodega (regresa firmada con la liquidación de la carga) · Copia: cliente. Este documento no sustituye a la factura ni a la nota de crédito.
+                Original: bodega (regresa firmada para la liquidación del manifiesto) · Copia: cliente. Este documento no sustituye a la factura ni a la nota de crédito.
             </div>
         </div>
     @endforeach

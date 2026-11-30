@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Database\Seeders\Demo;
 
+use App\Domain\Cargas\CuentaCarga;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
+use App\Domain\Cargas\LiquidarCarga;
 use App\Domain\Comisiones\CerrarPeriodoComision;
 use App\Domain\Comisiones\GuardarEscalaBodega;
 use App\Domain\Comisiones\GuardarMetaComision;
@@ -35,6 +38,7 @@ use App\Models\DatosFiscales;
 use App\Models\Devolucion;
 use App\Models\Existencia;
 use App\Models\Factura;
+use App\Models\Manifiesto;
 use App\Models\Municipio;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
@@ -70,6 +74,9 @@ use Random\Randomizer;
  *    vendedor los levanta en el día, bodega los valida en la tarde (abre
  *    cajas si faltan sueltas) e imprime las facturas. Los de hoy quedan
  *    pendientes.
+ *  - Cada mañana se liquidan los manifiestos de antes de ayer y más viejos
+ *    (todo entregado y el dinero completo; de vez en cuando falta un poco,
+ *    con su nota). El de ayer queda en Impreso, por liquidar.
  *  - Algunos pedidos anulados, corregidos y devoluciones (cambios y créditos).
  *  - Dos metas propias, una escala de bodega, dos promociones desde el
  *    segundo mes y el cierre de cada periodo de comisiones que ya terminó.
@@ -273,6 +280,8 @@ final class HistorialDemo
         private readonly GuardarMetaComision $guardarMeta,
         private readonly GuardarEscalaBodega $guardarEscala,
         private readonly Reposiciones $reposiciones,
+        private readonly LiquidacionDelManifiesto $liquidacion,
+        private readonly LiquidarCarga $liquidarCarga,
     ) {
         $this->azar = new Randomizer(new Mt19937(2026));
         $this->desde = $this->hasta = $this->ahora = CarbonImmutable::today();
@@ -919,6 +928,7 @@ final class HistorialDemo
 
         $this->apartado = [];
         $this->cerrarComisiones($dia);
+        $this->liquidar($dia);
 
         if ($dia->isMonday()) {
             $this->refrescarPrecios();
@@ -935,6 +945,44 @@ final class HistorialDemo
 
         $this->despachar($dia, $this->anularAlgunos($dia, $ids));
         $this->corregirAlguno($dia);
+    }
+
+    /**
+     * En la mañana, los manifiestos de antes de ayer y más viejos que siguen
+     * abiertos se liquidan: todo entregado y el dinero completo (3 de cada
+     * 100 traen de menos, con su nota). Los que no tienen facturas (todo se
+     * anuló) se quedan como están.
+     */
+    private function liquidar(CarbonImmutable $dia): void
+    {
+        $manifiestos = Manifiesto::query()
+            ->whereNull('liquidado_at')
+            ->whereDate('fecha', '<', $dia->subDay()->toDateString())
+            ->orderBy('fecha')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($manifiestos as $n => $manifiesto) {
+            $encargado = $this->encargados[$manifiesto->bodega_id] ?? $this->admin();
+            $this->viajar($dia->setTime(7, 0)->addMinutes($n * 3));
+
+            try {
+                $carga = $this->liquidacion->preparar($manifiesto, $encargado);
+            } catch (ReglaNegocioException) {
+                continue;
+            }
+
+            $debe = CuentaCarga::de($carga, [], 0.0, [], [])['debe_traer'];
+            $falta = $this->azar->nextFloat() < 0.03 ? (float) $this->azar->getInt(5, 50) : 0.0;
+
+            $this->liquidarCarga->ejecutar($carga, [
+                'entregas'       => [],
+                'efectivo'       => max(0.0, round($debe - $falta, 2)),
+                'cheques'        => [],
+                'transferencias' => [],
+                'nota'           => $falta > 0 ? 'NO TRAJO COMPLETO EL VUELTO' : null,
+            ], $encargado);
+        }
     }
 
     /**

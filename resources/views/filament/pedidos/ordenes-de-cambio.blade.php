@@ -3,11 +3,10 @@
     arriba de los pedidos, para que se vea lo que está pendiente de
     entregársele a cada cliente por un cambio por cambio
     (App\Domain\Devoluciones\OrdenesDeCambio):
-      - Por imprimir: las que no se han impreso; "Imprimir" (o "Imprimir
-        las N") las marca impresas y pasan a Impreso.
-      - Impreso: impresas, esperan carga (se escogen en Cargar camión o en
-        Nueva carga); "Reimprimir" saca una copia.
-      - Cargado: las que van en ruta, con su carga.
+      - Validado: las que no se han impreso; "Imprimir" (o "Imprimir las N")
+        las marca impresas: salen de la bodega y van con el manifiesto de hoy.
+      - Impreso: impresas, por entregar, con su manifiesto (salen en sus hojas y
+        se marcan entregadas al liquidarlo); "Reimprimir" saca una copia.
     Datos: $cuales (OrdenesDeCambio::POR_IMPRIMIR…), $ordenes, $imprime.
 --}}
 @php
@@ -16,16 +15,10 @@
     /** @var list<array<string, mixed>> $ordenes */
     $cuantas = count($ordenes);
     $ids = array_column($ordenes, 'id');
-    $titulo = match ($cuales) {
-        OrdenesDeCambio::POR_IMPRIMIR => 'Órdenes de cambio por imprimir',
-        OrdenesDeCambio::POR_CARGAR   => 'Órdenes de cambio por cargar',
-        default                       => 'Órdenes de cambio en ruta',
-    };
-    $ayuda = match ($cuales) {
-        OrdenesDeCambio::POR_IMPRIMIR => 'Cambio por cambio: lo que se le debe llevar a cada cliente. Al imprimirla pasa a Impreso y de ahí se sube a la carga; el cliente firma al recibir.',
-        OrdenesDeCambio::POR_CARGAR   => 'Ya impresas: se escogen al armar la carga (Cargar camión o Nueva carga).',
-        default                       => 'Van en el camión; al liquidar la carga se marcan entregadas.',
-    };
+    $titulo = $cuales === OrdenesDeCambio::POR_IMPRIMIR ? 'Órdenes de cambio por imprimir' : 'Órdenes de cambio por entregar';
+    $ayuda = $cuales === OrdenesDeCambio::POR_IMPRIMIR
+        ? 'Cambio por cambio: lo que se le debe llevar a cada cliente. Al imprimirla sale de la bodega y va con el manifiesto de hoy; el cliente firma al recibir.'
+        : 'Ya impresas: van con su manifiesto (salen en sus hojas) y se marcan entregadas al liquidarlo.';
 @endphp
 
 <style>
@@ -68,7 +61,7 @@
             <article class="oc-orden" wire:key="orden-de-cambio-{{ $o['id'] }}">
                 <div class="oc-num">
                     {{ $o['numero'] }}
-                    <small>{{ $o['carga'] ?? $o['fecha'] }}</small>
+                    <small>{{ $o['manifiesto'] ?? $o['fecha'] }}</small>
                 </div>
                 <div class="oc-cliente">{{ $o['cliente'] }}</div>
                 <div class="oc-de">{{ implode(' · ', array_filter([$o['municipio'], $o['ruta']])) }}</div>
@@ -77,7 +70,7 @@
                 @if ($o['nota'] !== null)
                     <div class="oc-nota">{{ $o['nota'] }}</div>
                 @endif
-                @if ($imprime && $cuales !== OrdenesDeCambio::EN_RUTA)
+                @if ($imprime)
                     <div class="oc-pie">
                         <x-filament::button size="sm" :color="$cuales === OrdenesDeCambio::POR_IMPRIMIR ? 'primary' : 'gray'" :outlined="$cuales !== OrdenesDeCambio::POR_IMPRIMIR" icon="heroicon-o-printer" wire:click="mountAction('imprimirCambios', { ids: [{{ $o['id'] }}] })">
                             {{ $cuales === OrdenesDeCambio::POR_IMPRIMIR ? 'Imprimir' : 'Reimprimir' }}

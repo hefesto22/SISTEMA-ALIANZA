@@ -38,11 +38,16 @@ use Illuminate\Support\Carbon;
  * se permite, pero queda marcado con el motivo.
  *
  * Ruta (ruta_id): la ruta en que se vendió; queda fija al emitir la primera
- * factura (EmitirFactura) y sale en la factura y en las cargas.
+ * factura (EmitirFactura) y sale en la factura y en las sublistas.
+ *
+ * Manifiesto (manifiesto_id): el del día del pedido en su bodega; lo abre
+ * sola la primera preventa del día (Manifiesto::delDia, al crearlo) y su
+ * factura va en el mismo.
  *
  * @property int $id
  * @property string|null $numero
  * @property int $bodega_id
+ * @property int|null $manifiesto_id
  * @property int $cliente_id
  * @property int $vendedor_id
  * @property int|null $ruta_id
@@ -70,6 +75,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Bodega $bodega
+ * @property-read Manifiesto|null $manifiesto
  * @property-read Cliente $cliente
  * @property-read User $vendedor
  * @property-read Ruta|null $ruta
@@ -139,10 +145,18 @@ class Pedido extends Model
     }
 
     /**
-     * Número legible por bodega: COP-000123.
+     * Al crearse entra al manifiesto abierto del día de su bodega (la primera
+     * preventa del día lo abre). Después, número legible por bodega:
+     * COP-000123.
      */
     protected static function booted(): void
     {
+        static::creating(function (Pedido $pedido): void {
+            if ($pedido->manifiesto_id === null) {
+                $pedido->manifiesto_id = Manifiesto::delDia($pedido->bodega_id, $pedido->fecha)->id;
+            }
+        });
+
         static::created(function (Pedido $pedido): void {
             if ($pedido->numero !== null) {
                 return;
@@ -168,6 +182,14 @@ class Pedido extends Model
     public function bodega(): BelongsTo
     {
         return $this->belongsTo(Bodega::class);
+    }
+
+    /**
+     * @return BelongsTo<Manifiesto, $this>
+     */
+    public function manifiesto(): BelongsTo
+    {
+        return $this->belongsTo(Manifiesto::class);
     }
 
     /**
@@ -288,9 +310,10 @@ class Pedido extends Model
 
     /**
      * Un impreso se corrige solo el día en que se imprimió su factura (se
-     * anula y sale otra con la misma fecha). Después, lo que el cliente
-     * devuelva va como devolución (nota de crédito o cambio) y lo que pida
-     * de más, en un pedido nuevo. Por imprimir se corrige siempre.
+     * anula y sale otra con la misma fecha) y mientras no se haya liquidado
+     * (entregado). Después, lo que el cliente devuelva va como devolución
+     * (nota de crédito o cambio) y lo que pida de más, en un pedido nuevo.
+     * Por imprimir se corrige siempre.
      */
     public function seCorrigeTodavia(): bool
     {
@@ -300,7 +323,7 @@ class Pedido extends Model
 
         $factura = $this->factura;
 
-        return $factura === null || $factura->fecha_emision->isToday();
+        return $factura === null || ($factura->fecha_emision->isToday() && ! $factura->seEntrego());
     }
 
     /**

@@ -12,8 +12,9 @@
     /** @var list<\App\Models\Factura> $facturas */
     $facturas = $d['facturas'];
     // " (MAN-COP-00011, 17/11)" si la otra factura es de otro manifiesto.
+    // La otra factura (la que sustituye o la sustituida) va en el mismo manifiesto (el de su pedido); si es de otro, se dice cuál.
     $deOtro = function (\App\Models\Factura $otra) use ($d): string {
-        if ($otra->fecha_emision->toDateString() === $d['dia']) {
+        if (($otra->manifiesto->codigo ?? null) === $d['manifiesto']) {
             return '';
         }
 

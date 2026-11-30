@@ -535,7 +535,7 @@ test('ver pedido: resumen con el cliente y el total, cada producto con lo que sa
     $validado = app(ValidarDespacho::class)->ejecutar($pedido, [$lineas[0] => 1], $this->encargado);
 
     Livewire::test(ViewPedido::class, ['record' => $validado->getRouteKey()])
-        ->assertSee('Por imprimir')
+        ->assertSee('Validado')
         ->assertSee($this->encargado->name)
         ->assertSee('Sin imprimir')
         ->assertSee('1 UN')
@@ -543,25 +543,33 @@ test('ver pedido: resumen con el cliente y el total, cada producto con lo que sa
         ->assertSee('L. 615.00');
 });
 
-test('Por imprimir e Impresos se ven por día: Imprimir las N de un día, Ver los de ese día y el resumen del día', function (): void {
+test('Validado e Impreso se ven por manifiesto: Imprimir las N de un manifiesto, Ver los suyos y su resumen', function (): void {
     $validar = fn (): Pedido => app(ValidarDespacho::class)->ejecutar(pedidoParaImprimir($this->bodega, $this->vendedor, $this->gravado, $this->exento), [], $this->encargado);
+
+    // Dos preventas de ayer (la primera abre el manifiesto de ayer) y una de hoy.
+    $this->travelTo(now()->subDay());
     $ayerUno = $validar();
     $ayerDos = $validar();
+    $this->travelBack();
     $hoy = $validar();
-    Pedido::query()->whereKey([$ayerUno->id, $ayerDos->id])->update(['fecha' => today()->subDay()]);
     $ayer = today()->subDay()->toDateString();
+    $deAyer = Manifiesto::query()->whereDate('fecha', $ayer)->sole();
+    $deHoy = Manifiesto::query()->whereDate('fecha', today())->sole();
+
+    expect([$deAyer->codigo, $deHoy->codigo])->toBe(['MAN-COP-00001', 'MAN-COP-00002'])
+        ->and([$ayerUno->manifiesto_id, $ayerDos->manifiesto_id, $hoy->manifiesto_id])->toBe([$deAyer->id, $deAyer->id, $deHoy->id]);
 
     $this->actingAs($this->encargado);
 
-    // Un cuadro por día: hoy 1, ayer 2.
-    expect(array_map(fn (DiaDeFacturacion $dia): array => [$dia->dia->toDateString(), $dia->cuantas], DiasDeFacturacion::porImprimir($this->encargado, 12)['dias']))
-        ->toBe([[today()->toDateString(), 1], [$ayer, 2]]);
+    // Un cuadro por manifiesto: hoy 1, ayer 2.
+    expect(array_map(fn (DiaDeFacturacion $dia): array => [$dia->manifiesto, $dia->dia->toDateString(), $dia->cuantas], DiasDeFacturacion::porImprimir($this->encargado, 12)['dias']))
+        ->toBe([['MAN-COP-00002', today()->toDateString(), 1], ['MAN-COP-00001', $ayer, 2]]);
 
-    // Ver: las tarjetas de ese día.
+    // Ver: las tarjetas de ese manifiesto.
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::PorImprimir->value)
-        ->assertSee('Imprimir las 2')
-        ->call('verDia', $ayer, $this->bodega->id)
+        ->assertSee(['Validado', 'Por manifiesto', 'MAN-COP-00001', 'Imprimir las 2'])
+        ->call('verManifiesto', $deAyer->id)
         ->assertSet('vista', 'lista')
         ->assertCanSeeTableRecords([$ayerUno, $ayerDos])
         ->assertCanNotSeeTableRecords([$hoy]);
@@ -576,12 +584,12 @@ test('Por imprimir e Impresos se ven por día: Imprimir las N de un día, Ver lo
 
     expect(Factura::query()->count())->toBe(0);
 
-    // Imprimir las 2 de ayer en carta: salen como original; la de hoy sigue por imprimir.
+    // Imprimir las 2 de ayer en carta: salen como original; la de hoy sigue validada.
     $url = null;
 
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::PorImprimir->value)
-        ->callAction('imprimirDia', data: ['papel' => FormatoFactura::Carta->value], arguments: ['dia' => $ayer, 'bodega' => $this->bodega->id])
+        ->callAction('imprimirManifiesto', data: ['papel' => FormatoFactura::Carta->value], arguments: ['manifiesto' => $deAyer->id])
         ->assertDispatched(ImprimirPedidoAction::EVENTO, function (string $nombre, array $datos) use (&$url): bool {
             $url = $datos['url'] ?? null;
 
@@ -597,42 +605,37 @@ test('Por imprimir e Impresos se ven por día: Imprimir las N de un día, Ver lo
         ->assertSee('size: 8.5in 11in', false)
         ->assertDontSee('REIMPRESIÓN');
 
-    // Impresos: el día en que se emitieron (hoy), con sus números.
+    // Impreso: en el manifiesto de su pedido (el de ayer), aunque se imprimieron hoy.
     /** @var list<string> $numeros */
     $numeros = Factura::query()->orderBy('numero')->pluck('numero')->all();
     $impresas = DiasDeFacturacion::impresas($this->encargado, 12)['dias'];
 
     expect($impresas)->toHaveCount(1)
         ->and($impresas[0]->cuantas)->toBe(2)
-        ->and([$impresas[0]->desde, $impresas[0]->hasta])->toBe($numeros);
-
-    // Las dos van en el manifiesto de hoy de la bodega, el primero.
-    $manifiesto = Manifiesto::query()->sole();
-
-    expect([$manifiesto->codigo, $manifiesto->fecha->toDateString()])->toBe(['MAN-COP-00001', today()->toDateString()])
-        ->and([$impresas[0]->manifiestoId, $impresas[0]->manifiesto])->toBe([$manifiesto->id, 'MAN-COP-00001'])
-        ->and(Factura::query()->pluck('manifiesto_id')->unique()->values()->all())->toBe([$manifiesto->id]);
+        ->and([$impresas[0]->desde, $impresas[0]->hasta])->toBe($numeros)
+        ->and([$impresas[0]->manifiestoId, $impresas[0]->manifiesto, $impresas[0]->sinImprimir])->toBe([$deAyer->id, 'MAN-COP-00001', 0])
+        ->and(Factura::query()->pluck('manifiesto_id')->unique()->values()->all())->toBe([$deAyer->id]);
 
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
-        ->assertSee(['MAN-COP-00001', 'Hojas'])
-        ->call('verDia', today()->toDateString(), $this->bodega->id, $manifiesto->id)
+        ->assertSee(['MAN-COP-00001', 'Hojas', 'Liquidar'])
+        ->call('verManifiesto', $deAyer->id)
         ->assertCanSeeTableRecords([$ayerUno, $ayerDos]);
 
     // El resumen del manifiesto: las dos facturas y el total de las vigentes.
-    $this->get(route('manifiestos.hoja', [$manifiesto, 'resumen']))
+    $this->get(route('manifiestos.hoja', [$deAyer, 'resumen']))
         ->assertOk()
         ->assertSeeInOrder(['MAN-COP-00001', 'Resumen del manifiesto', ...$numeros])
         ->assertSee('Total de las 2 vigentes');
 
     // El vendedor no ve el resumen.
     $this->actingAs($this->vendedor)
-        ->get(route('manifiestos.hoja', [$manifiesto, 'resumen']))
+        ->get(route('manifiestos.hoja', [$deAyer, 'resumen']))
         ->assertForbidden();
 });
 
-test('la factura que sustituye a una anulada cuenta el día en que se imprime; la anulada se queda en su día sin sumar', function (): void {
-    // Ayer se imprimió y esa tarde se corrigió (no había en bodega); hoy se reimprime.
+test('la factura que sustituye a una anulada va en el manifiesto de su pedido; la anulada se queda sin sumar', function (): void {
+    // Ayer se levantó, se imprimió y esa tarde se corrigió (no había en bodega); hoy se reimprime.
     $this->travelTo(now()->subDay());
     $pedido = app(ValidarDespacho::class)->ejecutar(pedidoParaImprimir($this->bodega, $this->vendedor, $this->gravado, $this->exento), [], $this->encargado);
     imprimir($pedido, $this->encargado, ModoImpresion::Originales);
@@ -643,34 +646,25 @@ test('la factura que sustituye a una anulada cuenta el día en que se imprime; l
 
     imprimir($pedido, $this->encargado, ModoImpresion::Originales);
     $nueva = Factura::query()->where('pedido_id', $pedido->id)->where('estado', EstadoFactura::Vigente)->sole();
+    $manifiesto = Manifiesto::query()->sole();
 
     expect(array_map(
-        fn (DiaDeFacturacion $dia): array => [$dia->dia->toDateString(), $dia->cuantas, $dia->anuladas, $dia->sustituciones, $dia->total],
+        fn (DiaDeFacturacion $dia): array => [$dia->manifiesto, $dia->dia->toDateString(), $dia->cuantas, $dia->anuladas, $dia->sustituciones, $dia->total],
         DiasDeFacturacion::impresas($this->encargado, 12)['dias'],
     ))->toBe([
-        [today()->toDateString(), 1, 0, 1, $nueva->total],
-        [today()->subDay()->toDateString(), 0, 1, 0, 0.0],
-    ]);
-
-    // Cada una en el manifiesto de su día: ayer el 1, hoy el 2.
-    $deAyer = Manifiesto::query()->whereDate('fecha', today()->subDay())->sole();
-    $deHoy = Manifiesto::query()->whereDate('fecha', today())->sole();
-
-    expect([$deAyer->numero, $deHoy->numero])->toBe([1, 2])
-        ->and([$anulada->fresh()?->manifiesto_id, $nueva->manifiesto_id])->toBe([$deAyer->id, $deHoy->id]);
+        ['MAN-COP-00001', today()->subDay()->toDateString(), 1, 1, 1, $nueva->total],
+    ])
+        ->and([$anulada->fresh()?->manifiesto_id, $nueva->manifiesto_id])->toBe([$manifiesto->id, $manifiesto->id]);
 
     $this->actingAs($this->encargado);
 
-    // Hoy: la nueva dice a cuál sustituye y de qué manifiesto es.
-    $this->get(route('manifiestos.hoja', [$deHoy, 'resumen']))
-        ->assertOk()
-        ->assertSee("Sustituye a <span class=\"numero\">{$anulada->numero}</span> ({$deAyer->codigo}, ".today()->subDay()->format('d/m').')', false);
-
-    // Ayer: la anulada, cuándo se anuló, cuál la sustituye y por qué.
-    $this->get(route('manifiestos.hoja', [$deAyer, 'resumen']))
+    // En su resumen: la anulada, cuándo se anuló, cuál la sustituye y por qué; la nueva dice a cuál sustituye.
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'resumen']))
         ->assertOk()
         ->assertSee('ANULADA')
         ->assertSee(' el '.today()->subDay()->format('d/m'))
-        ->assertSee("La sustituye <span class=\"numero\">{$nueva->numero}</span> ({$deHoy->codigo}, ".today()->format('d/m').')', false)
-        ->assertSee('PEDIDO CORREGIDO: NO HABÍA EN BODEGA');
+        ->assertSee("La sustituye <span class=\"numero\">{$nueva->numero}</span>", false)
+        ->assertSee("Sustituye a <span class=\"numero\">{$anulada->numero}</span>", false)
+        ->assertSee('PEDIDO CORREGIDO: NO HABÍA EN BODEGA')
+        ->assertSee('Total de la vigente');
 });

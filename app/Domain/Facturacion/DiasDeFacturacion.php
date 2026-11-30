@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace App\Domain\Facturacion;
 
-use App\Domain\Cargas\FacturasParaCargar;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
+use App\Enums\EstadoReposicion;
 use App\Models\Bodega;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
+use App\Models\Reposicion;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,59 +22,60 @@ use Illuminate\Support\Facades\DB;
 use stdClass;
 
 /**
- * Las pestañas Pendiente, Por imprimir e Impresos de Pedidos, por día: un
- * cuadro por día y bodega (cada bodega imprime en su impresora), del más
- * reciente al más viejo, solo con lo que el usuario ve.
+ * Las pestañas de Pedidos por manifiesto: un cuadro por manifiesto (los
+ * pedidos de un día de una bodega, MAN-COP-00012; cada bodega imprime en su
+ * impresora), del día más reciente al más viejo, solo con lo que el usuario
+ * ve.
  *
- *  - porImprimir() y pendientes(): por la fecha del pedido.
- *  - impresas(): por la fecha de emisión de la factura (la que va impresa);
- *    cuenta también las que se anularon después, porque sus números ya se
- *    usaron ese día. La que sustituye a una anulada cuenta el día en que se
- *    imprimió (lleva esa fecha y el número que seguía), aunque la anulada
- *    sea de un día antes. Cada cuadro es el manifiesto de ese día y esa
- *    bodega (con su código). Dice cuántas quedan sin cargar en un camión y,
- *    para las pestañas Impreso y Cargado, solo trae los días que tienen
- *    facturas sin cargar ($cargadas = false) o ya cargadas (true). Las de
- *    ventas en bodega que el cliente se llevó no cuentan: no pasan por el
- *    camión.
+ *  - pendientes() y porImprimir() (Validado): los pedidos en ese estado.
+ *  - impresas(): las facturas del manifiesto; cuenta también las que se
+ *    anularon después, porque sus números ya se usaron. Las de ventas en
+ *    bodega que el cliente se llevó no cuentan: no van en camión. Impreso
+ *    ($liquidadas = false): los manifiestos sin liquidar con facturas por
+ *    liquidar (o con órdenes de cambio que van con ellos). Liquidado
+ *    (true): los liquidados (o con facturas ya entregadas en una carga de
+ *    antes).
  *  - idsPorImprimir() e idsPendientes(): los pedidos de un cuadro, para
  *    imprimirlos o validarlos de un solo.
  *
- * Con un FiltroDeCuadros (bodega, ruta, vendedor o conductor) los cuadros
- * cuentan solo lo que pasa.
+ * Con un FiltroDeCuadros (bodega, ruta o vendedor) los cuadros cuentan solo
+ * lo que pasa.
  */
 final class DiasDeFacturacion
 {
     /**
+     * Los validados (por imprimir).
+     *
      * @return array{dias: list<DiaDeFacturacion>, hayMas: bool}
      */
     public static function porImprimir(User $usuario, int $limite, ?FiltroDeCuadros $filtro = null): array
     {
-        return self::pedidosPorDia($usuario, $limite, EstadoPedido::PorImprimir, $filtro ?? new FiltroDeCuadros);
+        return self::pedidosPorManifiesto($usuario, $limite, EstadoPedido::PorImprimir, $filtro ?? new FiltroDeCuadros);
     }
 
     /**
-     * Los pendientes de validar, por la fecha del pedido.
+     * Los pendientes de validar.
      *
      * @return array{dias: list<DiaDeFacturacion>, hayMas: bool}
      */
     public static function pendientes(User $usuario, int $limite, ?FiltroDeCuadros $filtro = null): array
     {
-        return self::pedidosPorDia($usuario, $limite, EstadoPedido::Pendiente, $filtro ?? new FiltroDeCuadros);
+        return self::pedidosPorManifiesto($usuario, $limite, EstadoPedido::Pendiente, $filtro ?? new FiltroDeCuadros);
     }
 
     /**
      * @return array{dias: list<DiaDeFacturacion>, hayMas: bool}
      */
-    private static function pedidosPorDia(User $usuario, int $limite, EstadoPedido $estado, FiltroDeCuadros $filtro): array
+    private static function pedidosPorManifiesto(User $usuario, int $limite, EstadoPedido $estado, FiltroDeCuadros $filtro): array
     {
-        $filas = $filtro->pedidos(Pedido::query()->visiblePara($usuario))
+        $grupos = $filtro->pedidos(Pedido::query()->visiblePara($usuario))
             ->where('pedidos.estado', $estado)
+            ->whereNotNull('pedidos.manifiesto_id')
             ->toBase()
-            ->selectRaw('DATE(pedidos.fecha) AS dia, pedidos.bodega_id, COUNT(*) AS cuantas, COALESCE(SUM(pedidos.total), 0) AS total, COUNT(DISTINCT pedidos.vendedor_id) AS vendedores, SUM(CASE WHEN pedidos.impresiones > 0 THEN 1 ELSE 0 END) AS reimpresiones')
-            ->groupByRaw('DATE(pedidos.fecha), pedidos.bodega_id')
-            ->orderByDesc('dia')
-            ->orderBy('pedidos.bodega_id')
+            ->selectRaw('pedidos.manifiesto_id, COUNT(*) AS cuantas, COALESCE(SUM(pedidos.total), 0) AS total, COUNT(DISTINCT pedidos.vendedor_id) AS vendedores, SUM(CASE WHEN pedidos.impresiones > 0 THEN 1 ELSE 0 END) AS reimpresiones')
+            ->groupBy('pedidos.manifiesto_id');
+
+        $filas = self::conManifiesto(DB::query()->fromSub($grupos, 'g'), 'g')
             ->limit($limite + 1)
             ->get();
 
@@ -88,6 +91,8 @@ final class DiasDeFacturacion
                 total: round((float) $fila->total, 2),
                 vendedores: (int) $fila->vendedores,
                 reimpresiones: (int) $fila->reimpresiones,
+                manifiestoId: (int) $fila->manifiesto_id,
+                manifiesto: (string) $fila->codigo,
             );
         }
 
@@ -95,63 +100,108 @@ final class DiasDeFacturacion
     }
 
     /**
+     * Impreso ($liquidadas = false) o Liquidado (true).
+     *
      * @return array{dias: list<DiaDeFacturacion>, hayMas: bool}
      */
-    public static function impresas(User $usuario, int $limite, ?bool $cargadas = null, ?FiltroDeCuadros $filtro = null): array
+    public static function impresas(User $usuario, int $limite, bool $liquidadas = false, ?FiltroDeCuadros $filtro = null): array
     {
         $vigente = EstadoFactura::Vigente->value;
         $filtro ??= new FiltroDeCuadros;
+        $filtrado = $filtro->ruta !== null || $filtro->vendedor !== null;
 
-        // Las que quedan para cargar se juntan una sola vez (no dependen de cada fila).
-        // Las de ventas en bodega que el cliente se llevó no pasan por el camión: no cuentan.
-        $dias = $filtro->facturas(Factura::query()->visiblesPara($usuario))
+        // Las de ventas en bodega que el cliente se llevó no van en camión: no cuentan.
+        $facturas = $filtro->facturas(Factura::query()->visiblesPara($usuario))
+            ->whereNotNull('facturas.manifiesto_id')
             ->whereDoesntHave('pedido', fn (Builder $pedido): Builder => $pedido->where('se_lo_lleva', true))
             ->toBase()
-            ->leftJoinSub(FacturasParaCargar::paraCargar()->select('facturas.id AS id'), 'por_cargar', 'por_cargar.id', '=', 'facturas.id')
+            ->leftJoinSub(LiquidacionDelManifiesto::porLiquidar()->select('facturas.id AS id'), 'por_liquidar', 'por_liquidar.id', '=', 'facturas.id')
             ->selectRaw(
-                'DATE(facturas.fecha_emision) AS dia, facturas.bodega_id, '
+                'facturas.manifiesto_id, '
                 .'SUM(CASE WHEN facturas.estado = ? THEN 1 ELSE 0 END) AS cuantas, '
                 .'COALESCE(SUM(CASE WHEN facturas.estado = ? THEN facturas.total ELSE 0 END), 0) AS total, '
                 .'SUM(CASE WHEN facturas.estado = ? THEN 0 ELSE 1 END) AS anuladas, '
                 .'COALESCE(SUM(GREATEST(facturas.impresiones - 1, 0)), 0) AS copias, '
                 .'MIN(facturas.numero) AS desde, MAX(facturas.numero) AS hasta, '
                 .'SUM(CASE WHEN facturas.estado = ? AND facturas.reemplaza_a_id IS NOT NULL THEN 1 ELSE 0 END) AS sustituciones, '
-                .'SUM(CASE WHEN por_cargar.id IS NULL THEN 0 ELSE 1 END) AS sin_cargar, '
-                .'MAX(facturas.manifiesto_id) AS manifiesto_id',
+                .'SUM(CASE WHEN por_liquidar.id IS NULL THEN 0 ELSE 1 END) AS por_liquidar',
                 [$vigente, $vigente, $vigente, $vigente],
             )
-            ->groupByRaw('DATE(facturas.fecha_emision), facturas.bodega_id');
+            ->groupBy('facturas.manifiesto_id');
 
-        $filas = DB::query()
-            ->fromSub($dias, 'd')
-            ->when($cargadas === false, fn (QueryBuilder $q): QueryBuilder => $q->where('d.sin_cargar', '>', 0))
-            ->when($cargadas === true, fn (QueryBuilder $q): QueryBuilder => $q->whereColumn('d.cuantas', '>', 'd.sin_cargar'))
-            ->orderByDesc('d.dia')
-            ->orderBy('d.bodega_id')
+        // Las órdenes de cambio que van con cada manifiesto (todavía sin entregar).
+        $cambios = Reposicion::query()
+            ->toBase()
+            ->whereNotNull('manifiesto_id')
+            ->whereIn('estado', [EstadoReposicion::PorEntregar->value, EstadoReposicion::EnRuta->value])
+            ->selectRaw('manifiesto_id, COUNT(*) AS cambios')
+            ->groupBy('manifiesto_id');
+
+        // Los pedidos que faltan de validar o de imprimir (así no se liquida).
+        $sinImprimir = Pedido::query()
+            ->toBase()
+            ->whereNotNull('manifiesto_id')
+            ->whereIn('estado', [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value])
+            ->selectRaw('manifiesto_id, COUNT(*) AS sin_imprimir')
+            ->groupBy('manifiesto_id');
+
+        $consulta = Manifiesto::query()
+            ->visiblesPara($usuario)
+            ->when($filtro->bodega !== null, fn (Builder $q): Builder => $q->where('manifiestos.bodega_id', $filtro->bodega))
+            ->toBase()
+            ->leftJoinSub($facturas, 'f', 'f.manifiesto_id', '=', 'manifiestos.id')
+            ->leftJoinSub($cambios, 'o', 'o.manifiesto_id', '=', 'manifiestos.id')
+            ->leftJoinSub($sinImprimir, 'p', 'p.manifiesto_id', '=', 'manifiestos.id')
+            ->leftJoin('cargas', 'cargas.manifiesto_id', '=', 'manifiestos.id')
+            ->select([
+                'manifiestos.id AS manifiesto_id', 'manifiestos.codigo', 'manifiestos.fecha AS dia', 'manifiestos.bodega_id', 'manifiestos.liquidado_at',
+                'f.cuantas', 'f.total', 'f.anuladas', 'f.copias', 'f.desde', 'f.hasta', 'f.sustituciones', 'f.por_liquidar',
+                'o.cambios', 'p.sin_imprimir', 'cargas.id AS carga_id', 'cargas.estado AS carga_estado', 'cargas.diferencia',
+            ]);
+
+        if ($liquidadas) {
+            $consulta->where(fn (QueryBuilder $q): QueryBuilder => $q
+                ->whereNotNull('manifiestos.liquidado_at')
+                ->orWhereRaw('COALESCE(f.cuantas, 0) > COALESCE(f.por_liquidar, 0)'))
+                ->when($filtrado, fn (QueryBuilder $q): QueryBuilder => $q->where('f.cuantas', '>', 0));
+        } else {
+            $consulta->whereNull('manifiestos.liquidado_at')
+                ->where(fn (QueryBuilder $q): QueryBuilder => $q
+                    ->where('f.por_liquidar', '>', 0)
+                    ->when(! $filtrado, fn (QueryBuilder $o): QueryBuilder => $o->orWhere('o.cambios', '>', 0)));
+        }
+
+        $filas = $consulta
+            ->orderByDesc('manifiestos.fecha')
+            ->orderBy('manifiestos.bodega_id')
+            ->orderByDesc('manifiestos.id')
             ->limit($limite + 1)
             ->get();
 
         $bodegas = self::bodegas($filas);
-        /** @var array<int, string> $manifiestos */
-        $manifiestos = Manifiesto::query()->whereKey($filas->pluck('manifiesto_id')->filter()->all())->pluck('codigo', 'id')->all();
         $dias = [];
 
         foreach ($filas->take($limite) as $fila) {
-            $manifiesto = $fila->manifiesto_id === null ? null : (int) $fila->manifiesto_id;
             $dias[] = new DiaDeFacturacion(
                 dia: CarbonImmutable::parse((string) $fila->dia),
                 bodegaId: (int) $fila->bodega_id,
                 bodega: $bodegas[(int) $fila->bodega_id] ?? '',
                 cuantas: (int) $fila->cuantas,
                 total: round((float) $fila->total, 2),
-                manifiestoId: $manifiesto,
-                manifiesto: $manifiesto === null ? null : ($manifiestos[$manifiesto] ?? null),
                 anuladas: (int) $fila->anuladas,
                 copias: (int) $fila->copias,
-                desde: (string) $fila->desde,
-                hasta: (string) $fila->hasta,
+                desde: $fila->desde === null ? null : (string) $fila->desde,
+                hasta: $fila->hasta === null ? null : (string) $fila->hasta,
                 sustituciones: (int) $fila->sustituciones,
-                sinCargar: (int) $fila->sin_cargar,
+                porLiquidar: (int) $fila->por_liquidar,
+                manifiestoId: (int) $fila->manifiesto_id,
+                manifiesto: (string) $fila->codigo,
+                sinImprimir: (int) $fila->sin_imprimir,
+                cambios: (int) $fila->cambios,
+                cargaId: $fila->carga_id === null ? null : (int) $fila->carga_id,
+                liquidando: $fila->carga_id !== null && $fila->liquidado_at === null,
+                liquidado: $fila->liquidado_at !== null,
+                diferencia: $fila->liquidado_at === null || $fila->diferencia === null ? null : (float) $fila->diferencia,
             );
         }
 
@@ -159,42 +209,55 @@ final class DiasDeFacturacion
     }
 
     /**
-     * Los pedidos Por imprimir de un día y una bodega, en el orden en que se
-     * emiten (el número va de menor a mayor por id).
+     * Los pedidos validados (por imprimir) de un manifiesto, en el orden en
+     * que se emiten (el número va de menor a mayor por id).
      *
      * @return list<int>
      */
-    public static function idsPorImprimir(User $usuario, string $dia, int $bodegaId, ?FiltroDeCuadros $filtro = null): array
+    public static function idsPorImprimir(User $usuario, int $manifiestoId, ?FiltroDeCuadros $filtro = null): array
     {
-        return self::ids($usuario, $dia, $bodegaId, EstadoPedido::PorImprimir, $filtro ?? new FiltroDeCuadros);
+        return self::ids($usuario, $manifiestoId, EstadoPedido::PorImprimir, $filtro ?? new FiltroDeCuadros);
     }
 
     /**
-     * Los pendientes de un día y una bodega, para validarlos de un solo
+     * Los pendientes de un manifiesto, para validarlos de un solo
      * (ValidarVarios los toma del más viejo al más nuevo).
      *
      * @return list<int>
      */
-    public static function idsPendientes(User $usuario, string $dia, int $bodegaId, ?FiltroDeCuadros $filtro = null): array
+    public static function idsPendientes(User $usuario, int $manifiestoId, ?FiltroDeCuadros $filtro = null): array
     {
-        return self::ids($usuario, $dia, $bodegaId, EstadoPedido::Pendiente, $filtro ?? new FiltroDeCuadros);
+        return self::ids($usuario, $manifiestoId, EstadoPedido::Pendiente, $filtro ?? new FiltroDeCuadros);
     }
 
     /**
      * @return list<int>
      */
-    private static function ids(User $usuario, string $dia, int $bodegaId, EstadoPedido $estado, FiltroDeCuadros $filtro): array
+    private static function ids(User $usuario, int $manifiestoId, EstadoPedido $estado, FiltroDeCuadros $filtro): array
     {
         return array_values(array_map(
             intval(...),
             $filtro->pedidos(Pedido::query()->visiblePara($usuario))
                 ->where('pedidos.estado', $estado)
-                ->whereDate('pedidos.fecha', $dia)
-                ->where('pedidos.bodega_id', $bodegaId)
+                ->where('pedidos.manifiesto_id', $manifiestoId)
                 ->orderBy('pedidos.id')
                 ->pluck('pedidos.id')
                 ->all(),
         ));
+    }
+
+    /**
+     * Con el día, el código y la bodega de cada manifiesto, del día más
+     * reciente al más viejo.
+     */
+    private static function conManifiesto(QueryBuilder $query, string $alias): QueryBuilder
+    {
+        return $query
+            ->join('manifiestos', 'manifiestos.id', '=', $alias.'.manifiesto_id')
+            ->select([$alias.'.*', 'manifiestos.codigo', 'manifiestos.fecha AS dia', 'manifiestos.bodega_id'])
+            ->orderByDesc('manifiestos.fecha')
+            ->orderBy('manifiestos.bodega_id')
+            ->orderByDesc('manifiestos.id');
     }
 
     /**

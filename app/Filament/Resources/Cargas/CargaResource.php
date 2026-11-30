@@ -6,12 +6,9 @@ namespace App\Filament\Resources\Cargas;
 
 use App\Domain\Cargas\HojaDeCarga;
 use App\Enums\EstadoCarga;
-use App\Filament\Resources\Cargas\Pages\CreateCarga;
-use App\Filament\Resources\Cargas\Pages\EditCarga;
 use App\Filament\Resources\Cargas\Pages\Liquidacion;
 use App\Filament\Resources\Cargas\Pages\ListCargas;
 use App\Filament\Resources\Cargas\Pages\ViewCarga;
-use App\Filament\Resources\Cargas\Schemas\CargaForm;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
 use App\Filament\Support\Acceso;
 use App\Models\Carga;
@@ -33,17 +30,15 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Cargas del camión y su liquidación.
+ * Liquidaciones: la de cada manifiesto (y las cargas del camión de antes).
  *
- * La carga: lo que sale un día en un camión (quién sale, el camión y las
- * facturas impresas que lleva). Con cuánto sale es lo que debe regresar en
- * dinero. Al regresar se liquida: cada factura se entregó, o no se entregó
- * y se anula o sale en otra carga; se anotan el efectivo, los cheques y las
- * transferencias, y queda el cuadre (debía traer, trajo, diferencia).
- *
- * Hojas para imprimir: de carga (lo que se sube), de cobro (para anotar en
- * la ruta) y la liquidación (para firmar). Las arman y las liquidan los que
- * despachan (CargaPolicy); el vendedor no las ve.
+ * Se liquida desde Pedidos → Impreso ("Liquidar" de cada manifiesto; ya no
+ * se carga el camión en el sistema): cada factura se entregó, o no se
+ * entregó y se anula; cada orden de cambio se entregó o pasa al manifiesto
+ * siguiente; se anotan el efectivo, los cheques y las transferencias, y
+ * queda el cuadre (debía traer, trajo, diferencia). Aquí se consultan, se
+ * siguen las que quedaron a medias y se imprimen (cobro y liquidación).
+ * Las ven y las liquidan los que despachan (CargaPolicy); el vendedor no.
  *
  * @extends \Filament\Resources\Resource<Carga>
  */
@@ -51,15 +46,15 @@ class CargaResource extends Resource
 {
     protected static ?string $model = Carga::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTruck;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
 
-    protected static ?string $modelLabel = 'Carga';
+    protected static ?string $modelLabel = 'Liquidación';
 
-    protected static ?string $pluralModelLabel = 'Cargas y liquidaciones';
+    protected static ?string $pluralModelLabel = 'Liquidaciones';
 
-    protected static ?string $navigationLabel = 'Cargas y liquidaciones';
+    protected static ?string $navigationLabel = 'Liquidaciones';
 
-    protected static ?string $breadcrumb = 'Cargas y liquidaciones';
+    protected static ?string $breadcrumb = 'Liquidaciones';
 
     protected static ?string $slug = 'cargas';
 
@@ -72,16 +67,11 @@ class CargaResource extends Resource
 
     public static function getRecordTitle(?Model $record): string|Htmlable|null
     {
-        return $record instanceof Carga ? 'Carga '.$record->numero() : 'Carga';
-    }
-
-    public static function form(Schema $schema): Schema
-    {
-        return CargaForm::configure($schema);
+        return $record instanceof Carga ? 'Liquidación '.$record->nombre() : 'Liquidación';
     }
 
     /**
-     * Ver: en ruta, lo que lleva; liquidada, el cuadre (resources/views/filament/cargas/ver.blade.php).
+     * Ver: por liquidar, lo que lleva; liquidada, el cuadre (resources/views/filament/cargas/ver.blade.php).
      */
     public static function infolist(Schema $schema): Schema
     {
@@ -99,7 +89,7 @@ class CargaResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $usuario = Acceso::usuario();
-        $query = Carga::query()->with(['bodega:id,nombre', 'repartidor:id,name'])->withCount('renglones');
+        $query = Carga::query()->with(['bodega:id,nombre', 'manifiesto:id,codigo,fecha', 'repartidor:id,name'])->withCount('renglones');
 
         return $usuario === null ? $query->whereRaw('1 = 0') : $query->visiblesPara($usuario);
     }
@@ -109,8 +99,9 @@ class CargaResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('id')
-                    ->label('Carga')
-                    ->formatStateUsing(fn (Carga $record): string => $record->numero())
+                    ->label('Manifiesto')
+                    ->formatStateUsing(fn (Carga $record): string => $record->nombre())
+                    ->description(fn (Carga $record): ?string => $record->manifiesto === null ? ($record->repartidor === null ? null : 'Carga de antes · '.$record->repartidor->name) : 'Pedidos del '.$record->manifiesto->fecha->format('d/m/Y'))
                     ->fontFamily(FontFamily::Mono)
                     ->size(TextSize::Small)
                     ->weight(FontWeight::SemiBold)
@@ -118,23 +109,23 @@ class CargaResource extends Resource
                         $numero = ltrim((string) preg_replace('/\D/', '', $search), '0');
 
                         return $query->where(fn (Builder $q): Builder => $q
-                            ->whereHas('repartidor', fn (Builder $r): Builder => $r->where('name', 'ilike', "%{$search}%"))
+                            ->whereHas('manifiesto', fn (Builder $m): Builder => $m->where('codigo', 'ilike', "%{$search}%"))
+                            ->orWhereHas('repartidor', fn (Builder $r): Builder => $r->where('name', 'ilike', "%{$search}%"))
                             ->when($numero !== '' && strlen($numero) <= 9, fn (Builder $c): Builder => $c->orWhere('cargas.id', (int) $numero)));
                     }),
-                TextColumn::make('fecha')
-                    ->date('d/m/Y')
+                TextColumn::make('liquidada_at')
+                    ->label('Liquidada')
+                    ->dateTime('d/m/Y h:i a')
+                    ->placeholder('—')
                     ->size(TextSize::Small)
                     ->color('gray')
                     ->sortable(),
-                TextColumn::make('repartidor.name')
-                    ->label('Quién sale')
-                    ->wrap(),
                 TextColumn::make('renglones_count')
                     ->label('Facturas')
                     ->alignEnd()
                     ->visibleFrom('md'),
                 TextColumn::make('total_carga')
-                    ->label('Sale con')
+                    ->label('Salió con')
                     ->formatStateUsing(fn (float $state): string => lempiras($state))
                     ->weight(FontWeight::SemiBold)
                     ->alignEnd(),
@@ -142,7 +133,7 @@ class CargaResource extends Resource
                     ->badge(),
                 TextColumn::make('diferencia')
                     ->label('Cuadre')
-                    ->state(fn (Carga $record): string => $record->enRuta() ? 'Por liquidar' : $record->diferenciaTexto())
+                    ->state(fn (Carga $record): string => $record->enRuta() ? 'Sin guardar' : $record->diferenciaTexto())
                     ->color(fn (Carga $record): string => $record->colorDiferencia())
                     ->weight(fn (Carga $record): ?FontWeight => $record->enRuta() ? null : FontWeight::SemiBold),
                 TextColumn::make('bodega.nombre')
@@ -155,15 +146,10 @@ class CargaResource extends Resource
             ->defaultSort('id', 'desc')
             ->striped()
             ->paginated([25, 50, 100])
-            ->searchPlaceholder('Número, quién sale o camión…')
+            ->searchPlaceholder('Manifiesto o número de carga…')
             ->filters([
                 SelectFilter::make('estado')
                     ->options(EstadoCarga::class),
-                SelectFilter::make('repartidor_id')
-                    ->label('Quién sale')
-                    ->relationship('repartidor', 'name')
-                    ->searchable()
-                    ->preload(),
                 SelectFilter::make('bodega_id')
                     ->label('Bodega')
                     ->relationship('bodega', 'nombre')
@@ -172,25 +158,28 @@ class CargaResource extends Resource
             ->recordActions([
                 DevolucionAction::enLaLista(),
                 Action::make('liquidar')
-                    ->label('Liquidar')
+                    ->label('Seguir liquidando')
                     ->icon(Heroicon::OutlinedBanknotes)
                     ->button()
                     ->size('sm')
                     ->visible(fn (Carga $record): bool => Gate::allows('liquidar', $record))
                     ->url(fn (Carga $record): string => self::getUrl('liquidar', ['record' => $record])),
             ])
-            ->emptyStateIcon(Heroicon::OutlinedTruck)
-            ->emptyStateHeading('Todavía no hay cargas')
-            ->emptyStateDescription('Arme la carga del camión con "Nueva carga" o desde Pedidos → Impresos ("Cargar camión").');
+            ->emptyStateIcon(Heroicon::OutlinedBanknotes)
+            ->emptyStateHeading('Todavía no hay liquidaciones')
+            ->emptyStateDescription('Cada manifiesto se liquida desde Pedidos → Impreso, con su botón «Liquidar».');
+    }
+
+    public static function canCreate(): bool
+    {
+        return false;
     }
 
     public static function getPages(): array
     {
         return [
             'index'    => ListCargas::route('/'),
-            'create'   => CreateCarga::route('/create'),
             'view'     => ViewCarga::route('/{record}'),
-            'edit'     => EditCarga::route('/{record}/edit'),
             'liquidar' => Liquidacion::route('/{record}/liquidar'),
         ];
     }

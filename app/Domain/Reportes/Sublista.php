@@ -6,18 +6,18 @@ namespace App\Domain\Reportes;
 
 use App\Domain\Facturacion\DiaDeFacturacion;
 use App\Domain\Facturacion\ResumenDelDia;
-use App\Models\CargaFactura;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
+use App\Models\Reposicion;
 use App\Models\Ruta;
 use App\Models\User;
 use Illuminate\Support\Collection;
 
 /**
- * Sublistas de un manifiesto (las facturas de un día de una bodega: "Hojas"
- * de los cuadros de Pedidos > Impreso y Cargado), para tabular, cargar el
+ * Sublistas de un manifiesto (los pedidos de un día de una bodega: "Hojas"
+ * de los cuadros de Pedidos > Impreso y Liquidado), para tabular, cargar el
  * camión y verificar la entrega:
  *  - de productos: un renglón por producto con lo que se cobra, en cajas y en
  *    unidades sueltas (cada una en su columna), y su total con ISV;
@@ -27,9 +27,10 @@ use Illuminate\Support\Collection;
  * con cuántas facturas los llevan. Solo las facturas vigentes del manifiesto
  * que el usuario ve y que van en el camión: las anuladas no salen y las
  * ventas en bodega que el cliente se llevó tampoco (se dice cuántas). Se
- * puede sacar de todo el manifiesto, de una ruta ("ruta:3"), de un vendedor
- * ("vendedor:7") o de un conductor ("conductor:9": las que llevó en alguna
- * carga); las opciones del filtro son los que tienen facturas en él.
+ * puede sacar de todo el manifiesto, de una ruta ("ruta:3") o de un vendedor
+ * ("vendedor:7"); las opciones del filtro son los que tienen facturas en él.
+ * Al final de las dos, las órdenes de cambio que van con el manifiesto (lo
+ * que se le lleva a cada cliente por un cambio por cambio).
  *
  * Hoja: App\Http\Controllers\ManifiestoController.
  *
@@ -37,7 +38,8 @@ use Illuminate\Support\Collection;
  * @phpstan-type SublistaProducto array{codigo: string, descripcion: string, udc: string, cajas: SublistaCajas, unidades: int, total: float, facturas: int}
  * @phpstan-type SublistaFactura array{numero: string, cliente: string, codigo: string, vendedor: string, total: float, regalo: bool}
  * @phpstan-type SublistaRuta array{ruta: string, facturas: list<SublistaFactura>, total: float}
- * @phpstan-type SublistaOpciones array{rutas: array<string, string>, vendedores: array<string, string>, conductores: array<string, string>}
+ * @phpstan-type SublistaCambio array{numero: string, cliente: string, ruta: string|null, lleva: string, devolucion: string}
+ * @phpstan-type SublistaOpciones array{rutas: array<string, string>, vendedores: array<string, string>}
  * @phpstan-type SublistaDatos array{
  *     manifiesto: string,
  *     dia: string,
@@ -61,6 +63,7 @@ use Illuminate\Support\Collection;
  *     anuladas: int,
  *     enBodega: int,
  *     numeros: string|null,
+ *     cambios: list<SublistaCambio>,
  *     opciones: SublistaOpciones,
  * }
  */
@@ -80,7 +83,6 @@ final class Sublista
                 'pedido.ruta.bodega',
                 'pedido.items.presentacion.unidadMedida',
                 'pedido.items.producto:id,codigo,descripcion',
-                'renglonesDeCarga.carga.repartidor:id,name,codigo',
             ])
             ->orderBy('facturas.numero')
             ->get();
@@ -105,7 +107,7 @@ final class Sublista
             'fechaCorta'     => $manifiesto->fecha->format('d/m/Y'),
             'bodega'         => $manifiesto->bodega->nombre,
             'filtro'         => $filtro,
-            'filtroNombre'   => $filtro === null ? 'Todas las rutas' : ($opciones['rutas'][$filtro] ?? $opciones['vendedores'][$filtro] ?? $opciones['conductores'][$filtro] ?? ''),
+            'filtroNombre'   => $filtro === null ? 'Todas las rutas' : ($opciones['rutas'][$filtro] ?? $opciones['vendedores'][$filtro] ?? ''),
             'rutas'          => self::porRuta($facturas),
             'productos'      => $productos,
             'regalos'        => $regalos,
@@ -121,6 +123,7 @@ final class Sublista
             'anuladas'       => $anuladas,
             'enBodega'       => $enBodega,
             'numeros'        => $primera === null || $ultima === null ? null : DiaDeFacturacion::rango((string) $primera->numero, (string) $ultima->numero),
+            'cambios'        => self::cambios($manifiesto, $filtro),
             'opciones'       => $opciones,
         ];
     }
@@ -135,7 +138,7 @@ final class Sublista
         $facturas = Factura::query()
             ->visiblesPara($usuario)
             ->where('facturas.manifiesto_id', $manifiesto->id)
-            ->with(['pedido.vendedor:id,name,codigo', 'pedido.ruta.bodega', 'renglonesDeCarga.carga.repartidor:id,name,codigo'])
+            ->with(['pedido.vendedor:id,name,codigo', 'pedido.ruta.bodega'])
             ->get()
             ->reject(fn (Factura $factura): bool => $factura->estaAnulada() || $factura->pedido->se_lo_lleva);
 
@@ -143,11 +146,10 @@ final class Sublista
     }
 
     /**
-     * Las rutas, vendedores y conductores que tienen facturas en el
-     * manifiesto, para escoger uno: ["ruta:3" => "Ruta CO2", "vendedor:7" =>
-     * "HO46 · MARLON …", "conductor:9" => "JOSE RAMIREZ"].
+     * Las rutas y vendedores que tienen facturas en el manifiesto, para
+     * escoger uno: ["ruta:3" => "Ruta CO2", "vendedor:7" => "HO46 · MARLON …"].
      *
-     * @param Collection<int, Factura> $facturas con renglonesDeCarga.carga.repartidor
+     * @param Collection<int, Factura> $facturas
      *
      * @return SublistaOpciones
      */
@@ -155,7 +157,6 @@ final class Sublista
     {
         $rutas = [];
         $vendedores = [];
-        $conductores = [];
 
         foreach ($facturas as $factura) {
             $pedido = $factura->pedido;
@@ -166,17 +167,41 @@ final class Sublista
             }
 
             $vendedores['vendedor:'.$pedido->vendedor_id] = self::vendedor($pedido);
-
-            foreach ($factura->renglonesDeCarga as $renglon) {
-                $conductores['conductor:'.$renglon->carga->repartidor_id] = self::persona($renglon->carga->repartidor);
-            }
         }
 
         asort($rutas, SORT_NATURAL);
         asort($vendedores);
-        asort($conductores);
 
-        return ['rutas' => $rutas, 'vendedores' => $vendedores, 'conductores' => $conductores];
+        return ['rutas' => $rutas, 'vendedores' => $vendedores];
+    }
+
+    /**
+     * Las órdenes de cambio que van con el manifiesto (con el filtro, las de
+     * los clientes de esa ruta o ese vendedor).
+     *
+     * @return list<SublistaCambio>
+     */
+    private static function cambios(Manifiesto $manifiesto, ?string $filtro): array
+    {
+        $cambios = [];
+
+        foreach (Reposicion::query()->where('manifiesto_id', $manifiesto->id)->with(['cliente:id,nombre', 'pedido.ruta.bodega', 'pedido.vendedor:id,name', 'devolucion:id,numero', 'devolucion.items.presentacion.unidadMedida', 'devolucion.items.presentacion.producto'])->orderBy('id')->get() as $orden) {
+            $pedido = $orden->pedido;
+
+            if ($filtro !== null && ($pedido === null || ! in_array($filtro, ['ruta:'.$pedido->ruta_id, 'vendedor:'.$pedido->vendedor_id], true))) {
+                continue;
+            }
+
+            $cambios[] = [
+                'numero'     => (string) $orden->numero,
+                'cliente'    => $orden->cliente->nombre,
+                'ruta'       => $orden->deRuta(),
+                'lleva'      => $orden->texto(),
+                'devolucion' => (string) $orden->devolucion->numero,
+            ];
+        }
+
+        return $cambios;
     }
 
     /**
@@ -186,17 +211,16 @@ final class Sublista
      */
     private static function filtroValido(?string $filtro, array $opciones): ?string
     {
-        return $filtro !== null && (isset($opciones['rutas'][$filtro]) || isset($opciones['vendedores'][$filtro]) || isset($opciones['conductores'][$filtro])) ? $filtro : null;
+        return $filtro !== null && (isset($opciones['rutas'][$filtro]) || isset($opciones['vendedores'][$filtro])) ? $filtro : null;
     }
 
     private static function pasa(Factura $factura, ?string $filtro): bool
     {
         return match (true) {
-            $filtro === null                       => true,
-            str_starts_with($filtro, 'ruta:')      => 'ruta:'.$factura->pedido->ruta_id === $filtro,
-            str_starts_with($filtro, 'vendedor:')  => 'vendedor:'.$factura->pedido->vendedor_id === $filtro,
-            str_starts_with($filtro, 'conductor:') => $factura->renglonesDeCarga->contains(fn (CargaFactura $renglon): bool => 'conductor:'.$renglon->carga->repartidor_id === $filtro),
-            default                                => true,
+            $filtro === null                      => true,
+            str_starts_with($filtro, 'ruta:')     => 'ruta:'.$factura->pedido->ruta_id === $filtro,
+            str_starts_with($filtro, 'vendedor:') => 'vendedor:'.$factura->pedido->vendedor_id === $filtro,
+            default                               => true,
         };
     }
 

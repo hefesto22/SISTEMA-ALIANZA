@@ -9,15 +9,13 @@ use App\Domain\Inventario\MoverExistencia;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoReposicion;
 use App\Enums\TipoMovimiento;
-use App\Models\Carga;
 use App\Models\CargaReposicion;
 use App\Models\Devolucion;
 use App\Models\Existencia;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Reposicion;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Los cambios por entregar: lo que se le debe llevar a un cliente por un
@@ -26,13 +24,19 @@ use Illuminate\Database\Eloquent\Collection;
  *  - Al registrar el cambio (RegistrarDevolucion) queda Por entregar: al
  *    mismo cliente o, si a él ya se le dio con producto del pedido de otro
  *    cliente, a ese otro (el que se quedó esperando). Es su orden de
- *    cambio (CAM-000001, OrdenesDeCambio): se imprime en Pedidos → Por
- *    imprimir y solo impresa se sube a una carga.
- *  - Al subirlo a una carga (ArmarCarga) sale de la bodega (kárdex
- *    "Reposición") y queda En ruta. Si se quita de la carga o la carga se
- *    borra, regresa a la bodega y vuelve a esperar.
- *  - Al liquidar la carga (LiquidarCarga): entregado, o no se entregó
- *    (regresa a la bodega y espera otra carga).
+ *    cambio (CAM-000001, OrdenesDeCambio).
+ *  - Al imprimir la orden por primera vez (apartar()) sale de la bodega
+ *    (kárdex "Reposición") y va con el manifiesto abierto de ese día (si ya
+ *    se está liquidando, con el del día siguiente: Manifiesto::paraLoQueSigue):
+ *    sale en sus hojas y entra en su liquidación (LiquidacionDelManifiesto,
+ *    queda En ruta).
+ *  - Al liquidar el manifiesto (LiquidarCarga): entregada, o no se entregó y
+ *    pasa al manifiesto que sigue (pasarAlSiguiente(); no vuelve a la
+ *    bodega, sigue apartada para ese cliente).
+ *
+ * Las de las cargas de antes salían de la bodega al subirlas al camión: si
+ * no se entregaron, regresan a la bodega y vuelven a Por imprimir
+ * (noSeEntrego()).
  *
  * Los movimientos del kárdex quedan con el pedido de la devolución (así se
  * deshacen si ese pedido de prueba se borra).
@@ -71,47 +75,15 @@ final class Reposiciones
     }
 
     /**
-     * Los que puede llevar una carga de la bodega: los que esperan carga con
-     * su orden de cambio ya impresa (OrdenesDeCambio) y, al cambiar la carga
-     * $cargaId, los que ya lleva. Del más viejo al más nuevo.
-     *
-     * @return Collection<int, Reposicion>
+     * Al imprimir su orden por primera vez: sale de la bodega y va con el
+     * manifiesto abierto de hoy (si ya se está liquidando, con el de
+     * mañana: Manifiesto::paraLoQueSigue). $reposicion debe venir bloqueada.
      */
-    public static function paraCarga(int $bodegaId, ?int $cargaId = null): Collection
+    public function apartar(Reposicion $reposicion, User $usuario): void
     {
-        return Reposicion::query()
-            ->where('bodega_id', $bodegaId)
-            ->where(fn (Builder $q): Builder => $q
-                ->where(fn (Builder $q): Builder => $q->where('estado', EstadoReposicion::PorEntregar->value)->whereNotNull('impresa_at'))
-                ->when($cargaId !== null, fn (Builder $q): Builder => $q->orWhereHas('renglones', fn (Builder $r): Builder => $r
-                    ->where('carga_id', $cargaId)
-                    ->where('estado', EntregaFactura::EnRuta->value))))
-            ->with(self::DATOS)
-            ->orderBy('id')
-            ->get();
-    }
-
-    /**
-     * Lo sube al camión: sale de la bodega y queda en ruta. $reposicion debe
-     * venir bloqueada y estar por entregar.
-     */
-    public function subir(Carga $carga, Reposicion $reposicion, User $usuario): void
-    {
-        $carga->cambios()->create(['reposicion_id' => $reposicion->id, 'estado' => EntregaFactura::EnRuta]);
-        $this->mover($reposicion, -1, $usuario, "CARGA {$carga->numero()}");
-        $reposicion->forceFill(['estado' => EstadoReposicion::EnRuta])->save();
-    }
-
-    /**
-     * Lo saca de la carga (se quitó al cambiarla o la carga se borró): regresa
-     * a la bodega y vuelve a esperar.
-     */
-    public function bajar(CargaReposicion $renglon, User $usuario): void
-    {
-        $reposicion = $renglon->reposicion;
-        $this->mover($reposicion, 1, $usuario, "SE QUITÓ DE LA CARGA {$renglon->carga->numero()}");
-        $renglon->delete();
-        $reposicion->forceFill(['estado' => EstadoReposicion::PorEntregar])->save();
+        $manifiesto = Manifiesto::paraLoQueSigue($reposicion->bodega_id);
+        $this->mover($reposicion, -1, $usuario, "VA CON EL MANIFIESTO {$manifiesto->codigo}");
+        $reposicion->forceFill(['manifiesto_id' => $manifiesto->id])->save();
     }
 
     /**
@@ -124,18 +96,33 @@ final class Reposiciones
     }
 
     /**
-     * Al liquidar: no se le entregó. Regresa a la bodega y espera otra carga.
+     * Al liquidar un manifiesto: no se le entregó. Sigue apartada (no vuelve
+     * a la bodega) y pasa al manifiesto abierto de hoy.
+     */
+    public function pasarAlSiguiente(CargaReposicion $renglon): void
+    {
+        $reposicion = $renglon->reposicion;
+        $renglon->forceFill(['estado' => EntregaFactura::OtraCarga])->save();
+        $reposicion->forceFill([
+            'estado'        => EstadoReposicion::PorEntregar,
+            'manifiesto_id' => Manifiesto::paraLoQueSigue($reposicion->bodega_id)->id,
+        ])->save();
+    }
+
+    /**
+     * Al liquidar una carga de antes: no se le entregó. Regresa a la bodega y
+     * vuelve a Por imprimir (al imprimirla otra vez sale y toma su manifiesto).
      */
     public function noSeEntrego(CargaReposicion $renglon, User $usuario): void
     {
         $reposicion = $renglon->reposicion;
         $this->mover($reposicion, 1, $usuario, "NO SE ENTREGÓ EN LA CARGA {$renglon->carga->numero()}");
         $renglon->forceFill(['estado' => EntregaFactura::OtraCarga])->save();
-        $reposicion->forceFill(['estado' => EstadoReposicion::PorEntregar])->save();
+        $reposicion->forceFill(['estado' => EstadoReposicion::PorEntregar, 'impresa_at' => null, 'manifiesto_id' => null])->save();
     }
 
     /**
-     * Ya se le dio sin pasar por una carga (la operación de demostración):
+     * Ya se le dio sin pasar por una liquidación (la operación de demostración):
      * sale de la bodega y queda entregada (su orden, como impresa).
      */
     public function entregarSinCarga(Reposicion $reposicion, User $usuario): void

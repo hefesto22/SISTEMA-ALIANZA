@@ -17,12 +17,13 @@ use Illuminate\Support\Carbon;
  * devolución (bueno y dañado), en la presentación en que regresó.
  *
  * Se le lleva al mismo cliente o, si a ese ya se le dio con producto del
- * pedido de otro, a ese otro (el que se quedó esperando). Sale de la bodega
- * cuando se sube al camión y se marca entregada al liquidar la carga.
+ * pedido de otro, a ese otro (el que se quedó esperando).
  *
  * Es la orden de cambio (CAM-000001, documento interno sin valor fiscal,
- * App\Domain\Devoluciones\OrdenesDeCambio): sale en Pedidos → Por imprimir;
- * ya impresa espera carga (Impreso) y solo así se sube al camión.
+ * App\Domain\Devoluciones\OrdenesDeCambio). Al imprimirla por primera vez
+ * sale de la bodega y va con el manifiesto abierto de ese día
+ * ($manifiesto_id): sale en sus hojas y se marca entregada al liquidarlo (si
+ * no se entregó, pasa al manifiesto siguiente).
  *
  * @property int $id
  * @property string|null $numero CAM-000001
@@ -30,6 +31,7 @@ use Illuminate\Support\Carbon;
  * @property int $impresiones
  * @property int $devolucion_id
  * @property int $bodega_id
+ * @property int|null $manifiesto_id con el que va (se le pone al imprimirla)
  * @property int $cliente_id a quién se le lleva
  * @property int|null $pedido_id el pedido de ese cliente (su ruta y su vendedor)
  * @property EstadoReposicion $estado
@@ -39,6 +41,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Devolucion $devolucion
  * @property-read Bodega $bodega
+ * @property-read Manifiesto|null $manifiesto
  * @property-read Cliente $cliente
  * @property-read Pedido|null $pedido
  * @property-read Collection<int, CargaReposicion> $renglones
@@ -74,6 +77,7 @@ class Reposicion extends Model
         return [
             'devolucion_id' => 'integer',
             'bodega_id'     => 'integer',
+            'manifiesto_id' => 'integer',
             'cliente_id'    => 'integer',
             'pedido_id'     => 'integer',
             'estado'        => EstadoReposicion::class,
@@ -91,7 +95,7 @@ class Reposicion extends Model
     }
 
     /**
-     * Ya se imprimió su orden de cambio (solo así se sube al camión).
+     * Ya se imprimió su orden de cambio (ya salió de la bodega y va con un manifiesto).
      */
     public function estaImpresa(): bool
     {
@@ -115,6 +119,14 @@ class Reposicion extends Model
     }
 
     /**
+     * @return BelongsTo<Manifiesto, $this>
+     */
+    public function manifiesto(): BelongsTo
+    {
+        return $this->belongsTo(Manifiesto::class);
+    }
+
+    /**
      * @return BelongsTo<Cliente, $this>
      */
     public function cliente(): BelongsTo
@@ -131,7 +143,7 @@ class Reposicion extends Model
     }
 
     /**
-     * En qué cargas ha ido y cómo terminó en cada una.
+     * En qué liquidaciones (o cargas de antes) ha ido y cómo terminó en cada una.
      *
      * @return HasMany<CargaReposicion, $this>
      */
@@ -188,16 +200,5 @@ class Reposicion extends Model
         $ruta = $pedido->ruta?->codigo();
 
         return $ruta !== null ? "{$ruta} · {$pedido->vendedor->name}" : $pedido->vendedor->name;
-    }
-
-    /**
-     * Para escoger en la carga: "CO22 · ALVARO · PULPERIA LA BENDICION: 1 CJ24
-     * MARGARINA… (CAM-000003 · DEV-000012)".
-     */
-    public function etiqueta(): string
-    {
-        $quien = implode(' · ', array_filter([$this->deRuta(), $this->cliente->nombre]));
-
-        return "{$quien}: {$this->texto()} ({$this->numero} · {$this->devolucion->numero})";
     }
 }

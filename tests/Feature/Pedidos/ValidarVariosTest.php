@@ -85,7 +85,7 @@ function despachadoDe(Pedido $pedido): array
     return array_values($pedido->items()->orderBy('id')->get()->map(fn (PedidoItem $item): ?int => $item->cantidad_despachada)->all());
 }
 
-test('los pendientes se ven por día y "Validar los N" valida todos los de ese día de un solo', function (): void {
+test('los pendientes se ven por manifiesto y "Validar los N" valida todos los de ese manifiesto de un solo', function (): void {
     $ayer = pendienteParaValidar($this, [[$this->un->id, 1]], today()->subDay()->toDateString());
     $uno = pendienteParaValidar($this, [[$this->un->id, 2]], today()->toDateString());
     $dos = pendienteParaValidar($this, [[$this->cj12->id, 1], [$this->un->id, 3]], today()->toDateString());
@@ -93,11 +93,12 @@ test('los pendientes se ven por día y "Validar los N" valida todos los de ese d
     $this->actingAs($this->encargado);
 
     Livewire::test(ListPedidos::class)
-        ->assertSee('Los pedidos por validar, por el día del pedido')
+        ->assertSee('Los pedidos por validar, por manifiesto')
+        ->assertSee([(string) $uno->manifiesto?->codigo, (string) $ayer->manifiesto?->codigo])
         ->assertSee('por validar')
         ->assertSee('Validar los 2')
         ->assertActionVisible('validarTodos')
-        ->mountAction('validarDia', ['dia' => today()->toDateString(), 'bodega' => $this->bodega->id])
+        ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
         ->assertMountedActionModalSee(['Validar los 2 pedidos', 'Son 2 pedidos por'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
@@ -212,7 +213,7 @@ test('la hoja de alisto dice lo que se saca de cada producto y a qué pedido va;
 
     Livewire::test(ListPedidos::class)
         ->assertSee('Hoja de alisto')
-        ->mountAction('alistoDia', ['dia' => today()->toDateString(), 'bodega' => $this->bodega->id])
+        ->mountAction('alistoManifiesto', ['manifiesto' => $uno->manifiesto_id])
         ->assertMountedActionModalSee('Hoja de alisto de los 2 pedidos');
 
     Livewire::test(ListPedidos::class)

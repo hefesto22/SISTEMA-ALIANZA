@@ -10,7 +10,9 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * Carga en ruta de hoy, sin facturas (se arman con App\Domain\Cargas\ArmarCarga).
+ * Carga de antes (con quién salió), por liquidar, de hoy y sin facturas.
+ * Las liquidaciones de los manifiestos las abre
+ * App\Domain\Cargas\LiquidacionDelManifiesto.
  *
  * @extends Factory<Carga>
  */

@@ -10,12 +10,12 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 
 /**
- * Resumen de las facturas de un manifiesto (un día de una bodega), para
- * cuadrar: todas las que se emitieron ese día en el orden de su número, con
+ * Resumen de las facturas de un manifiesto (los pedidos de un día de una
+ * bodega), para cuadrar: todas sus facturas en el orden de su número, con
  * el total de las vigentes, lo exento, lo gravado y el ISV. Las anuladas
- * salen en la lista (su número se usó ese día) pero no suman; cada una dice
- * cuándo se anuló y cuál la sustituye, y la que sustituye dice a cuál (con
- * su manifiesto, si es de otro día). Solo lo que el usuario ve
+ * salen en la lista (su número se usó) pero no suman; cada una dice cuándo
+ * se anuló y cuál la sustituye, y la que sustituye dice a cuál (con su
+ * manifiesto, si es de otro). Solo lo que el usuario ve
  * (Factura::visiblesPara).
  *
  * Hoja: App\Http\Controllers\ManifiestoController (?hoja=resumen).

@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use App\Domain\Cargas\ArmarCarga;
 use App\Domain\Cargas\CuentaCarga;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Cargas\LiquidarCarga;
 use App\Domain\Creditos\AnularAbono;
 use App\Domain\Creditos\CambiarCondicion;
@@ -304,23 +304,17 @@ test('los abonos van de la factura más vieja a la más nueva; la devolución co
         ->and($estado['vencido'])->toBe(580.0);
 });
 
-test('en la carga, lo de crédito no se cobra: debe traer sin las facturas a crédito ni sus devoluciones', function (): void {
-    $sale = User::factory()->create(['bodega_id' => $this->bodega->id, 'name' => 'JOSE RAMIREZ']);
-    $sale->assignRole(Rol::Vendedor->value);
+test('al liquidar el manifiesto, lo de crédito no se cobra: debe traer sin las facturas a crédito ni sus devoluciones', function (): void {
     $contado = vendidoACredito($this, Cliente::factory()->create(['bodega_id' => $this->bodega->id]), 5, aCredito: false);
     $credito = vendidoACredito($this, $this->cliente, 3);
-
-    $carga = app(ArmarCarga::class)->ejecutar(null, [
-        'bodega_id'     => $this->bodega->id,
-        'fecha'         => today()->toDateString(),
-        'repartidor_id' => $sale->id,
-        'facturas'      => [facturaACreditoDe($contado)->id, facturaACreditoDe($credito)->id],
-    ], $this->encargado);
 
     // En la ruta: el de crédito devuelve 1 (le baja lo que debe, no lo que trae el camión); el de contado, 1 (sí).
     app(RegistrarDevolucion::class)->ejecutar($credito, TipoDevolucion::Credito, [$credito->items()->sole()->id => ['buenas' => 1]], $this->encargado);
     app(RegistrarDevolucion::class)->ejecutar($contado, TipoDevolucion::Credito, [$contado->items()->sole()->id => ['buenas' => 1]], $this->encargado);
 
+    // Los dos son del mismo manifiesto (el de hoy): un solo cuadre.
+    expect($credito->manifiesto_id)->toBe($contado->manifiesto_id);
+    $carga = app(LiquidacionDelManifiesto::class)->preparar($contado->manifiesto()->firstOrFail(), $this->encargado);
     $cuenta = CuentaCarga::de($carga->fresh(), [], 0.0, [], []);
 
     expect([$cuenta['entregado'], $cuenta['credito'], $cuenta['devuelto'], $cuenta['debe_traer']])->toBe([800.0, 300.0, 100.0, 400.0])

@@ -8,10 +8,11 @@
     $cliente = $pedido->cliente;
     // Sin los regalos de promoción (PedidoResource cuenta solo lo que se cobra).
     $lineas = (int) ($pedido->items_count ?? $pedido->items()->where('bonificacion', false)->count());
-    $ubicacion = collect([$pedido->numero, $cliente->codigo, $cliente->municipio?->nombre])->filter()->implode(' · ');
+    $ubicacion = collect([$pedido->numero, $pedido->manifiesto?->codigo, $cliente->codigo, $cliente->municipio?->nombre])->filter()->implode(' · ');
     $factura = $pedido->factura;
-    // La carga en que va (o en que se entregó): la pestaña Cargado.
-    $enCarga = $pedido->estado === \App\Enums\EstadoPedido::Impreso ? $factura?->cargaActual() : null;
+    // Ya se entregó (se liquidó su manifiesto, o una carga de antes): la pestaña Liquidado.
+    $entrega = $pedido->estado === \App\Enums\EstadoPedido::Impreso ? $factura?->cargaActual() : null;
+    $entregado = $entrega !== null && $entrega->estado === \App\Enums\EntregaFactura::Entregada ? $entrega : null;
     $porSustituir = $pedido->esReimpresion() ? $pedido->facturaPorSustituir() : null;
     $quien = \App\Filament\Support\Acceso::esVendedor()
         ? $pedido->bodega->nombre
@@ -82,8 +83,8 @@
             <span class="pt-pill reimprimir" title="Se corrigió después de impreso{{ $pedido->corregido_at ? ' · '.$pedido->corregido_at->format('d/m/Y H:i') : '' }}{{ $porSustituir ? '. Sale factura nueva; retire la N° '.$porSustituir->numero.' (anulada).' : '' }}">Por reimprimir</span>
         @elseif ($pedido->estado === \App\Enums\EstadoPedido::Impreso && $pedido->se_lo_lleva)
             <span class="pt-pill cargado" title="Venta en bodega: el cliente se lo llevó (no va en camión)">Se lo llevó</span>
-        @elseif ($enCarga !== null)
-            <span class="pt-pill cargado" title="Carga {{ $enCarga->carga->numero() }} · sale el {{ $enCarga->carga->fecha->format('d/m/Y') }}">{{ $enCarga->estado === \App\Enums\EntregaFactura::Entregada ? 'Entregado' : 'Cargado' }}</span>
+        @elseif ($entregado !== null)
+            <span class="pt-pill cargado" title="Entregado · liquidación {{ $entregado->carga->nombre() }}{{ $entregado->carga->liquidada_at ? ' · '.$entregado->carga->liquidada_at->format('d/m/Y') : '' }}">Liquidado</span>
         @elseif ($pedido->estado === \App\Enums\EstadoPedido::Impreso)
             <span class="pt-pill impreso" title="{{ $pedido->impreso_at?->format('d/m/Y H:i') }}">Impreso{{ $pedido->impresiones > 1 ? ' · '.$pedido->impresiones.' veces' : '' }}</span>
         @else
@@ -110,7 +111,7 @@
     <div class="pt-codigo">{{ $ubicacion }}</div>
 
     @if ($factura)
-        <div class="pt-codigo">Factura {{ $factura->numero }}{{ $enCarga !== null ? ' · carga '.$enCarga->carga->numero() : '' }}</div>
+        <div class="pt-codigo">Factura {{ $factura->numero }}</div>
     @elseif ($porSustituir)
         <div class="pt-codigo pt-anulada">Factura {{ $porSustituir->numero }} anulada: retirarla</div>
     @endif

@@ -16,12 +16,12 @@ use Illuminate\Support\Facades\DB;
  * (CAM-000001), para que se sepa que está pendiente de entregársele y que
  * él firme al recibir. Sigue el camino de las facturas:
  *
- *  - Por imprimir: se registró el cambio (RegistrarDevolucion) y todavía no
- *    se imprime su orden.
- *  - Por cargar (Pedidos → Impreso): impresa, espera carga. Solo las
- *    impresas se suben al camión (ArmarCarga, Reposiciones::paraCarga).
- *  - En ruta (Pedidos → Cargado): va en una carga; al liquidar, entregada o
- *    vuelve a esperar carga.
+ *  - Por imprimir (Pedidos → Validado): se registró el cambio
+ *    (RegistrarDevolucion) y todavía no se imprime su orden. Al registrarla
+ *    desde el formulario de devolución ya sale impresa.
+ *  - Por entregar (Pedidos → Impreso): impresa, ya salió de la bodega y va
+ *    con el manifiesto abierto del día en que se imprimió
+ *    (Reposiciones::apartar); al liquidarlo, entregada o pasa al siguiente.
  *
  * El control legal del cambio es la factura original (no cambia de valor);
  * la orden es el control interno, con la firma de quien recibe.
@@ -30,9 +30,11 @@ final class OrdenesDeCambio
 {
     public const POR_IMPRIMIR = 'por_imprimir';
 
-    public const POR_CARGAR = 'por_cargar';
+    public const POR_ENTREGAR = 'por_entregar';
 
-    public const EN_RUTA = 'en_ruta';
+    public function __construct(
+        private readonly Reposiciones $reposiciones,
+    ) {}
 
     /**
      * Las órdenes que ve el usuario (las de su bodega; administración, todas)
@@ -44,8 +46,9 @@ final class OrdenesDeCambio
     {
         return self::visibles($usuario)
             ->when($cuales === self::POR_IMPRIMIR, fn (Builder $q): Builder => $q->where('estado', EstadoReposicion::PorEntregar->value)->whereNull('impresa_at'))
-            ->when($cuales === self::POR_CARGAR, fn (Builder $q): Builder => $q->where('estado', EstadoReposicion::PorEntregar->value)->whereNotNull('impresa_at'))
-            ->when($cuales === self::EN_RUTA, fn (Builder $q): Builder => $q->where('estado', EstadoReposicion::EnRuta->value))
+            ->when($cuales === self::POR_ENTREGAR, fn (Builder $q): Builder => $q
+                ->whereIn('estado', [EstadoReposicion::PorEntregar->value, EstadoReposicion::EnRuta->value])
+                ->whereNotNull('impresa_at'))
             ->orderBy('id');
     }
 
@@ -61,9 +64,10 @@ final class OrdenesDeCambio
     }
 
     /**
-     * Las marca impresas: la primera vez, la fecha (pasa a esperar carga);
-     * cada vez, una impresión más (de la segunda en adelante es COPIA). Solo
-     * las que ve el usuario.
+     * Las marca impresas: la primera vez, la fecha, y sale de la bodega con
+     * el manifiesto abierto de hoy (Reposiciones::apartar); cada vez, una
+     * impresión más (de la segunda en adelante es COPIA). Solo las que ve el
+     * usuario.
      *
      * @param list<int> $ids
      *
@@ -79,6 +83,10 @@ final class OrdenesDeCambio
             $ordenes = self::visibles($usuario)->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
 
             foreach ($ordenes as $orden) {
+                if ($orden->impresa_at === null && $orden->estado === EstadoReposicion::PorEntregar) {
+                    $this->reposiciones->apartar($orden, $usuario);
+                }
+
                 $orden->forceFill([
                     'impresa_at'  => $orden->impresa_at ?? now(),
                     'impresiones' => $orden->impresiones + 1,

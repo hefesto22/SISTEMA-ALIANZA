@@ -4,22 +4,25 @@ declare(strict_types=1);
 
 namespace App\Domain\Facturacion;
 
+use App\Domain\Cargas\CuentaCarga;
 use Carbon\CarbonImmutable;
 
 /**
- * Un cuadro de la vista por día de Pedidos: un día y una bodega.
+ * Un cuadro de la vista por manifiesto de Pedidos: un manifiesto (los
+ * pedidos de un día de una bodega, MAN-COP-00012): $manifiestoId, su código
+ * ($manifiesto) y su día ($dia).
  *
- *  - Por imprimir: $cuantas pedidos por imprimir de ese día, su $total, de
+ *  - Pendiente y Validado: $cuantas pedidos en ese estado, su $total, de
  *    cuántos $vendedores y cuántas son $reimpresiones (corregidos después
  *    de impresos).
- *  - Impresas: $cuantas facturas vigentes emitidas ese día y su $total, las
+ *  - Impreso y Liquidado: $cuantas facturas vigentes y su $total, las
  *    $anuladas, las $copias, el primer y el último número usados y cuántas
- *    vigentes son $sustituciones (de una anulada, de ese día o de antes: la
- *    nueva cuenta el día en que se imprimió). De las vigentes, cuántas
- *    quedan $sinCargar en un camión (App\Domain\Cargas\FacturasParaCargar);
- *    las demás ya van en una carga o su día ya salió en su ruta (cargadas()).
- *    Cada uno es un manifiesto: $manifiestoId y su código ($manifiesto,
- *    MAN-COP-00012).
+ *    vigentes son $sustituciones (de una anulada). De las vigentes, cuántas
+ *    faltan $porLiquidar (las demás ya se entregaron: liquidadas()); cuántos
+ *    pedidos del manifiesto faltan de validar o imprimir ($sinImprimir: así
+ *    no se liquida), cuántas órdenes de cambio van con él ($cambios) y su
+ *    liquidación ($cargaId: abierta si $liquidando; ya liquidado si
+ *    $liquidado, con su $diferencia).
  */
 final readonly class DiaDeFacturacion
 {
@@ -36,25 +39,31 @@ final readonly class DiaDeFacturacion
         public ?string $desde = null,
         public ?string $hasta = null,
         public int $sustituciones = 0,
-        public int $sinCargar = 0,
+        public int $porLiquidar = 0,
         public ?int $manifiestoId = null,
         public ?string $manifiesto = null,
+        public int $sinImprimir = 0,
+        public int $cambios = 0,
+        public ?int $cargaId = null,
+        public bool $liquidando = false,
+        public bool $liquidado = false,
+        public ?float $diferencia = null,
     ) {}
 
     /**
-     * Las vigentes que ya van en una carga (o ya se entregaron, o su día ya salió en su ruta).
+     * Las vigentes que ya se entregaron (liquidadas).
      */
-    public function cargadas(): int
+    public function liquidadas(): int
     {
-        return max(0, $this->cuantas - $this->sinCargar);
+        return max(0, $this->cuantas - $this->porLiquidar);
     }
 
     /**
-     * "2026-11-18-3": para wire:key y para los argumentos de las acciones.
+     * "m-12" (el manifiesto) o "2026-11-18-3" (día y bodega): para wire:key.
      */
     public function clave(): string
     {
-        return $this->dia->format('Y-m-d').'-'.$this->bodegaId;
+        return $this->manifiestoId !== null ? 'm-'.$this->manifiestoId : $this->dia->format('Y-m-d').'-'.$this->bodegaId;
     }
 
     /**
@@ -79,6 +88,14 @@ final readonly class DiaDeFacturacion
         }
 
         return ltrim(substr($desde, 11), '0').' al '.ltrim(substr($hasta, 11), '0');
+    }
+
+    /**
+     * "Cuadra", "Falta L 120.00" o "Sobra L 15.00" (null si no se ha liquidado).
+     */
+    public function cuadre(): ?string
+    {
+        return $this->diferencia === null ? null : CuentaCarga::texto($this->diferencia);
     }
 
     /**

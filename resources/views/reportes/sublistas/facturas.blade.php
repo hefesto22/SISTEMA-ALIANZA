@@ -77,3 +77,5 @@
         @endif
     @endif
 </section>
+
+@include('reportes.sublistas.cambios', ['d' => $d])

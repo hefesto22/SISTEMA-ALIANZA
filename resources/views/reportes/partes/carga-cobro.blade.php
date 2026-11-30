@@ -93,7 +93,7 @@
     </section>
 
     <div class="cg-firmas">
-        <div class="cg-firma"><b>Entregó el dinero</b>{{ $d['sale'] }} · firma</div>
+        <div class="cg-firma"><b>Entregó el dinero</b>{{ $d['sale'] ?? 'Nombre' }} · firma</div>
         <div class="cg-firma"><b>Recibió</b>Bodega · nombre y firma</div>
     </div>
 </div>

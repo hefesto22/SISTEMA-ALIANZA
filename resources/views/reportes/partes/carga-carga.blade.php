@@ -218,7 +218,7 @@
     @unless ($pantalla)
         <div class="cg-firmas">
             <div class="cg-firma"><b>Entregó la carga</b>Bodega · nombre y firma</div>
-            <div class="cg-firma"><b>Recibió la carga</b>{{ $d['sale'] }} · firma</div>
+            <div class="cg-firma"><b>Recibió la carga</b>{{ $d['sale'] ?? 'Nombre' }} · firma</div>
         </div>
     @endunless
 </div>

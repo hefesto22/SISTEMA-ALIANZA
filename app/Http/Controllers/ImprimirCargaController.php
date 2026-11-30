@@ -12,13 +12,13 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * Las hojas de una carga del camión, para imprimir o guardar como PDF
- * (botón "Imprimir" de la carga). Con embebido=1 es la vista de impresión
- * del modal (sin la barra de arriba).
+ * Las hojas de la liquidación de un manifiesto (o de una carga de antes),
+ * para imprimir o guardar como PDF (botón "Imprimir" de la liquidación).
+ * Con embebido=1 es la vista de impresión del modal (sin la barra de arriba).
  *
- *   ?hoja=carga        lo que se sube al camión, para revisar y firmar al salir
+ *   ?hoja=carga        lo que lleva, producto por producto
  *   ?hoja=cobro        las facturas, para anotar lo que se cobró en cada una
- *   ?hoja=liquidacion  el cuadre al regresar, para firmar (ya liquidada)
+ *   ?hoja=liquidacion  el cuadre, para firmar (ya liquidada)
  *
  * Uso: /cargas/12/imprimir?hoja=carga
  */
@@ -27,7 +27,7 @@ class ImprimirCargaController extends Controller
     public const HOJAS = [
         'carga'       => 'Hoja de carga',
         'cobro'       => 'Hoja de cobro',
-        'liquidacion' => 'Liquidación de la carga',
+        'liquidacion' => 'Liquidación',
     ];
 
     public function __invoke(Request $request, Carga $carga): Response

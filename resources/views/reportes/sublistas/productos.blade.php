@@ -113,3 +113,5 @@
         <p class="nota"><b>Van sin costo (L 0.00) y no están sumadas arriba.</b> Se sacan aparte, cada una con su factura (en la sublista de facturas, las que dicen BONIF.).</p>
     </section>
 @endif
+
+@include('reportes.sublistas.cambios', ['d' => $d])

@@ -2,8 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Domain\Cargas\ArmarCarga;
-use App\Domain\Cargas\FacturasParaCargar;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Comisiones\ComisionesDelPeriodo;
 use App\Domain\Comisiones\PeriodoComision;
 use App\Domain\Exceptions\ReglaNegocioException;
@@ -177,25 +176,19 @@ test('bodega la vende desde Nueva preventa: queda validada al guardar, si se lo 
     imprimir($pedido, $this->encargado);
     $factura = Factura::query()->where('pedido_id', $pedido->id)->where('estado', EstadoFactura::Vigente)->sole();
 
-    // No va en camión: no sale en Impreso ni en Cargado (sí en Todos, con "Se lo llevó").
-    expect([ListPedidos::impresos(Pedido::query(), cargados: false)->count(), ListPedidos::impresos(Pedido::query(), cargados: true)->count()])->toBe([0, 0])
-        ->and(DiasDeFacturacion::impresas($this->encargado, 12)['dias'])->toBe([]);
-
-    expect(FacturasParaCargar::de($this->bodega->id))->toBeEmpty()
-        ->and(fn () => app(ArmarCarga::class)->ejecutar(null, [
-            'bodega_id'     => $this->bodega->id,
-            'fecha'         => today()->toDateString(),
-            'repartidor_id' => $this->encargado->id,
-            'facturas'      => [$factura->id],
-        ], $this->encargado))->toThrow(ReglaNegocioException::class, 'el cliente se llevó');
+    // No va en camión: no sale en Impreso ni en Liquidado (sí en Todos, con "Se lo llevó") ni entra en la liquidación de su manifiesto.
+    expect([ListPedidos::impresos(Pedido::query(), liquidados: false)->count(), ListPedidos::impresos(Pedido::query(), liquidados: true)->count()])->toBe([0, 0])
+        ->and(DiasDeFacturacion::impresas($this->encargado, 12)['dias'])->toBe([])
+        ->and(LiquidacionDelManifiesto::porLiquidar($this->bodega->id)->pluck('facturas.id')->all())->not->toContain($factura->id)
+        ->and(fn () => app(LiquidacionDelManifiesto::class)->preparar($pedido->manifiesto()->firstOrFail(), $this->encargado))->toThrow(ReglaNegocioException::class, 'no tiene facturas que liquidar');
 
     // Una del vendedor de ruta, para comparar: esa sí cuenta en comisiones.
     $ruta = pedidoEnBodega($this, $this->vendedor, [[$this->un->id, 1]], 0);
     app(ValidarDespacho::class)->ejecutar($ruta, [], $this->encargado);
     imprimir($ruta->fresh(), $this->encargado);
 
-    // La de ruta sí: impresa, queda en Impreso para cargarla.
-    expect(ListPedidos::impresos(Pedido::query(), cargados: false)->pluck('pedidos.id')->all())->toBe([$ruta->id])
+    // La de ruta sí: impresa, queda en Impreso para liquidarla con su manifiesto.
+    expect(ListPedidos::impresos(Pedido::query(), liquidados: false)->pluck('pedidos.id')->all())->toBe([$ruta->id])
         ->and(array_map(fn (DiaDeFacturacion $dia): int => $dia->cuantas, DiasDeFacturacion::impresas($this->encargado, 12, false)['dias']))->toBe([1]);
 
     expect(array_column((new ComisionesDelPeriodo(PeriodoComision::actual()))->detalle()['ventas'], 'vendedor_id'))->toBe([$this->vendedor->id]);
@@ -206,14 +199,14 @@ test('bodega la vende desde Nueva preventa: queda validada al guardar, si se lo 
     expect([$totales->promociones, $totales->descuentos, $totales->venta])->toBe([0.0, 5.0, 55.0]);
 });
 
-test('va en camión: queda en Impreso para cargarlo; sueltas que no alcanzan abren una caja solas', function (): void {
+test('va en camión: queda en Impreso para liquidarlo; sueltas que no alcanzan abren una caja solas', function (): void {
     // 15 UN: hay 12 sueltas, se abre una CJ12.
     $pedido = pedidoEnBodega($this, $this->encargado, [[$this->un->id, 15]], 0, seLoLleva: false);
     app(VentaEnBodega::class)->validar($pedido, $this->encargado);
     imprimir($pedido->fresh(), $this->encargado);
 
     expect([Existencia::de($this->bodega->id, $this->un->id), Existencia::de($this->bodega->id, $this->cj12->id)])->toBe([9, 2])
-        ->and(FacturasParaCargar::de($this->bodega->id)->pluck('pedido_id')->all())->toBe([$pedido->id]);
+        ->and(LiquidacionDelManifiesto::porLiquidar($this->bodega->id)->pluck('pedido_id')->all())->toBe([$pedido->id]);
 });
 
 test('en bodega no se vende lo ya vendido en preventa, aunque no se controlen existencias', function (): void {

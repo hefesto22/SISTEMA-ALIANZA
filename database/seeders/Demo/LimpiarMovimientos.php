@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Deja la base local sin operación para generar el historial de
  * demostración: borra pedidos, facturas, devoluciones, compras, kárdex,
- * existencias, cierres de comisiones y cargas del camión, y la numeración
+ * existencias, cierres de comisiones, manifiestos y sus liquidaciones, y la numeración
  * vuelve a empezar en 1.
  * El catálogo, los precios, los clientes, las rutas, los usuarios y la
  * configuración no se tocan.
@@ -44,6 +44,7 @@ final class LimpiarMovimientos
         'existencias',
         'pedido_items',
         'pedidos',
+        'manifiestos',
         'compra_items',
         'compras',
     ];

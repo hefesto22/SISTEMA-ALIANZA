@@ -1,5 +1,5 @@
 {{--
-    Liquidación de una carga: el cuadre que se guardó al liquidar (lo que
+    Liquidación de un manifiesto (o de una carga de antes): el cuadre que se guardó al liquidar (lo que
     debía traer y lo que trajo), qué pasó con cada factura y cada cambio que
     llevaba, los cheques, las transferencias, las devoluciones y la nota. En papel, las firmas de quien
     entregó el dinero y de quien lo recibió; en pantalla (la carga liquidada), sin firmas.
@@ -83,7 +83,7 @@
 
     @if ($d['cambios'] !== [])
         <section class="rp-seccion">
-            <h2>Cambios que llevaba <small>los que no se entregaron regresaron a la bodega y esperan otra carga</small></h2>
+            <h2>Órdenes de cambio que iban <small>{{ ($d['manifiesto'] ?? null) !== null ? 'las que no se entregaron pasaron al manifiesto siguiente' : 'las que no se entregaron regresaron a la bodega' }}</small></h2>
             <div class="rp-tabla">
                 <table>
                     <thead>
@@ -104,7 +104,7 @@
                                     @if ($cambio['estado'] === \App\Enums\EntregaFactura::Entregada)
                                         <span class="bien">Entregado</span>
                                     @else
-                                        No se entregó: regresó a la bodega
+                                        {{ ($d['manifiesto'] ?? null) !== null ? 'No se entregó: pasó al manifiesto siguiente' : 'No se entregó: regresó a la bodega' }}
                                     @endif
                                 </td>
                             </tr>
@@ -181,11 +181,11 @@
         </section>
     @endif
 
-    <p class="rp-nota">Liquidó {{ $d['liquido'] ?? '—' }} el {{ $d['liquidada_el'] ?? '—' }}. Las facturas que no se entregaron y se anularon regresaron a la bodega; las que salen en otra carga quedaron libres para cargarse otra vez.</p>
+    <p class="rp-nota">Liquidó {{ $d['liquido'] ?? '—' }} el {{ $d['liquidada_el'] ?? '—' }}. Las facturas que no se entregaron se anularon y lo que llevaban regresó a la bodega.</p>
 
     @unless ($pantalla)
         <div class="cg-firmas">
-            <div class="cg-firma"><b>Entregó el dinero</b>{{ $d['sale'] }} · firma</div>
+            <div class="cg-firma"><b>Entregó el dinero</b>{{ $d['sale'] ?? 'Nombre' }} · firma</div>
             <div class="cg-firma"><b>Recibió el dinero</b>{{ $d['liquido'] ?? 'Bodega' }} · firma</div>
         </div>
     @endunless

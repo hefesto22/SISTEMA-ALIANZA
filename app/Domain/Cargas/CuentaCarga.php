@@ -10,17 +10,17 @@ use App\Models\CargaFactura;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * El cuadre de una carga al regresar, con lo que se decidió de cada factura
- * y lo que trajo:
+ * El cuadre de la liquidación de un manifiesto (o de una carga de antes),
+ * con lo que se decidió de cada factura y lo que trajo:
  *
  *   entregado   = lo de las facturas que se entregaron
  *   a crédito   = de lo entregado, lo de las facturas a crédito: no se
  *                 cobra en la ruta (queda en Cuentas por cobrar)
- *   no entregado= lo de las que se anulan o salen en otra carga
- *   anuladas    = las que se anularon ese día al corregir el pedido (las
- *                 sustituye otra factura, que va en la misma carga)
+ *   no entregado= lo de las que no se entregaron (se anulan)
+ *   anuladas    = las que ya estaban anuladas (al corregir el pedido las
+ *                 sustituye otra factura, que va en la misma liquidación)
  *   devuelto    = lo de las devoluciones con dinero devuelto (crédito)
- *                 registradas mientras iban en el camión, de las facturas
+ *                 registradas antes de liquidar, de las facturas
  *                 al contado (las de una factura a crédito bajan lo que el
  *                 cliente debe, no lo que trae el camión)
  *   debe traer  = entregado − a crédito − devuelto
@@ -35,10 +35,11 @@ final class CuentaCarga
 
     public const ANULAR = 'anular';
 
+    /** Una orden de cambio que no se entregó (pasa al manifiesto siguiente). */
     public const OTRA_CARGA = 'otra_carga';
 
     /**
-     * @param array<int, string> $entregas [factura_id => entregada|anular|otra_carga]; si falta, entregada
+     * @param array<int, string> $entregas [factura_id => entregada|anular]; si falta, entregada
      * @param list<float> $cheques montos
      * @param list<float> $transferencias montos
      *
@@ -61,7 +62,7 @@ final class CuentaCarga
                 continue;
             }
 
-            if (($entregas[$factura->id] ?? self::ENTREGADA) === self::ENTREGADA) {
+            if (($entregas[$factura->id] ?? self::ENTREGADA) !== self::ANULAR) {
                 $cuenta['entregadas']++;
                 $cuenta['entregado'] += $factura->total;
                 $cuenta['credito'] += $factura->a_credito ? $factura->total : 0.0;

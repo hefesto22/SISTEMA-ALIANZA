@@ -10,12 +10,14 @@ use Filament\Support\Contracts\HasLabel;
 /**
  * Ciclo de vida de un pedido de preventa.
  *
- *  Pendiente    → lo levantó el vendedor en ruta, espera que bodega lo valide.
- *  Por imprimir → bodega confirmó qué sale (quitó lo que no hay, bajó
- *                 cantidades); falta imprimirlo. Si se corrige después de
- *                 impreso, vuelve aquí para reimprimirse.
- *  Impreso      → ya se imprimió; precios y totales quedan cerrados.
- *  Anulado      → se canceló antes de validarlo.
+ *  Pendiente  → lo levantó el vendedor en ruta, espera que bodega lo valide.
+ *  Validado   → (por_imprimir) bodega confirmó qué sale (quitó lo que no
+ *               hay, bajó cantidades); falta imprimirlo. Si se corrige
+ *               después de impreso, vuelve aquí para reimprimirse.
+ *  Impreso    → ya se imprimió; precios y totales quedan cerrados. Al
+ *               liquidar su manifiesto (entregado) se ve en Pedidos →
+ *               Liquidado; sigue Impreso.
+ *  Anulado    → se canceló (o no se entregó al liquidar).
  */
 enum EstadoPedido: string implements HasColor, HasLabel
 {
@@ -28,7 +30,7 @@ enum EstadoPedido: string implements HasColor, HasLabel
     {
         return match ($this) {
             self::Pendiente   => 'Pendiente',
-            self::PorImprimir => 'Por imprimir',
+            self::PorImprimir => 'Validado',
             self::Impreso     => 'Impreso',
             self::Anulado     => 'Anulado',
         };

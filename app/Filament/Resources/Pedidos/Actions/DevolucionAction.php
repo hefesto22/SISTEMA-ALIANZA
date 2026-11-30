@@ -44,7 +44,7 @@ use Livewire\Component;
  *     subió, vuelve a la bodega). Lo que no se anota estaba bien.
  *  2. Qué regresó dañado o qué le faltó, producto por producto, en CJ (la
  *     presentación de la línea) y UN (unidades sueltas), como la factura.
- *  3. Qué se le da: lo mismo en la próxima carga (orden de cambio) o su
+ *  3. Qué se le da: lo mismo en el próximo viaje (orden de cambio) o su
  *     dinero (crédito, con nota de crédito si está encendida).
  *
  * En la ruta el conductor va sacando producto y entrega completo a los
@@ -54,16 +54,16 @@ use Livewire\Component;
  * antes se registraba "Ya se le cambió del camión").
  *
  * La orden de cambio se imprime de una vez al registrar: así el conductor
- * sabe qué llevarle. Impresa, al cargar el próximo camión de su ruta va
- * marcada sola y sale en la hoja de carga ("Cambios que lleva"), con la
- * firma del cliente al recibir.
+ * sabe qué llevarle. Impresa, sale de la bodega y va con el manifiesto de
+ * hoy: sale en sus hojas ("Órdenes de cambio que van") y se marca entregada
+ * al liquidarlo, con la firma del cliente al recibir.
  *
  * Lo hace RegistrarDevolucion.
  *
- * Sale en Ver pedido; por cada factura, en Ver carga y en Liquidar
- * (deLaCarga()); y en la lista de cargas, al lado de Liquidar (enLaLista():
- * se escoge la factura y abre esta misma con deUnaCarga()): lo que el
- * cliente regresó o lo que le faltó con el que salió en la ruta.
+ * Sale en Ver pedido; por cada factura, al liquidar el manifiesto y en Ver
+ * liquidación (deLaCarga()); y en la lista de liquidaciones sin guardar
+ * (enLaLista(): se escoge la factura y abre esta misma con deUnaCarga()):
+ * lo que el cliente regresó o lo que le faltó.
  */
 final class DevolucionAction
 {
@@ -175,11 +175,11 @@ final class DevolucionAction
                 Radio::make('tipo')
                     ->label('¿Qué se le da?')
                     ->options(fn (Get $get): array => [
-                        TipoDevolucion::Cambio->value  => $get('que') === self::FALTO ? 'Se le lleva en la próxima carga' : 'Lo mismo, en la próxima carga',
+                        TipoDevolucion::Cambio->value  => $get('que') === self::FALTO ? 'Se le lleva en el próximo viaje' : 'Lo mismo, en el próximo viaje',
                         TipoDevolucion::Credito->value => 'Su dinero',
                     ])
-                    ->descriptions(fn (?Pedido $record): array => [
-                        TipoDevolucion::Cambio->value  => 'Se imprime una orden de cambio. En el próximo camión '.self::deSuRuta($record).' va sola en la hoja del conductor, y el cliente firma al recibir. La factura no cambia.',
+                    ->descriptions(fn (): array => [
+                        TipoDevolucion::Cambio->value  => 'Se imprime una orden de cambio y va con el manifiesto de hoy: sale en sus hojas y el cliente firma al recibir. La factura no cambia.',
                         TipoDevolucion::Credito->value => Configuracion::actual()->notas_credito
                             ? 'Nota de crédito por lo que pagó: paga menos.'
                             : 'Crédito interno por lo que pagó: paga menos.',
@@ -240,18 +240,27 @@ final class DevolucionAction
 
                 // La orden de cambio se imprime de una vez: así el conductor sabe qué llevarle.
                 $orden = $devolucion->reposicion;
+                $sinImprimir = null;
 
-                if ($orden instanceof Reposicion && app(OrdenesDeCambio::class)->imprimir([$orden->id], $usuario) !== []) {
-                    $livewire->dispatch(ImprimirPedidoAction::EVENTO, url: route('cambios.imprimir', ['ids' => (string) $orden->id]));
+                if ($orden instanceof Reposicion) {
+                    try {
+                        if (app(OrdenesDeCambio::class)->imprimir([$orden->id], $usuario) !== []) {
+                            $livewire->dispatch(ImprimirPedidoAction::EVENTO, url: route('cambios.imprimir', ['ids' => (string) $orden->id]));
+                            $orden->refresh();
+                        }
+                    } catch (ReglaNegocioException $e) {
+                        $sinImprimir = $e->getMessage();
+                    }
                 }
 
                 Notification::make()
                     ->title(($falto ? 'Faltante ' : 'Devolución ').$devolucion->numero.' registrada')
                     ->body(match (true) {
-                        $devolucion->conNota()                        => "Nota de crédito N° {$devolucion->nota_numero} por ".lempiras($devolucion->total).'.',
-                        $devolucion->tipo === TipoDevolucion::Credito => 'Crédito interno por '.lempiras($devolucion->total).'.',
-                        $orden instanceof Reposicion                  => "Orden de cambio {$orden->numero}".($falto ? ' con lo que le faltó' : '').' enviada a imprimir. En el próximo camión '.self::deSuRuta($record).' va marcada sola y sale en la hoja de carga del conductor; el cliente firma al recibir.',
-                        default                                       => 'Registrada.',
+                        $devolucion->conNota()                                => "Nota de crédito N° {$devolucion->nota_numero} por ".lempiras($devolucion->total).'.',
+                        $devolucion->tipo === TipoDevolucion::Credito         => 'Crédito interno por '.lempiras($devolucion->total).'.',
+                        $orden instanceof Reposicion && $sinImprimir !== null => "La orden de cambio {$orden->numero} no se imprimió: {$sinImprimir} Imprímala en Pedidos → Validado cuando haya.",
+                        $orden instanceof Reposicion                          => "Orden de cambio {$orden->numero}".($falto ? ' con lo que le faltó' : '').' enviada a imprimir. Va con el manifiesto '.($orden->manifiesto === null ? 'de hoy' : $orden->manifiesto->codigo).' (sale en sus hojas); el cliente firma al recibir.',
+                        default                                               => 'Registrada.',
                     })
                     ->success()
                     ->actions([
@@ -262,19 +271,6 @@ final class DevolucionAction
                     ->persistent()
                     ->send();
             });
-    }
-
-    /**
-     * "de la ruta COP-3" (o, sin ruta, "del vendedor ANA"): a quién le toca
-     * llevar el cambio.
-     */
-    private static function deSuRuta(?Pedido $pedido): string
-    {
-        return match (true) {
-            $pedido === null       => 'de su ruta',
-            $pedido->ruta !== null => 'de la ruta '.$pedido->ruta->codigo(),
-            default                => 'del vendedor '.$pedido->vendedor->name,
-        };
     }
 
     /**
@@ -322,7 +318,7 @@ final class DevolucionAction
             ->visible(fn (Carga $record): bool => $record->enRuta()
                 && (Acceso::usuario()?->can('create', Devolucion::class) ?? false)
                 && self::facturasDe($record) !== [])
-            ->modalHeading(fn (Carga $record): string => 'Devolución · '.$record->numero())
+            ->modalHeading(fn (Carga $record): string => 'Devolución · '.$record->nombre())
             ->modalDescription('Escoja la factura del cliente que devolvió.')
             ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('Siguiente')
@@ -343,7 +339,7 @@ final class DevolucionAction
                 $factura = is_numeric($data['factura'] ?? null) ? (int) $data['factura'] : null;
 
                 if ($factura === null || ! array_key_exists($factura, self::facturasDe($record))) {
-                    Notification::make()->title('Esa factura ya no va en la carga.')->warning()->send();
+                    Notification::make()->title('Esa factura ya no está por liquidar.')->warning()->send();
 
                     return;
                 }

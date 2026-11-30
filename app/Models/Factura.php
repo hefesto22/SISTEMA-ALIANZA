@@ -28,7 +28,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $pedido_id
  * @property int $bodega_id
- * @property int|null $manifiesto_id el manifiesto del día y la bodega en que se emitió
+ * @property int|null $manifiesto_id el de su pedido (el del día del pedido en su bodega)
  * @property int $cai_id
  * @property string $numero
  * @property int $correlativo
@@ -129,7 +129,7 @@ class Factura extends Model
     }
 
     /**
-     * El manifiesto del día y la bodega en que se emitió (MAN-COP-00012).
+     * El manifiesto de su pedido (MAN-COP-00012).
      *
      * @return BelongsTo<Manifiesto, $this>
      */
@@ -176,6 +176,15 @@ class Factura extends Model
     public function renglonesDeCarga(): HasMany
     {
         return $this->hasMany(CargaFactura::class)->orderBy('id');
+    }
+
+    /**
+     * Ya se liquidó como entregada (en la liquidación de su manifiesto o en
+     * una carga de antes).
+     */
+    public function seEntrego(): bool
+    {
+        return $this->renglonesDeCarga()->where('estado', EntregaFactura::Entregada->value)->exists();
     }
 
     /**

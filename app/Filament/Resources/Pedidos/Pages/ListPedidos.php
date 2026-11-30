@@ -4,23 +4,19 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Pedidos\Pages;
 
-use App\Domain\Cargas\ArmarCarga;
-use App\Domain\Cargas\FacturasParaCargar;
 use App\Domain\Cargas\HojaDeCarga;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Devoluciones\OrdenesDeCambio;
 use App\Domain\Devoluciones\Reposiciones;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\DiasDeFacturacion;
 use App\Domain\Facturacion\FiltroDeCuadros;
 use App\Domain\Facturacion\ResumenDelDia;
-use App\Domain\Reportes\Periodo;
 use App\Domain\Reportes\Sublista;
-use App\Enums\EntregaFactura;
 use App\Enums\EstadoPedido;
 use App\Enums\FormatoFactura;
 use App\Enums\ModoImpresion;
 use App\Filament\Resources\Cargas\CargaResource;
-use App\Filament\Resources\Cargas\Schemas\CargaForm;
 use App\Filament\Resources\Pedidos\Actions\HojaDeAlistoAction;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
@@ -29,22 +25,16 @@ use App\Filament\Support\Acceso;
 use App\Filament\Support\VistaImpresion;
 use App\Models\Bodega;
 use App\Models\Carga;
-use App\Models\CargaReposicion;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
-use App\Models\Reposicion;
 use App\Models\Ruta;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
-use Filament\Forms\Components\CheckboxList;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\EmbeddedTable;
-use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\RenderHook;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\View;
@@ -54,62 +44,61 @@ use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View as Hoja;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 
 /**
- * Pedidos en tarjetas, con una pestaña por estado (Impreso, los que faltan
- * de cargar en el camión; Cargado, los que ya van en una carga). Pendiente,
- * Por imprimir, Impreso y Cargado se ven de entrada por día (resources/views/filament/pedidos/por-dia.blade.php):
- * un cuadro por día y bodega (DiasDeFacturacion) para sacar la hoja de
- * alisto de los pendientes de un día (alistoDia) y validarlos todos de un
- * solo (validarDia), imprimir de un solo todas
- * las de un día. En Impreso y Cargado cada cuadro es un manifiesto (las
- * facturas de un día de una bodega, MAN-COP-00012): cuántas salieron, con
- * qué números y por cuánto, y sus hojas (sublistas y resumen,
- * hojasManifiesto). En Impresos se escogen uno o varios manifiestos de una
- * bodega y se carga el camión con ellos de un solo (cargarDias). "Uno por
- * uno" vuelve a las tarjetas de cada pedido (?vista=lista).
+ * Pedidos en tarjetas, con una pestaña por paso: Pendiente · Validado ·
+ * Impreso · Liquidado (Impreso, los que faltan de liquidar; Liquidado, los
+ * que ya se entregaron) · Anulado · Todos. Las cuatro primeras se ven de
+ * entrada por manifiesto (resources/views/filament/pedidos/por-dia.blade.php):
+ * un cuadro por manifiesto (los pedidos de un día de una bodega,
+ * MAN-COP-00012, DiasDeFacturacion):
+ *
+ *  - Pendiente: la hoja de alisto (alistoManifiesto) y Validar los N
+ *    (validarManifiesto).
+ *  - Validado: Imprimir las N (imprimirManifiesto).
+ *  - Impreso: cuántas facturas, con qué números y por cuánto, sus hojas
+ *    (sublistas y resumen, hojasManifiesto) y Liquidar (liquidarManifiesto:
+ *    abre su liquidación, un solo cuadre para todo el manifiesto; ya no se
+ *    carga el camión en el sistema).
+ *  - Liquidado: el cuadre de cada uno y sus hojas.
+ *
+ * "Uno por uno" vuelve a las tarjetas de cada pedido (?vista=lista).
  */
 class ListPedidos extends ListRecords
 {
-    /** Pestañas que se ven por día. */
-    private const POR_DIA = [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value, EstadoPedido::Impreso->value, self::CARGADO];
+    /** Pestañas que se ven por manifiesto. */
+    private const POR_MANIFIESTO = [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value, EstadoPedido::Impreso->value, self::LIQUIDADO];
 
     /**
-     * Pestaña de los impresos que ya van en una carga del camión (o ya se
-     * entregaron, o su día ya salió en su ruta). En Impreso quedan los que
-     * faltan de cargar. El pedido sigue Impreso: es solo para verlos aparte.
+     * Pestaña de los impresos que ya se entregaron (su manifiesto se
+     * liquidó). En Impreso quedan los que faltan de liquidar. El pedido sigue
+     * Impreso: es solo para verlos aparte.
      */
-    public const CARGADO = 'cargado';
+    public const LIQUIDADO = 'liquidado';
 
     /** Cuadros que se ven de entrada; "Ver más" suma otros tantos. */
     private const CUADROS = 12;
 
     protected static string $resource = PedidoResource::class;
 
-    /** Pendiente, Por imprimir, Impreso y Cargado: null = por día; 'lista' = una tarjeta por pedido. */
+    /** Pendiente, Validado, Impreso y Liquidado: null = por manifiesto; 'lista' = una tarjeta por pedido. */
     #[Url(as: 'vista')]
     public ?string $vista = null;
 
-    /** Filtro de los cuadros por día (FiltroDeCuadros): la bodega, solo administración. */
+    /** Filtro de los cuadros (FiltroDeCuadros): la bodega, solo administración. */
     #[Url(as: 'bodega')]
     public ?string $bodegaDeCuadros = null;
 
-    /** La ruta (Impreso y Cargado). */
+    /** La ruta (Impreso y Liquidado). */
     #[Url(as: 'ruta')]
     public ?string $rutaDeCuadros = null;
 
     /** El vendedor. */
     #[Url(as: 'vendedor')]
     public ?string $vendedorDeCuadros = null;
-
-    /** El conductor, el que sale con la carga (Cargado). */
-    #[Url(as: 'conductor')]
-    public ?string $conductorDeCuadros = null;
 
     public int $cuadros = self::CUADROS;
 
@@ -123,26 +112,19 @@ class ListPedidos extends ListRecords
     private ?array $ordenes = null;
 
     /**
-     * Lo de paraCargar() por días y bodega, para no buscarlo varias veces en la misma petición.
-     *
-     * @var array<string, array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>, cambios: array<int, string>, notas: array<int, string>, marcados: list<string>, filtro: string|null}>
-     */
-    private array $yaCalculadas = [];
-
-    /**
-     * Los manifiestos ya buscados en esta petición (el modal de sus hojas los pide varias veces).
+     * Los manifiestos ya buscados en esta petición (los modales los piden varias veces).
      *
      * @var array<int, Manifiesto|null>
      */
     private array $manifiestos = [];
 
-    /** @var array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>, conductores: array<int, string>}|null */
+    /** @var array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>}|null */
     private ?array $opcionesDeCuadros = null;
 
     protected function getHeaderActions(): array
     {
         return [
-            // En la pestaña Por imprimir: todos los que se ven (con filtros y búsqueda), uno por página.
+            // En la pestaña Validado: todos los que se ven (con filtros y búsqueda), uno por página.
             Action::make('imprimirTodos')
                 ->label(fn (): string => 'Imprimir todos ('.count($this->idsPorImprimir()).')')
                 ->icon(Heroicon::OutlinedPrinter)
@@ -183,18 +165,18 @@ class ListPedidos extends ListRecords
                     ->viewData(fn (): array => $this->ordenesDeCambio())
                     ->visible(fn (): bool => $this->ordenesDeCambio()['ordenes'] !== []),
                 View::make('filament.pedidos.por-dia')
-                    ->viewData(fn (): array => $this->datosPorDia())
-                    ->visible(fn (): bool => $this->tieneVistaPorDia()),
+                    ->viewData(fn (): array => $this->datosPorManifiesto())
+                    ->visible(fn (): bool => $this->tieneVistaPorManifiesto()),
                 RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_BEFORE),
                 EmbeddedTable::make()
-                    ->hidden(fn (): bool => $this->esPorDia()),
+                    ->hidden(fn (): bool => $this->esPorManifiesto()),
                 RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_AFTER),
             ]);
     }
 
     /**
-     * Al cambiar de pestaña vuelve a verse por día, con los primeros cuadros,
-     * y se quita "Facturada el" (solo tiene sentido en Impresos).
+     * Al cambiar de pestaña vuelve a verse por manifiesto, con los primeros
+     * cuadros, y se quitan los filtros de manifiesto y "Facturada el".
      */
     public function updatedActiveTab(): void
     {
@@ -203,22 +185,20 @@ class ListPedidos extends ListRecords
         $this->vista = null;
         $this->cuadros = self::CUADROS;
 
-        if (isset($this->tableFilters['facturada'])) {
-            unset($this->tableFilters['facturada']);
+        if (isset($this->tableFilters['facturada']) || isset($this->tableFilters['manifiesto'])) {
+            unset($this->tableFilters['facturada'], $this->tableFilters['manifiesto']);
             $this->updatedTableFilters();
         }
     }
 
     /**
-     * Al cambiar la bodega del filtro, la ruta, el vendedor y el conductor
-     * (que son de una bodega) se quitan; con cualquier cambio vuelven los
-     * primeros cuadros.
+     * Al cambiar la bodega del filtro, la ruta y el vendedor (que son de una
+     * bodega) se quitan; con cualquier cambio vuelven los primeros cuadros.
      */
     public function updatedBodegaDeCuadros(): void
     {
         $this->rutaDeCuadros = null;
         $this->vendedorDeCuadros = null;
-        $this->conductorDeCuadros = null;
         $this->cuadros = self::CUADROS;
     }
 
@@ -232,17 +212,11 @@ class ListPedidos extends ListRecords
         $this->cuadros = self::CUADROS;
     }
 
-    public function updatedConductorDeCuadros(): void
-    {
-        $this->cuadros = self::CUADROS;
-    }
-
     public function quitarFiltroDeCuadros(): void
     {
         $this->bodegaDeCuadros = null;
         $this->rutaDeCuadros = null;
         $this->vendedorDeCuadros = null;
-        $this->conductorDeCuadros = null;
         $this->cuadros = self::CUADROS;
     }
 
@@ -252,34 +226,18 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Ver" de un cuadro: las tarjetas de ese día (y esa bodega), con los
-     * filtros de siempre (Fecha en Pendiente y Por imprimir; en Impreso y
-     * Cargado, su manifiesto o, si no tiene, Facturada el).
+     * "Ver" de un cuadro: las tarjetas de ese manifiesto, con los filtros de
+     * siempre (Manifiesto, y lo escogido arriba de los cuadros).
      */
-    public function verDia(string $dia, int|string $bodega, int|string|null $manifiesto = null): void
+    public function verManifiesto(int|string $manifiesto): void
     {
-        $dia = Periodo::dia($dia);
-
-        if ($dia === null || ! $this->tieneVistaPorDia()) {
+        if (! is_numeric($manifiesto) || ! $this->tieneVistaPorManifiesto()) {
             return;
         }
 
         $filtros = $this->tableFilters ?? [];
-
-        if (in_array($this->activeTab, [EstadoPedido::Impreso->value, self::CARGADO], true)) {
-            if (is_numeric($manifiesto)) {
-                $filtros['manifiesto'] = ['value' => (string) $manifiesto];
-                $filtros['facturada'] = ['el' => null];
-            } else {
-                $filtros['facturada'] = ['el' => $dia];
-            }
-        } else {
-            $filtros['fecha'] = ['desde' => $dia, 'hasta' => $dia];
-        }
-
-        if (Acceso::veTodo() && is_numeric($bodega)) {
-            $filtros['bodega_id'] = ['value' => (string) $bodega];
-        }
+        $filtros['manifiesto'] = ['value' => (string) $manifiesto];
+        unset($filtros['fecha'], $filtros['facturada']);
 
         // Lo escogido arriba de los cuadros pasa a los filtros de la tabla.
         $filtro = $this->filtroDeCuadros();
@@ -292,56 +250,95 @@ class ListPedidos extends ListRecords
             $filtros['ruta'] = ['value' => (string) $filtro->ruta];
         }
 
-        if ($filtro->conductor !== null) {
-            $filtros['conductor'] = ['value' => (string) $filtro->conductor];
-        }
-
         $this->tableFilters = $filtros;
         $this->vista = 'lista';
         $this->updatedTableFilters();
     }
 
     /**
-     * "Imprimir las N" de un cuadro de Por imprimir: todos los de ese día y
-     * esa bodega, como original, una por página, después de ver cómo van a salir.
+     * "Imprimir las N" de un cuadro de Validado: todos los de ese manifiesto,
+     * como original, una por página, después de ver cómo van a salir.
      */
-    public function imprimirDiaAction(): Action
+    public function imprimirManifiestoAction(): Action
     {
         return ImprimirPedidoAction::conVistaPreviaDeVarias(
-            Action::make('imprimirDia')
+            Action::make('imprimirManifiesto')
                 ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
-                ->modalHeading(fn (array $arguments): string => $this->tituloDelDia($arguments))
+                ->modalHeading(fn (array $arguments): string => $this->tituloDeImprimir($arguments))
                 ->fillForm(fn (array $arguments): array => [
-                    'ids'   => implode(',', $this->idsDelDia($arguments)),
-                    'papel' => FormatoFactura::para(null, Bodega::query()->find((int) ($arguments['bodega'] ?? 0)))->value,
+                    'ids'   => implode(',', $this->porImprimirDelManifiesto($arguments)),
+                    'papel' => FormatoFactura::para(null, $this->manifiesto($arguments)?->bodega)->value,
                 ])
                 ->action(function (array $data, array $arguments): void {
-                    ImprimirPedidoAction::ejecutar($this, $this->idsDelDia($arguments), ModoImpresion::Originales, ImprimirPedidoAction::papel($data['papel'] ?? null));
+                    ImprimirPedidoAction::ejecutar($this, $this->porImprimirDelManifiesto($arguments), ModoImpresion::Originales, ImprimirPedidoAction::papel($data['papel'] ?? null));
                 }),
         );
     }
 
     /**
-     * "Validar las N" de un cuadro de Pendiente: todos los de ese día y esa
-     * bodega, del más viejo al más nuevo, como si se validara cada uno sin
-     * cambiar nada (ValidarVariosAction).
+     * "Validar los N" de un cuadro de Pendiente: todos los de ese manifiesto,
+     * del más viejo al más nuevo, como si se validara cada uno sin cambiar
+     * nada (ValidarVariosAction).
      */
-    public function validarDiaAction(): Action
+    public function validarManifiestoAction(): Action
     {
-        return ValidarVariosAction::modal(Action::make('validarDia'))
+        return ValidarVariosAction::modal(Action::make('validarManifiesto'))
             ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
             ->modalHeading(fn (array $arguments): string => $this->tituloDeValidar($arguments))
-            ->modalDescription(fn (array $arguments): string => ValidarVariosAction::descripcion($this->pendientesDelDia($arguments)))
-            ->schema(fn (array $arguments): array => ValidarVariosAction::schema($this->pendientesDelDia($arguments)))
+            ->modalDescription(fn (array $arguments): string => ValidarVariosAction::descripcion($this->pendientesDelManifiesto($arguments)))
+            ->schema(fn (array $arguments): array => ValidarVariosAction::schema($this->pendientesDelManifiesto($arguments)))
             ->action(function (array $data, array $arguments): void {
-                ValidarVariosAction::ejecutar($this->pendientesDelDia($arguments), $data);
+                ValidarVariosAction::ejecutar($this->pendientesDelManifiesto($arguments), $data);
+            });
+    }
+
+    /**
+     * "Hoja de alisto" de un cuadro de Pendiente: lo que se saca de la bodega
+     * para los pedidos de ese manifiesto, para apartarlo antes de validar.
+     */
+    public function alistoManifiestoAction(): Action
+    {
+        return HojaDeAlistoAction::modal(Action::make('alistoManifiesto'))
+            ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
+            ->modalHeading(fn (array $arguments): string => (count($this->pendientesDelManifiesto($arguments)) === 1 ? 'Hoja de alisto del pedido' : 'Hoja de alisto de los '.count($this->pendientesDelManifiesto($arguments)).' pedidos').$this->delManifiesto($arguments))
+            ->modalContent(fn (array $arguments): Hoja => HojaDeAlistoAction::vista($this->pendientesDelManifiesto($arguments)));
+    }
+
+    /**
+     * "Liquidar" de un cuadro de Impreso: abre la liquidación del manifiesto
+     * (un solo cuadre: lo entregado, lo que no y el dinero). Si le faltan
+     * pedidos por validar o imprimir, lo dice y no la abre.
+     */
+    public function liquidarManifiestoAction(): Action
+    {
+        return Action::make('liquidarManifiesto')
+            ->visible(fn (): bool => Gate::allows('create', Carga::class))
+            ->action(function (array $arguments): void {
+                $usuario = Acceso::usuario();
+                $manifiesto = $this->manifiesto($arguments);
+
+                if ($usuario === null || $manifiesto === null) {
+                    Notification::make()->title('No se encontró el manifiesto')->danger()->send();
+
+                    return;
+                }
+
+                try {
+                    $liquidacion = app(LiquidacionDelManifiesto::class)->preparar($manifiesto, $usuario);
+                } catch (ReglaNegocioException $e) {
+                    Notification::make()->title($e->getMessage())->warning()->send();
+
+                    return;
+                }
+
+                $this->redirect(CargaResource::getUrl('liquidar', ['record' => $liquidacion]));
             });
     }
 
     /**
      * "Imprimir" de una orden de cambio (o "Imprimir las N", argumento ids):
-     * las marca impresas (pasan a Impreso, listas para subirse a la carga) y
-     * se imprimen sin salir de la página. En Impreso, "Reimprimir" saca una
+     * las marca impresas (salen de la bodega y van con el manifiesto de hoy)
+     * y se imprimen sin salir de la página. En Impreso, "Reimprimir" saca una
      * copia.
      */
     public function imprimirCambiosAction(): Action
@@ -356,7 +353,13 @@ class ListPedidos extends ListRecords
                     return;
                 }
 
-                $impresas = app(OrdenesDeCambio::class)->imprimir($ids, $usuario);
+                try {
+                    $impresas = app(OrdenesDeCambio::class)->imprimir($ids, $usuario);
+                } catch (ReglaNegocioException $e) {
+                    Notification::make()->title('No se imprimió')->body($e->getMessage())->danger()->send();
+
+                    return;
+                }
 
                 if ($impresas === []) {
                     Notification::make()->title('No se encontró la orden de cambio')->danger()->send();
@@ -369,26 +372,14 @@ class ListPedidos extends ListRecords
 
                 Notification::make()
                     ->title(count($impresas) === 1 ? 'Orden de cambio enviada a imprimir' : count($impresas).' órdenes de cambio enviadas a imprimir')
-                    ->body('Quedan en Impreso, por cargar: se escogen al armar la carga. El cliente firma al recibir.')
+                    ->body('Van con el manifiesto de hoy: salen en sus hojas y el cliente firma al recibir.')
                     ->success()
                     ->send();
             });
     }
 
     /**
-     * "Hoja de alisto" de un cuadro de Pendiente: lo que se saca de la bodega
-     * para los pedidos de ese día, para apartarlo antes de validar.
-     */
-    public function alistoDiaAction(): Action
-    {
-        return HojaDeAlistoAction::modal(Action::make('alistoDia'))
-            ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
-            ->modalHeading(fn (array $arguments): string => (count($this->pendientesDelDia($arguments)) === 1 ? 'Hoja de alisto del pedido' : 'Hoja de alisto de los '.count($this->pendientesDelDia($arguments)).' pedidos').$this->delDia($arguments))
-            ->modalContent(fn (array $arguments): Hoja => HojaDeAlistoAction::vista($this->pendientesDelDia($arguments)));
-    }
-
-    /**
-     * "Hojas" de un cuadro de Impreso o Cargado (argumento manifiesto): la
+     * "Hojas" de un cuadro de Impreso o Liquidado (argumento manifiesto): la
      * sublista de productos, la de facturas (de todo el manifiesto, de una
      * ruta o de un vendedor) y el resumen para cuadrar, en un modal con la
      * hoja como papel y "Imprimir o guardar PDF".
@@ -451,104 +442,6 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Cargar camión" de Impresos, con uno o varios días de una bodega
-     * (argumentos dias y bodega): cuántas facturas lleva de cada día (las
-     * que todavía se pueden cargar), quién sale y la fecha, y
-     * Guardar carga, que la arma con todas y abre la carga con lo que lleva.
-     * "Escoger una por una" abre Nueva carga con esos días marcados.
-     */
-    public function cargarDiasAction(): Action
-    {
-        return Action::make('cargarDias')
-            ->visible(fn (): bool => Gate::allows('create', Carga::class))
-            ->modalHeading(fn (array $arguments): string => $this->tituloDeLaCarga($arguments))
-            ->modalIcon(Heroicon::OutlinedTruck)
-            ->modalWidth(Width::TwoExtraLarge)
-            ->fillForm(fn (array $arguments): array => [
-                'fecha'   => max(today()->toDateString(), $this->paraCargar($arguments)['hasta'] ?? today()->toDateString()),
-                'cambios' => $this->paraCargar($arguments)['marcados'],
-            ])
-            ->schema(function (array $arguments): array {
-                $carga = $this->paraCargar($arguments);
-
-                return [
-                    View::make('filament.pedidos.cargar-dias')->viewData(['carga' => $carga]),
-                    Grid::make(['default' => 1, 'sm' => 2])
-                        ->visible($carga['cuantas'] > 0)
-                        ->schema([
-                            Select::make('repartidor_id')
-                                ->label('Quién sale')
-                                ->options(CargaForm::repartidores($carga['bodega']))
-                                ->searchable()
-                                ->required()
-                                ->helperText('Lleva la mercadería y regresa con el dinero para la liquidación.'),
-                            DatePicker::make('fecha')
-                                ->label('Fecha de salida')
-                                ->minDate($carga['hasta'])
-                                ->maxDate(today()->addDays(2)->toDateString())
-                                ->required(),
-                        ]),
-                    CheckboxList::make('cambios')
-                        ->label('Cambios por entregar que lleva')
-                        ->helperText('Vienen marcados los de las rutas de estas facturas. Salen de la bodega al guardar la carga y van en la hoja de carga.')
-                        ->options($carga['cambios'])
-                        ->descriptions($carga['notas'])
-                        ->visible($carga['cuantas'] > 0 && $carga['cambios'] !== [])
-                        ->bulkToggleable(),
-                ];
-            })
-            ->modalSubmitActionLabel('Guardar carga')
-            ->modalSubmitAction(fn (Action $action, array $arguments): Action => $action->visible($this->paraCargar($arguments)['cuantas'] > 0))
-            ->extraModalFooterActions(fn (array $arguments): array => [
-                Action::make('escogerUnaPorUna')
-                    ->label('Escoger una por una')
-                    ->color('gray')
-                    ->icon(Heroicon::OutlinedListBullet)
-                    ->visible($this->paraCargar($arguments)['cuantas'] > 0)
-                    ->url(CargaResource::getUrl('create', array_filter([
-                        'dias'     => implode(',', $this->paraCargar($arguments)['dias']),
-                        'bodega'   => $this->paraCargar($arguments)['bodega'],
-                        'ruta'     => $this->filtroDeCuadros()->ruta,
-                        'vendedor' => $this->filtroDeCuadros()->vendedor,
-                    ], fn (mixed $valor): bool => $valor !== null))),
-            ])
-            ->action(function (array $data, array $arguments, Action $action): void {
-                $usuario = Acceso::usuario() ?? abort(403);
-                $carga = $this->paraCargar($arguments);
-                $fecha = max(Periodo::dia($data['fecha'] ?? null) ?? today()->toDateString(), $carga['hasta'] ?? today()->toDateString());
-                $facturas = $carga['bodega'] === null ? [] : CargaForm::deLosDias($carga['bodega'], $carga['dias'], $fecha, $this->filtroDeCuadros())->modelKeys();
-
-                if ($facturas === []) {
-                    Notification::make()->title('Esos manifiestos ya no tienen facturas para cargar.')->warning()->send();
-                    $action->halt();
-                }
-
-                try {
-                    $nueva = app(ArmarCarga::class)->ejecutar(null, [
-                        'bodega_id'     => (int) $carga['bodega'],
-                        'fecha'         => $fecha,
-                        'repartidor_id' => (int) ($data['repartidor_id'] ?? 0),
-                        'facturas'      => array_map(intval(...), $facturas),
-                        'cambios'       => CargaForm::ids($data['cambios'] ?? null),
-                    ], $usuario);
-                } catch (ReglaNegocioException $e) {
-                    Notification::make()->title($e->getMessage())->danger()->send();
-                    $action->halt();
-
-                    return;
-                }
-
-                Notification::make()
-                    ->title("Carga {$nueva->numero()} lista: sale con ".lempiras($nueva->total_carga))
-                    ->body('Abajo está lo que lleva, producto por producto. Imprima la hoja de carga para ir marcando.')
-                    ->success()
-                    ->send();
-
-                $this->redirect(CargaResource::getUrl('view', ['record' => $nueva]));
-            });
-    }
-
-    /**
      * Bodega y administración no llevan texto: las pestañas ya dicen cuántos
      * hay de cada uno. El vendedor no tiene pestañas: cuántos tiene por
      * validar y por cuánto (sin ninguno, lo explica la lista vacía).
@@ -583,17 +476,17 @@ class ListPedidos extends ListRecords
 
         $tabs = [];
 
-        // Las órdenes de cambio cuentan con los pedidos: por imprimir, por cargar (Impreso) y en ruta (Cargado).
+        // Las órdenes de cambio cuentan con los pedidos: por imprimir (Validado) y por entregar (Impreso).
         $usuario = Acceso::usuario();
         $ordenes = fn (string $cuales): int => $usuario === null ? 0 : OrdenesDeCambio::de($usuario, $cuales)->count();
 
         foreach (EstadoPedido::cases() as $estado) {
             $filtro = fn (Builder $query): Builder => $estado === EstadoPedido::Impreso
-                ? self::impresos($query, cargados: false)
+                ? self::impresos($query, liquidados: false)
                 : $query->where('estado', $estado);
             $cantidad = $filtro(PedidoResource::getEloquentQuery())->count() + match ($estado) {
                 EstadoPedido::PorImprimir => $ordenes(OrdenesDeCambio::POR_IMPRIMIR),
-                EstadoPedido::Impreso     => $ordenes(OrdenesDeCambio::POR_CARGAR),
+                EstadoPedido::Impreso     => $ordenes(OrdenesDeCambio::POR_ENTREGAR),
                 default                   => 0,
             };
 
@@ -602,14 +495,14 @@ class ListPedidos extends ListRecords
                 ->badgeColor($estado->getColor())
                 ->modifyQueryUsing($filtro);
 
-            // Después de Impreso, los que ya van en una carga.
+            // Después de Impreso, los que ya se entregaron.
             if ($estado === EstadoPedido::Impreso) {
-                $cargados = self::impresos(PedidoResource::getEloquentQuery(), cargados: true)->count() + $ordenes(OrdenesDeCambio::EN_RUTA);
+                $liquidados = self::impresos(PedidoResource::getEloquentQuery(), liquidados: true)->count();
 
-                $tabs[self::CARGADO] = Tab::make('Cargado')
-                    ->badge($cargados > 0 ? (string) $cargados : null)
+                $tabs[self::LIQUIDADO] = Tab::make('Liquidado')
+                    ->badge($liquidados > 0 ? (string) $liquidados : null)
                     ->badgeColor('primary')
-                    ->modifyQueryUsing(fn (Builder $query): Builder => self::impresos($query, cargados: true));
+                    ->modifyQueryUsing(fn (Builder $query): Builder => self::impresos($query, liquidados: true));
             }
         }
 
@@ -619,27 +512,28 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * Los impresos que faltan de cargar en el camión (Impreso) o los que ya
-     * van en una carga, ya se entregaron o su día ya salió en su ruta
-     * (Cargado), con la misma regla de la carga (FacturasParaCargar). Las
-     * ventas en bodega que el cliente se llevó no van en ninguna de las dos:
-     * no pasan por el camión (se ven en Todos, con "Se lo llevó").
+     * Los impresos que faltan de liquidar (Impreso) o los que ya se
+     * entregaron (Liquidado: su manifiesto se liquidó, o una carga de
+     * antes), con la misma regla de la liquidación
+     * (LiquidacionDelManifiesto::porLiquidar). Las ventas en bodega que el
+     * cliente se llevó no van en ninguna de las dos: no van en camión (se
+     * ven en Todos, con "Se lo llevó").
      *
      * @param Builder<Pedido> $query
      *
      * @return Builder<Pedido>
      */
-    public static function impresos(Builder $query, bool $cargados): Builder
+    public static function impresos(Builder $query, bool $liquidados): Builder
     {
-        $paraCargar = FacturasParaCargar::paraCargar()->select('facturas.pedido_id');
+        $porLiquidar = LiquidacionDelManifiesto::porLiquidar()->select('facturas.pedido_id');
 
         return $query
             ->where('pedidos.estado', EstadoPedido::Impreso)
             ->where('pedidos.se_lo_lleva', false)
             ->when(
-                $cargados,
-                fn (Builder $q): Builder => $q->whereNotIn('pedidos.id', $paraCargar),
-                fn (Builder $q): Builder => $q->whereIn('pedidos.id', $paraCargar),
+                $liquidados,
+                fn (Builder $q): Builder => $q->whereNotIn('pedidos.id', $porLiquidar),
+                fn (Builder $q): Builder => $q->whereIn('pedidos.id', $porLiquidar),
             );
     }
 
@@ -682,156 +576,58 @@ class ListPedidos extends ListRecords
      *
      * @return array<string, mixed>
      */
-    private function datosPorDia(): array
+    private function datosPorManifiesto(): array
     {
         $usuario = Acceso::usuario();
         $porValidar = $this->activeTab === EstadoPedido::Pendiente->value;
-        $cargados = $this->activeTab === self::CARGADO;
-        $impresos = $cargados || $this->activeTab === EstadoPedido::Impreso->value;
-        $porDia = $this->esPorDia();
-        $cargar = $impresos && ! $cargados && $porDia && Gate::allows('create', Carga::class);
+        $liquidados = $this->activeTab === self::LIQUIDADO;
+        $impresos = $liquidados || $this->activeTab === EstadoPedido::Impreso->value;
+        $porManifiesto = $this->esPorManifiesto();
         $cuadros = ['dias' => [], 'hayMas' => false];
 
         $filtro = $this->filtroDeCuadros();
 
-        // Impreso: los días que tienen facturas por cargar; Cargado: los que tienen cargadas.
-        if ($porDia && $usuario !== null) {
+        if ($porManifiesto && $usuario !== null) {
             $cuadros = match (true) {
-                $impresos   => DiasDeFacturacion::impresas($usuario, $this->cuadros, $cargados, $filtro),
+                $impresos   => DiasDeFacturacion::impresas($usuario, $this->cuadros, $liquidados, $filtro),
                 $porValidar => DiasDeFacturacion::pendientes($usuario, $this->cuadros, $filtro),
                 default     => DiasDeFacturacion::porImprimir($usuario, $this->cuadros, $filtro),
             };
         }
 
         return [
-            'filtros'         => $porDia ? $this->opcionesDeCuadros() : null,
+            'filtros'         => $porManifiesto ? $this->opcionesDeCuadros() : null,
             'filtro'          => $filtro,
             'filtrando'       => ! $filtro->vacio(),
             'nombreDelFiltro' => $this->nombreDelFiltro(),
-            'porDia'          => $porDia,
+            'porDia'          => $porManifiesto,
             'porValidar'      => $porValidar,
             'impresos'        => $impresos,
-            'cargados'        => $cargados,
+            'liquidados'      => $liquidados,
             'dias'            => $cuadros['dias'],
             'hayMas'          => $cuadros['hayMas'],
             'veTodo'          => Acceso::veTodo(),
             'imprime'         => Acceso::puede('Validar:Pedido'),
             'resumen'         => Gate::allows('viewAny', Factura::class),
-            'cargar'          => $cargar,
+            'liquida'         => $impresos && ! $liquidados && Gate::allows('create', Carga::class),
+            'verLiquidacion'  => Gate::allows('viewAny', Carga::class),
             'valida'          => Acceso::puede('Validar:Pedido'),
         ];
     }
 
     /**
-     * Lo que lleva "Cargar camión" con los días escogidos (argumentos dias y
-     * bodega; al encargado, siempre su bodega): los días que se pueden
-     * cargar, cuántas facturas de cada uno y cuánto suman.
-     *
-     * @param array<string, mixed> $arguments
-     *
-     * @return array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>, cambios: array<int, string>, notas: array<int, string>, marcados: list<string>, filtro: string|null}
-     */
-    private function paraCargar(array $arguments): array
-    {
-        $clave = md5((string) json_encode([$arguments['dias'] ?? null, $arguments['bodega'] ?? null, $this->filtroDeCuadros()]));
-
-        return $this->yaCalculadas[$clave] ??= $this->calcularParaCargar($arguments);
-    }
-
-    /**
-     * @param array<string, mixed> $arguments
-     *
-     * @return array{bodega: int|null, nombre: string, dias: list<string>, hasta: string|null, cuantas: int, total: float, porDia: list<array{dia: string, titulo: string, cuantas: int, total: float}>, cambios: array<int, string>, notas: array<int, string>, marcados: list<string>, filtro: string|null}
-     */
-    private function calcularParaCargar(array $arguments): array
-    {
-        $usuario = Acceso::usuario();
-        $pedida = $arguments['bodega'] ?? null;
-        $bodega = $usuario?->veTodasLasBodegas() ? (is_numeric($pedida) ? (int) $pedida : null) : $usuario?->bodega_id;
-        $dias = [];
-
-        foreach (is_array($arguments['dias'] ?? null) ? $arguments['dias'] : [] as $valor) {
-            $dia = Periodo::dia($valor);
-
-            if ($dia !== null) {
-                $dias[$dia] = $dia;
-            }
-        }
-
-        ksort($dias);
-        $dias = array_values($dias);
-        $facturas = $bodega === null ? new Collection : CargaForm::deLosDias($bodega, $dias, null, $this->filtroDeCuadros());
-        /** @var array<string, string> $manifiestos */
-        $manifiestos = $bodega === null || $dias === [] ? [] : Manifiesto::query()
-            ->where('bodega_id', $bodega)
-            ->whereIn('fecha', $dias)
-            ->get(['fecha', 'codigo'])
-            ->mapWithKeys(fn (Manifiesto $manifiesto): array => [$manifiesto->fecha->toDateString() => $manifiesto->codigo])
-            ->all();
-        $porDia = [];
-
-        foreach ($dias as $dia) {
-            $delDia = $facturas->filter(fn (Factura $factura): bool => $factura->fecha_emision->toDateString() === $dia);
-            $porDia[] = [
-                'dia'     => $dia,
-                'titulo'  => implode(' · ', array_filter([$manifiestos[$dia] ?? null, mb_ucfirst(Carbon::parse($dia)->translatedFormat('l d/m/Y'))])),
-                'cuantas' => $delDia->count(),
-                'total'   => round((float) $delDia->sum('total'), 2),
-            ];
-        }
-
-        // Los cambios por entregar de la bodega; marcados, los de las rutas de esas facturas.
-        $cambios = $bodega === null ? new Collection : Reposiciones::paraCarga($bodega);
-        $marcados = $bodega === null || $facturas->isEmpty() ? [] : CargaForm::cambiosDeLasRutas($bodega, $facturas)->map(fn (Reposicion $cambio): string => (string) $cambio->id)->values()->all();
-
-        return [
-            'bodega'   => $bodega,
-            'nombre'   => $bodega === null ? '' : (string) Bodega::query()->whereKey($bodega)->value('nombre'),
-            'dias'     => $dias,
-            'hasta'    => $dias === [] ? null : max($dias),
-            'cuantas'  => $facturas->count(),
-            'total'    => round((float) $facturas->sum('total'), 2),
-            'porDia'   => $porDia,
-            'cambios'  => $cambios->mapWithKeys(fn (Reposicion $cambio): array => [$cambio->id => $cambio->etiqueta()])->all(),
-            'notas'    => $cambios->filter(fn (Reposicion $cambio): bool => $cambio->nota !== null)->mapWithKeys(fn (Reposicion $cambio): array => [$cambio->id => (string) $cambio->nota])->all(),
-            'marcados' => $marcados,
-            'filtro'   => $this->nombreDelFiltro(),
-        ];
-    }
-
-    /**
-     * "Cargar camión · MAN-COP-00012 · Miércoles 18/11/2026" o "Cargar
-     * camión · 3 manifiestos · OCOTEPEQUE".
-     *
-     * @param array<string, mixed> $arguments
-     */
-    private function tituloDeLaCarga(array $arguments): string
-    {
-        $carga = $this->paraCargar($arguments);
-        $dias = count($carga['dias']);
-
-        return 'Cargar camión'
-            .($dias === 1 ? ' · '.$carga['porDia'][0]['titulo'] : ' · '.$dias.' manifiestos')
-            .($carga['filtro'] === null ? '' : ' · '.$carga['filtro'])
-            .(Acceso::veTodo() && $carga['nombre'] !== '' ? ' · '.$carga['nombre'] : '');
-    }
-
-    /**
      * Lo escogido arriba de los cuadros, solo lo que aplica a la pestaña: la
-     * bodega (administración), el vendedor, la ruta (Impreso y Cargado) y el
-     * conductor (Cargado).
+     * bodega (administración), el vendedor y la ruta (Impreso y Liquidado).
      */
     private function filtroDeCuadros(): FiltroDeCuadros
     {
         $numero = fn (?string $valor): ?int => $valor !== null && ctype_digit($valor) ? (int) $valor : null;
-        $cargados = $this->activeTab === self::CARGADO;
-        $impresos = $cargados || $this->activeTab === EstadoPedido::Impreso->value;
+        $impresos = in_array($this->activeTab, [EstadoPedido::Impreso->value, self::LIQUIDADO], true);
 
         return new FiltroDeCuadros(
             bodega: Acceso::veTodo() ? $numero($this->bodegaDeCuadros) : null,
             ruta: $impresos ? $numero($this->rutaDeCuadros) : null,
             vendedor: $numero($this->vendedorDeCuadros),
-            conductor: $cargados ? $numero($this->conductorDeCuadros) : null,
         );
     }
 
@@ -845,7 +641,6 @@ class ListPedidos extends ListRecords
         $partes = array_filter([
             $filtro->ruta === null ? null : ($opciones['rutas'][$filtro->ruta] ?? null),
             $filtro->vendedor === null ? null : ($opciones['vendedores'][$filtro->vendedor] ?? null),
-            $filtro->conductor === null ? null : 'Conductor '.($opciones['conductores'][$filtro->conductor] ?? $filtro->conductor),
         ]);
 
         return $partes === [] ? null : implode(' · ', $partes);
@@ -853,10 +648,10 @@ class ListPedidos extends ListRecords
 
     /**
      * Las opciones de arriba de los cuadros: las bodegas (administración) y,
-     * de la bodega escogida (o de la suya), las rutas, los vendedores con
-     * pedidos y los conductores que han salido con una carga.
+     * de la bodega escogida (o de la suya), las rutas y los vendedores con
+     * pedidos.
      *
-     * @return array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>, conductores: array<int, string>}
+     * @return array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>}
      */
     private function opcionesDeCuadros(): array
     {
@@ -867,7 +662,7 @@ class ListPedidos extends ListRecords
         $usuario = Acceso::usuario();
 
         if ($usuario === null) {
-            return $this->opcionesDeCuadros = ['bodegas' => [], 'rutas' => [], 'vendedores' => [], 'conductores' => []];
+            return $this->opcionesDeCuadros = ['bodegas' => [], 'rutas' => [], 'vendedores' => []];
         }
 
         $veTodo = $usuario->veTodasLasBodegas();
@@ -893,66 +688,55 @@ class ListPedidos extends ListRecords
                 ->get(['id', 'name', 'codigo'])
                 ->mapWithKeys(fn (User $u): array => [$u->id => $persona($u)])
                 ->all(),
-            'conductores' => User::query()
-                ->whereIn('id', Carga::query()->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega))->select('repartidor_id'))
-                ->orderBy('name')
-                ->get(['id', 'name', 'codigo'])
-                ->mapWithKeys(fn (User $u): array => [$u->id => $persona($u)])
-                ->all(),
         ];
     }
 
-    private function tieneVistaPorDia(): bool
+    private function tieneVistaPorManifiesto(): bool
     {
-        return in_array($this->activeTab, self::POR_DIA, true);
+        return in_array($this->activeTab, self::POR_MANIFIESTO, true);
     }
 
-    private function esPorDia(): bool
+    private function esPorManifiesto(): bool
     {
-        return $this->tieneVistaPorDia() && $this->vista !== 'lista';
+        return $this->tieneVistaPorManifiesto() && $this->vista !== 'lista';
     }
 
     /**
-     * Los pedidos de un cuadro de Por imprimir (argumentos dia y bodega).
+     * Los pedidos validados de un cuadro (argumento manifiesto).
      *
      * @param array<string, mixed> $arguments
      *
      * @return list<int>
      */
-    private function idsDelDia(array $arguments): array
+    private function porImprimirDelManifiesto(array $arguments): array
     {
         $usuario = Acceso::usuario();
-        $dia = Periodo::dia($arguments['dia'] ?? null);
-        $bodega = $arguments['bodega'] ?? null;
+        $manifiesto = $this->manifiesto($arguments);
 
-        if ($usuario === null || $dia === null || ! is_numeric($bodega)) {
+        if ($usuario === null || $manifiesto === null) {
             return [];
         }
 
-        return DiasDeFacturacion::idsPorImprimir($usuario, $dia, (int) $bodega, $this->filtroDeCuadros());
+        return DiasDeFacturacion::idsPorImprimir($usuario, $manifiesto->id, $this->filtroDeCuadros());
     }
 
     /**
-     * "Imprimir las 12 facturas del martes 18 de noviembre de 2026" (y la
-     * bodega, para administración).
+     * "Imprimir las 12 facturas · MAN-COP-00012 · martes 18 de noviembre de
+     * 2026" (y la bodega, para administración).
      *
      * @param array<string, mixed> $arguments
      */
-    private function tituloDelDia(array $arguments): string
+    private function tituloDeImprimir(array $arguments): string
     {
-        $cuantas = count($this->idsDelDia($arguments));
-        $dia = Periodo::dia($arguments['dia'] ?? null);
-        $bodega = $arguments['bodega'] ?? null;
+        $cuantas = count($this->porImprimirDelManifiesto($arguments));
 
-        return ($cuantas === 1 ? 'Imprimir la factura' : "Imprimir las {$cuantas} facturas")
-            .($dia === null ? '' : ' del '.ResumenDelDia::fechaLarga($dia))
-            .(Acceso::veTodo() && is_numeric($bodega) ? ' · '.(string) Bodega::query()->whereKey((int) $bodega)->value('nombre') : '');
+        return ($cuantas === 1 ? 'Imprimir la factura' : "Imprimir las {$cuantas} facturas").$this->delManifiesto($arguments);
     }
 
     /**
-     * Los que están Por imprimir en la tabla (con filtros y búsqueda). La
-     * tabla ya muestra solo lo de su bodega (o todo a administración), así
-     * que basta con que pueda validar/imprimir.
+     * Los que están Validados en la tabla (con filtros y búsqueda). La tabla
+     * ya muestra solo lo de su bodega (o todo a administración), así que
+     * basta con que pueda validar/imprimir.
      *
      * @return list<int>
      */
@@ -996,55 +780,58 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * Los pendientes de un cuadro (argumentos dia y bodega).
+     * Los pendientes de un cuadro (argumento manifiesto).
      *
      * @param array<string, mixed> $arguments
      *
      * @return list<int>
      */
-    private function pendientesDelDia(array $arguments): array
+    private function pendientesDelManifiesto(array $arguments): array
     {
         $usuario = Acceso::usuario();
-        $dia = Periodo::dia($arguments['dia'] ?? null);
-        $bodega = $arguments['bodega'] ?? null;
+        $manifiesto = $this->manifiesto($arguments);
 
-        if ($usuario === null || $dia === null || ! is_numeric($bodega)) {
+        if ($usuario === null || $manifiesto === null) {
             return [];
         }
 
-        return DiasDeFacturacion::idsPendientes($usuario, $dia, (int) $bodega, $this->filtroDeCuadros());
+        return DiasDeFacturacion::idsPendientes($usuario, $manifiesto->id, $this->filtroDeCuadros());
     }
 
     /**
-     * "Validar los 45 pedidos del jueves 26 de noviembre de 2026" (y la
-     * bodega, para administración).
+     * "Validar los 45 pedidos · MAN-COP-00012 · jueves 26 de noviembre de
+     * 2026" (y la bodega, para administración).
      *
      * @param array<string, mixed> $arguments
      */
     private function tituloDeValidar(array $arguments): string
     {
-        $cuantos = count($this->pendientesDelDia($arguments));
+        $cuantos = count($this->pendientesDelManifiesto($arguments));
 
-        return ($cuantos === 1 ? 'Validar el pedido' : "Validar los {$cuantos} pedidos").$this->delDia($arguments);
+        return ($cuantos === 1 ? 'Validar el pedido' : "Validar los {$cuantos} pedidos").$this->delManifiesto($arguments);
     }
 
     /**
-     * " del jueves 26 de noviembre de 2026" (y la bodega, para administración).
+     * " · MAN-COP-00012 · jueves 26 de noviembre de 2026" (y la bodega, para
+     * administración).
      *
      * @param array<string, mixed> $arguments
      */
-    private function delDia(array $arguments): string
+    private function delManifiesto(array $arguments): string
     {
-        $dia = Periodo::dia($arguments['dia'] ?? null);
-        $bodega = $arguments['bodega'] ?? null;
+        $manifiesto = $this->manifiesto($arguments);
 
-        return ($dia === null ? '' : ' del '.ResumenDelDia::fechaLarga($dia))
-            .(Acceso::veTodo() && is_numeric($bodega) ? ' · '.(string) Bodega::query()->whereKey((int) $bodega)->value('nombre') : '');
+        if ($manifiesto === null) {
+            return '';
+        }
+
+        return ' · '.$manifiesto->codigo.' · '.ResumenDelDia::fechaLarga($manifiesto->fecha->toDateString())
+            .(Acceso::veTodo() ? ' · '.$manifiesto->bodega->nombre : '');
     }
 
     /**
      * Las órdenes de cambio de la pestaña (arriba de los pedidos): por
-     * imprimir, por cargar (Impreso) o en ruta (Cargado).
+     * imprimir (Validado) o por entregar (Impreso), con su manifiesto.
      *
      * @return array{cuales: string, ordenes: list<array<string, mixed>>, imprime: bool}
      */
@@ -1057,22 +844,20 @@ class ListPedidos extends ListRecords
         $usuario = Acceso::usuario();
         $cuales = match ($this->activeTab) {
             EstadoPedido::PorImprimir->value => OrdenesDeCambio::POR_IMPRIMIR,
-            EstadoPedido::Impreso->value     => OrdenesDeCambio::POR_CARGAR,
-            self::CARGADO                    => OrdenesDeCambio::EN_RUTA,
+            EstadoPedido::Impreso->value     => OrdenesDeCambio::POR_ENTREGAR,
             default                          => null,
         };
         $ordenes = [];
 
         if ($usuario !== null && $cuales !== null && ! Acceso::esVendedor()) {
-            foreach (OrdenesDeCambio::de($usuario, $cuales)->with([...Reposiciones::DATOS, 'renglones.carga'])->limit(60)->get() as $orden) {
-                $enRuta = $orden->renglones->first(fn (CargaReposicion $renglon): bool => $renglon->estado === EntregaFactura::EnRuta);
+            foreach (OrdenesDeCambio::de($usuario, $cuales)->with([...Reposiciones::DATOS, 'manifiesto:id,codigo'])->limit(60)->get() as $orden) {
                 $factura = $orden->devolucion->factura;
 
                 $ordenes[] = [
                     'id'         => $orden->id,
                     'numero'     => (string) $orden->numero,
                     'fecha'      => $orden->created_at?->format('d/m/Y') ?? '',
-                    'carga'      => $enRuta?->carga->numero(),
+                    'manifiesto' => $orden->manifiesto?->codigo,
                     'cliente'    => $orden->cliente->nombre,
                     'municipio'  => $orden->cliente->municipio?->nombre,
                     'ruta'       => $orden->deRuta(),

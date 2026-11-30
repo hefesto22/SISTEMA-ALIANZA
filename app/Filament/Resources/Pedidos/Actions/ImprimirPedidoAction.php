@@ -142,7 +142,7 @@ final class ImprimirPedidoAction
             ->visible(fn (Component $livewire): bool => Acceso::puede('Validar:Pedido')
                 && ! in_array(data_get($livewire, 'activeTab'), [EstadoPedido::Pendiente->value, EstadoPedido::Anulado->value], true))
             ->modalHeading('Imprimir los pedidos marcados')
-            ->modalDescription('Los Por imprimir salen como original y los ya impresos como copia, una factura por página.')
+            ->modalDescription('Los validados salen como original y los ya impresos como copia, una factura por página.')
             ->modalSubmitActionLabel('Imprimir')
             ->modalWidth(Width::Large)
             ->fillForm(fn (): array => ['papel' => FormatoFactura::delUsuario(Acceso::usuario())->value])

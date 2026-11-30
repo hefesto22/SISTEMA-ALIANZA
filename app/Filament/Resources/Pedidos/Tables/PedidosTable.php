@@ -14,13 +14,10 @@ use App\Filament\Resources\Pedidos\Actions\ValidarDespachoAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
-use App\Models\Carga;
-use App\Models\CargaFactura;
 use App\Models\Cliente;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Ruta;
-use App\Models\User;
 use App\Support\Busqueda;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -48,7 +45,7 @@ use Livewire\Component;
  *
  * Botones según cómo va el pedido (para bodega y administración):
  *  - Pendiente: Ver · Validar
- *  - Por imprimir: Corregir · Imprimir (o Reimprimir)
+ *  - Validado: Corregir · Imprimir (o Reimprimir)
  *  - Impreso: Ver · Corregir
  * y el resto en "...". Al hacer clic en la tarjeta se abre Validar o
  * Corregir; si no le toca, se abre el pedido.
@@ -147,7 +144,7 @@ class PedidosTable
                         ->when($data['desde'] ?? null, fn (Builder $q, mixed $fecha): Builder => $q->whereDate('fecha', '>=', $fecha))
                         ->when($data['hasta'] ?? null, fn (Builder $q, mixed $fecha): Builder => $q->whereDate('fecha', '<=', $fecha)))
                     ->indicateUsing(fn (array $data): array => self::indicadoresDeFecha($data)),
-                // El "Ver" de un cuadro de Impresos: las de la factura emitida ese día.
+                // Las de la factura emitida ese día.
                 Filter::make('facturada')
                     ->schema([
                         DatePicker::make('el')->label('Facturada el'),
@@ -164,25 +161,13 @@ class PedidosTable
                         ? $query->where('pedidos.ruta_id', (int) $data['value'])
                         : $query)
                     ->visible(! $esVendedor),
-                // El que salió con la carga: los que llevó en alguna.
-                SelectFilter::make('conductor')
-                    ->label('Conductor')
-                    ->options(fn (): array => self::conductores())
-                    ->searchable()
-                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
-                        ? $query->whereHas('facturas', fn (Builder $f): Builder => $f->whereIn(
-                            'facturas.id',
-                            CargaFactura::query()->whereIn('carga_id', Carga::query()->where('repartidor_id', (int) $data['value'])->select('id'))->select('factura_id'),
-                        ))
-                        : $query)
-                    ->visible(! $esVendedor),
-                // El "Ver" de un cuadro de Impreso o Cargado: las de la factura vigente de ese manifiesto.
+                // El "Ver" de un cuadro: los pedidos de ese manifiesto.
                 SelectFilter::make('manifiesto')
                     ->label('Manifiesto')
                     ->options(fn (): array => self::manifiestos())
                     ->searchable()
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
-                        ? $query->whereHas('factura', fn (Builder $f): Builder => $f->where('manifiesto_id', (int) $data['value']))
+                        ? $query->where('pedidos.manifiesto_id', (int) $data['value'])
                         : $query)
                     ->visible(! $esVendedor),
             ])
@@ -304,27 +289,6 @@ class PedidosTable
     }
 
     /**
-     * Los que han salido con una carga de las bodegas que esta persona ve.
-     *
-     * @return array<int, string>
-     */
-    private static function conductores(): array
-    {
-        $usuario = Acceso::usuario();
-
-        if ($usuario === null) {
-            return [];
-        }
-
-        return User::query()
-            ->whereIn('id', Carga::query()->when(! $usuario->veTodasLasBodegas(), fn (Builder $q): Builder => $q->where('bodega_id', $usuario->bodega_id ?? 0))->select('repartidor_id'))
-            ->orderBy('name')
-            ->get(['id', 'name'])
-            ->mapWithKeys(fn (User $conductor): array => [$conductor->id => $conductor->name])
-            ->all();
-    }
-
-    /**
      * Los manifiestos de las bodegas que esta persona ve, del más nuevo al más
      * viejo: "MAN-COP-00012 · 18/11/2026".
      *
@@ -362,7 +326,7 @@ class PedidosTable
         return $query->where(function (Builder $q) use ($like, $search): void {
             $q->where('numero', 'ilike', $like)
                 ->orWhereHas('facturas', fn (Builder $f): Builder => $f->where('numero', 'ilike', $like))
-                ->orWhereHas('facturas.manifiesto', fn (Builder $m): Builder => $m->where('codigo', 'ilike', $like))
+                ->orWhereHas('manifiesto', fn (Builder $m): Builder => $m->where('codigo', 'ilike', $like))
                 ->orWhereHas('cliente', fn (Builder $c): Builder => Busqueda::en($c, ['clientes.nombre', 'clientes.propietario', 'clientes.codigo'], $search))
                 ->orWhereHas('vendedor', fn (Builder $v): Builder => Busqueda::en($v, ['users.name', 'users.codigo'], $search));
         });

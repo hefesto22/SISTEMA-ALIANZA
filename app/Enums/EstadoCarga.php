@@ -8,8 +8,9 @@ use Filament\Support\Contracts\HasColor;
 use Filament\Support\Contracts\HasLabel;
 
 /**
- * En ruta: el camión salió con sus facturas; se puede cambiar lo que lleva.
- * Liquidada: regresó y se cuadró el dinero; ya no cambia.
+ * Por liquidar (en_ruta): se empezó a liquidar el manifiesto (o, en las
+ * cargas de antes, el camión salió); todavía no se cuadra.
+ * Liquidada: se cuadró lo entregado y el dinero; ya no cambia.
  */
 enum EstadoCarga: string implements HasColor, HasLabel
 {
@@ -19,7 +20,7 @@ enum EstadoCarga: string implements HasColor, HasLabel
     public function getLabel(): string
     {
         return match ($this) {
-            self::EnRuta    => 'En ruta',
+            self::EnRuta    => 'Por liquidar',
             self::Liquidada => 'Liquidada',
         };
     }

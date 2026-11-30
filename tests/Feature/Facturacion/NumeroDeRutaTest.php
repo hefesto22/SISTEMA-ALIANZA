@@ -7,7 +7,6 @@ use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Enums\ModoImpresion;
 use App\Enums\Rol;
-use App\Filament\Resources\Cargas\Pages\CreateCarga;
 use App\Filament\Resources\Facturas\Pages\ListFacturas;
 use App\Filament\Resources\Rutas\Pages\ManageRutas;
 use App\Models\Bodega;
@@ -118,7 +117,7 @@ test('la factura dice el código de la ruta del pedido y queda fijo aunque despu
         ->assertDontSee('CO30');
 });
 
-test('en Facturas se ve y se filtra por ruta, y al cargar el camión salen por ruta', function (): void {
+test('en Facturas se ve y se filtra por ruta, y en la sublista del manifiesto salen por ruta', function (): void {
     $marlon = User::factory()->create(['bodega_id' => $this->bodega->id, 'name' => 'MARLON']);
     $marlon->assignRole(Rol::Vendedor->value);
     $centro = Cliente::factory()->create(['bodega_id' => $this->bodega->id]);
@@ -142,8 +141,8 @@ test('en Facturas se ve y se filtra por ruta, y al cargar el camión salen por r
         ->assertCanSeeTableRecords([$deUno])
         ->assertCanNotSeeTableRecords([$deDos]);
 
-    // En la carga, una tarjeta por ruta y vendedor, en orden de ruta.
-    Livewire::test(CreateCarga::class)
+    // En la sublista de facturas del manifiesto, por ruta, en orden de ruta.
+    $this->get(route('manifiestos.hoja', [$uno->manifiesto_id, 'facturas']))
         ->assertOk()
-        ->assertSeeInOrder(['CO7', 'MARLON', 'CO22']);
+        ->assertSeeInOrder(['Ruta CO7', 'MARLON', 'Ruta CO22']);
 });

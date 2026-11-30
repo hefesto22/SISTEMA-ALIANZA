@@ -17,12 +17,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Lo que sale en un camión un día y su liquidación al regresar.
+ * La liquidación de un manifiesto (App\Domain\Cargas\LiquidacionDelManifiesto):
+ * sus facturas (cada una entregada o no), las órdenes de cambio que iban con
+ * él y el dinero que regresó, con un solo cuadre. Desde el 2026-11-30 ya no
+ * se carga el camión en el sistema; las cargas de antes (sin manifiesto,
+ * con quién salió) se siguen viendo y se liquidan igual.
  *
- * Al salir: la bodega, la fecha, quién sale (lleva la mercadería y regresa
- * con el dinero; no tiene que ser el que vendió) y las facturas impresas que
- * lleva. La columna camion ya no se pide (queda vacía). El total de la carga es lo que debe regresar en dinero, menos
- * lo que no se entregó, lo que se entregó a crédito y lo devuelto.
+ * El total es lo que debe regresar en dinero, menos lo que no se entregó, lo
+ * que se entregó a crédito y lo devuelto.
  *
  * Al liquidar (App\Domain\Cargas\LiquidarCarga) se guardan las cifras:
  *   debe traer = entregado − a crédito − devuelto
@@ -31,8 +33,9 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property int $bodega_id
+ * @property int|null $manifiesto_id el que se liquida (las cargas de antes no tienen)
  * @property Carbon $fecha
- * @property int $repartidor_id
+ * @property int|null $repartidor_id quién salió (solo las cargas de antes)
  * @property string|null $camion
  * @property EstadoCarga $estado
  * @property float $total_carga
@@ -53,7 +56,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Bodega $bodega
- * @property-read User $repartidor
+ * @property-read Manifiesto|null $manifiesto
+ * @property-read User|null $repartidor
  * @property-read User|null $liquidador
  * @property-read Collection<int, CargaFactura> $renglones
  * @property-read Collection<int, Factura> $facturas
@@ -71,6 +75,7 @@ class Carga extends Model
     /** @var list<string> */
     protected $fillable = [
         'bodega_id',
+        'manifiesto_id',
         'fecha',
         'repartidor_id',
         'estado',
@@ -91,6 +96,7 @@ class Carga extends Model
     {
         return [
             'bodega_id'      => 'integer',
+            'manifiesto_id'  => 'integer',
             'repartidor_id'  => 'integer',
             'fecha'          => 'date',
             'estado'         => EstadoCarga::class,
@@ -118,7 +124,15 @@ class Carga extends Model
     }
 
     /**
-     * Quién sale en el camión y entrega.
+     * @return BelongsTo<Manifiesto, $this>
+     */
+    public function manifiesto(): BelongsTo
+    {
+        return $this->belongsTo(Manifiesto::class);
+    }
+
+    /**
+     * Quién salió en el camión (solo las cargas de antes).
      *
      * @return BelongsTo<User, $this>
      */
@@ -205,6 +219,17 @@ class Carga extends Model
     public function numero(): string
     {
         return sprintf('CAR-%06d', $this->id);
+    }
+
+    /**
+     * Cómo se nombra: el código del manifiesto que liquida ("MAN-COP-00067")
+     * o, si es una carga de antes, su número ("CAR-000123").
+     */
+    public function nombre(): string
+    {
+        $manifiesto = $this->manifiesto;
+
+        return $manifiesto === null ? $this->numero() : $manifiesto->codigo;
     }
 
     public function enRuta(): bool
