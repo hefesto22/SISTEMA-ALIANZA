@@ -15,7 +15,7 @@ use App\Enums\EstadoPedido;
 use App\Enums\Rol;
 use App\Enums\TipoDevolucion;
 use App\Enums\TipoMovimiento;
-use App\Exports\HojaReporte;
+use App\Exports\PlantillaConteo;
 use App\Filament\Pages\Kardex;
 use App\Filament\Resources\Bodegas\Pages\ManageBodegas;
 use App\Filament\Resources\Pedidos\Actions\LineasPedido;
@@ -87,8 +87,9 @@ function pedidoDelKardex(Bodega $bodega, User $vendedor, array $lineas): Pedido
 }
 
 /**
- * La plantilla de la bodega como se descarga, con «Contado» llenado en las
- * filas de esas presentaciones ([ID => lo contado]). Devuelve dónde quedó.
+ * La plantilla de la bodega como se descarga (un renglón por producto),
+ * llenada: [ID de la presentación => lo contado] va en «Unidades» si es la
+ * base, o en las «Cajas» de su caja. Devuelve dónde quedó.
  *
  * @param array<int, int|float|string> $contado
  */
@@ -99,12 +100,27 @@ function plantillaContada(Bodega $bodega, User $usuario, array $contado): string
 
     $libro = IOFactory::load($ruta);
     $hoja = $libro->getActiveSheet();
+    $celdas = $hoja->toArray(null, true, false, true);
+    // Título => letra de la columna (los títulos van en la fila 6).
+    $columna = array_flip(array_map(fn (mixed $titulo): string => (string) $titulo, $celdas[6]));
 
-    for ($fila = 1; $fila <= $hoja->getHighestRow(); $fila++) {
-        $id = $hoja->getCell("A{$fila}")->getValue();
+    foreach ($contado as $id => $valor) {
+        $presentacion = Presentacion::query()->findOrFail($id);
 
-        if (is_numeric($id) && array_key_exists((int) $id, $contado)) {
-            $hoja->setCellValue("H{$fila}", $contado[(int) $id]);
+        foreach ($celdas as $fila => $celda) {
+            if ($fila <= 6 || (int) $celda['A'] !== $presentacion->producto_id) {
+                continue;
+            }
+
+            $donde = $columna['Unidades'];
+
+            for ($k = 1; ! $presentacion->es_base && isset($columna[$k === 1 ? 'Caja' : "Caja {$k}"]); $k++) {
+                if ($celda[$columna[$k === 1 ? 'Caja' : "Caja {$k}"]] === $presentacion->sigla()) {
+                    $donde = $columna[$k === 1 ? 'Cajas' : "Cajas {$k}"];
+                }
+            }
+
+            $hoja->setCellValue($donde.$fila, $valor);
         }
     }
 
@@ -263,14 +279,15 @@ test('con stock infinito la compra y el conteo sí mueven la existencia; al apag
         ->and(MovimientoInventario::query()->where('pedido_id', $pedido->id)->pluck('cantidad')->all())->toBe([-2]);
 });
 
-test('la plantilla trae cada presentación con lo del sistema; llena, solo cambia lo contado y queda en el kárdex', function (): void {
+test('la plantilla trae un renglón por producto con su caja y lo del sistema; llena, solo cambia lo contado y queda en el kárdex', function (): void {
     app(AjustarExistencia::class)->ejecutar($this->bodega->id, $this->un, 3, $this->admin, 'antes');
 
-    // La caja primero; «Contado» vacío.
-    expect(array_map(fn (array $fila): array => [$fila[0], $fila[1], $fila[4], $fila[5], $fila[6], $fila[7]], ConteoDeInventario::plantilla($this->bodega)))->toBe([
-        [$this->cj12->id, 'J1', 'CJ12', 12, 0, null],
-        [$this->un->id, 'J1', 'UN', 1, 3, null],
-    ]);
+    // [ID, Código, Producto, Proveedor, En el sistema, Caja, Cajas (vacío), Unidades (vacío)].
+    expect(ConteoDeInventario::plantilla($this->bodega))->toBe([
+        'cajas' => 1,
+        'filas' => [[$this->jabon->id, 'J1', $this->jabon->descripcion, $this->jabon->proveedor->nombre, '3 UN', 'CJ12', null, null]],
+    ])
+        ->and(ConteoDeInventario::titulos(2))->toBe(['ID', 'Código', 'Producto', 'Proveedor', 'En el sistema', 'Caja', 'Cajas', 'Caja 2', 'Cajas 2', 'Unidades']);
 
     // Solo se contaron las cajas: las UN no se tocan.
     $leido = ConteoDeInventario::leer(plantillaContada($this->bodega, $this->admin, [$this->cj12->id => 5]), $this->bodega);
@@ -289,7 +306,13 @@ test('la plantilla trae cada presentación con lo del sistema; llena, solo cambi
         ->and([$ajuste->tipo, $ajuste->cantidad, $ajuste->existencia, $ajuste->nota, $ajuste->user_id])->toBe([TipoMovimiento::Ajuste, 5, 5, 'INVENTARIO INICIAL', $this->encargado->id]);
 });
 
-test('un Excel hecho aparte se reconoce por código y presentación, sin importar tildes ni mayúsculas', function (): void {
+test('un Excel hecho aparte se reconoce por código, con cajas y unidades o una fila por presentación, sin importar tildes ni mayúsculas', function (): void {
+    // Sin «Caja», «Cajas» es la caja más grande.
+    expect(ConteoDeInventario::leer(excelAparte([['Codigo', 'Producto', 'Cajas', 'Unidades'], ['j1', 'JABON', 4, '9']]), $this->bodega))->toBe([
+        ['presentacionId' => $this->cj12->id, 'contado' => 4, 'fila' => 2],
+        ['presentacionId' => $this->un->id, 'contado' => 9, 'fila' => 2],
+    ]);
+
     $ruta = excelAparte([
         ['Codigo', 'Descripcion', 'Presentacion', 'Contado'],
         ['j1', 'JABON', 'cj12', 8],
@@ -307,9 +330,11 @@ test('si algo del archivo no se entiende no se sube nada y dice qué fila', func
     $leer = fn (string $ruta, ?Bodega $bodega = null): Closure => fn () => ConteoDeInventario::leer($ruta, $bodega ?? $this->bodega);
 
     expect($leer(plantillaContada($this->bodega, $this->admin, [$this->cj12->id => 1]), $this->otra))->toThrow(ReglaNegocioException::class, 'es del conteo de la bodega COP')
-        ->and($leer(plantillaContada($this->bodega, $this->admin, [$this->cj12->id => -2, $this->un->id => 'doce'])))->toThrow(ReglaNegocioException::class, 'Fila 7: «-2» no es una cantidad')
-        ->and($leer(plantillaContada($this->bodega, $this->admin, [$this->un->id => 1.5])))->toThrow(ReglaNegocioException::class, '«1.5» no es una cantidad')
-        ->and($leer(plantillaContada($this->bodega, $this->admin, [])))->toThrow(ReglaNegocioException::class, 'no trae nada en «Contado»')
+        ->and($leer(plantillaContada($this->bodega, $this->admin, [$this->cj12->id => -2, $this->un->id => 'doce'])))->toThrow(ReglaNegocioException::class, 'Fila 7 (Cajas): «-2» no es una cantidad')
+        ->and($leer(plantillaContada($this->bodega, $this->admin, [$this->un->id => 1.5])))->toThrow(ReglaNegocioException::class, 'Fila 7 (Unidades): «1.5» no es una cantidad')
+        ->and($leer(plantillaContada($this->bodega, $this->admin, [])))->toThrow(ReglaNegocioException::class, 'no trae nada contado')
+        ->and($leer(excelAparte([['ID', 'Caja', 'Cajas'], [$this->jabon->id, 'CJ24', 1]])))->toThrow(ReglaNegocioException::class, 'Fila 2 (Cajas): ese producto no viene en «CJ24»')
+        ->and($leer(excelAparte([['ID', 'Cajas 2'], [$this->jabon->id, 1]])))->toThrow(ReglaNegocioException::class, 'Fila 2 (Cajas 2): ese producto no trae 2 cajas distintas')
         ->and($leer(excelAparte([['Producto', 'Cantidad'], ['JABON', 3]])))->toThrow(ReglaNegocioException::class, 'use la plantilla')
         ->and($leer(excelAparte([['ID', 'Contado'], [999999, 3]])))->toThrow(ReglaNegocioException::class, 'Fila 2: no se encontró el producto')
         ->and($leer(excelAparte([['ID', 'Contado'], [$this->un->id, 3], [$this->un->id, 4]])))->toThrow(ReglaNegocioException::class, 'Fila 3: esa presentación ya viene en la fila 2');
@@ -350,7 +375,7 @@ test('la plantilla se descarga por bodega', function (): void {
         ->callAction('plantilla', data: ['bodega_id' => $this->otra->id])
         ->assertHasNoActionErrors();
 
-    Excel::assertDownloaded('conteo-oco-'.now()->format('Y-m-d').'.xlsx', fn (HojaReporte $hoja): bool => str_starts_with((string) ($hoja->array()[1][0] ?? ''), 'Bodega: OCO'));
+    Excel::assertDownloaded('conteo-oco-'.now()->format('Y-m-d').'.xlsx', fn (PlantillaConteo $hoja): bool => str_starts_with((string) ($hoja->array()[1][0] ?? ''), 'Bodega: OCO'));
 });
 
 test('el kárdex lo ven administración (todas las bodegas) y el encargado (la suya); el vendedor no', function (): void {

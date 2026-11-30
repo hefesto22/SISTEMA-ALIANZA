@@ -8,7 +8,7 @@ use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\ConteoDeInventario;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Enums\TipoMovimiento;
-use App\Exports\HojaReporte;
+use App\Exports\PlantillaConteo;
 use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Bodega;
@@ -49,8 +49,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * Para cargar el inventario la primera vez y para cuadrar (pedido del
  * cliente, 2026-11-30), el conteo de cada bodega se sube de un solo
  * (ConteoDeInventario):
- *  - "Descargar plantilla": el Excel de la bodega con sus productos, lo
- *    que dice el sistema y «Contado» vacío. Solo cantidades: los precios y
+ *  - "Descargar plantilla": el Excel de la bodega, un renglón por
+ *    producto con lo que dice el sistema, la caja en que viene y vacías
+ *    «Cajas» y «Unidades» (las sueltas). Solo cantidades: los precios y
  *    costos ya están en el catálogo.
  *  - "Subir conteo": el archivo lleno; antes de guardar se ve qué cambia
  *    (confirmarConteo) y al guardar cada presentación queda en lo contado
@@ -93,7 +94,7 @@ class Kardex extends Page implements HasTable
 
     public function getSubheading(): string
     {
-        return 'Cada entrada y salida de cada producto. Para cargar el inventario o cuadrarlo: descargue la plantilla de la bodega, llene «Contado» y súbala.';
+        return 'Cada entrada y salida de cada producto. Para cargar el inventario o cuadrarlo: descargue la plantilla de la bodega, llene las cajas y las unidades y súbala.';
     }
 
     /**
@@ -200,7 +201,7 @@ class Kardex extends Page implements HasTable
                 ->icon(Heroicon::OutlinedArrowDownTray)
                 ->color('gray')
                 ->modalHeading('Plantilla de conteo')
-                ->modalDescription('Un Excel con los productos de la bodega y lo que dice el sistema de cada presentación. Llene «Contado» (a mano o en el Excel) y súbalo con «Subir conteo». Solo cantidades: los precios y los costos ya están en el catálogo.')
+                ->modalDescription('Un Excel con un renglón por producto de la bodega: lo que dice el sistema, la caja en que viene y, para llenar (a mano o en el Excel), «Cajas» (las cerradas) y «Unidades» (las sueltas). Súbalo con «Subir conteo». Solo cantidades: los precios y los costos ya están en el catálogo.')
                 ->modalSubmitActionLabel('Descargar')
                 ->modalWidth(Width::Large)
                 ->schema(fn (): array => self::campoBodega())
@@ -220,7 +221,7 @@ class Kardex extends Page implements HasTable
                 ->label('Subir conteo')
                 ->icon(Heroicon::OutlinedArrowUpTray)
                 ->modalHeading('Subir conteo')
-                ->modalDescription('El Excel de la plantilla con «Contado» lleno. Lo que se deje vacío no se toca. Antes de guardar se ve qué cambia.')
+                ->modalDescription('El Excel de la plantilla con las cajas y las unidades llenas. Lo que se deje vacío no se toca. Antes de guardar se ve qué cambia.')
                 ->modalSubmitActionLabel('Revisar')
                 ->modalWidth(Width::Large)
                 ->schema(fn (): array => [
@@ -279,18 +280,9 @@ class Kardex extends Page implements HasTable
     /**
      * El Excel de la plantilla de conteo de la bodega (ConteoDeInventario lee esas columnas).
      */
-    public static function hojaDePlantilla(Bodega $bodega, User $usuario): HojaReporte
+    public static function hojaDePlantilla(Bodega $bodega, User $usuario): PlantillaConteo
     {
-        return new HojaReporte('Conteo', ConteoDeInventario::encabezado($bodega, $usuario), [
-            ConteoDeInventario::ID           => HojaReporte::ENTERO,
-            ConteoDeInventario::CODIGO       => HojaReporte::TEXTO,
-            'Producto'                       => HojaReporte::TEXTO,
-            'Proveedor'                      => HojaReporte::TEXTO,
-            ConteoDeInventario::PRESENTACION => HojaReporte::TEXTO,
-            'Trae (UN)'                      => HojaReporte::ENTERO,
-            'En el sistema'                  => HojaReporte::ENTERO,
-            ConteoDeInventario::CONTADO      => HojaReporte::ENTERO,
-        ], ConteoDeInventario::plantilla($bodega));
+        return new PlantillaConteo(ConteoDeInventario::encabezado($bodega, $usuario), ConteoDeInventario::plantilla($bodega));
     }
 
     /**
