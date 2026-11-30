@@ -39,18 +39,13 @@ class UsersTable
                     ->circular()
                     ->defaultImageUrl(fn ($record) => 'https://ui-avatars.com/api/?name='.urlencode($record->name).'&color=FFFFFF&background=F59E0B'),
 
+                // El correo va debajo del nombre (y se busca por los dos).
                 TextColumn::make('name')
                     ->label('Nombre')
-                    ->searchable()
+                    ->searchable(['name', 'email'])
                     ->sortable()
-                    ->weight('bold'),
-                TextColumn::make('email')
-                    ->label('Correo electrónico')
-                    ->searchable()
-                    ->sortable()
-                    ->icon('heroicon-o-envelope')
-                    ->copyable()
-                    ->copyMessage('Correo copiado'),
+                    ->weight('bold')
+                    ->description(fn (User $record): string => $record->email),
                 TextColumn::make('phone')
                     ->label('Teléfono')
                     ->searchable()
@@ -59,13 +54,15 @@ class UsersTable
                 TextColumn::make('codigo')
                     ->label('Código')
                     ->searchable()
+                    ->sortable()
                     ->placeholder('—'),
                 TextColumn::make('bodega.nombre')
                     ->label('Bodega')
                     ->placeholder('—')
                     ->toggleable(),
                 TextColumn::make('roles.name')
-                    ->label('Roles')
+                    ->label('Rol')
+                    ->formatStateUsing(fn (string $state): string => UserResource::etiquetaDeRol($state))
                     ->badge()
                     ->color('primary')
                     ->separator(',')
@@ -83,7 +80,7 @@ class UsersTable
                     ->formatStateUsing(fn (mixed $state): string => is_numeric($state) && (float) $state > 0 ? rtrim(rtrim(number_format((float) $state, 2), '0'), '.').' %' : '—')
                     ->tooltip('Hasta cuánto puede rebajar a un pedido cuando vende en la bodega (mayoreo).')
                     ->alignEnd()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 ToggleColumn::make('is_active')
                     ->label('Activo')
                     ->onColor('success')

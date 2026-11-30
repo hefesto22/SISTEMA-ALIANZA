@@ -42,6 +42,12 @@ class User extends Authenticatable implements FilamentUser
     use Notifiable;
     use SoftDeletes;
 
+    /**
+     * Dominio de los correos que salen del código (HO01 → ho01@alianzahozana.local):
+     * no son correos de verdad, el personal entra con el código.
+     */
+    public const DOMINIO_INTERNO = 'alianzahozana.local';
+
     /** @var list<string> */
     protected $fillable = [
         'name',

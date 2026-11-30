@@ -46,7 +46,7 @@ class PersonalSeeder extends Seeder
 
             if (! $usuario->exists) {
                 $usuario->forceFill([
-                    'email'             => mb_strtolower($p['codigo']).'@alianzahozana.local',
+                    'email'             => mb_strtolower($p['codigo']).'@'.User::DOMINIO_INTERNO,
                     'password'          => $hash,
                     'email_verified_at' => now(),
                 ]);

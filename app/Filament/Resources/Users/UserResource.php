@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Users;
 
+use App\Enums\Rol;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
@@ -13,6 +14,7 @@ use App\Filament\Resources\Users\Schemas\UserInfolist;
 use App\Filament\Resources\Users\Tables\UsersTable;
 use App\Models\User;
 use BackedEnum;
+use BezhanSalleh\FilamentShield\Support\Utils;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -20,6 +22,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 
 class UserResource extends Resource
 {
@@ -122,6 +125,36 @@ class UserResource extends Resource
             ->event('roles')
             ->withProperties(['antes' => $antes, 'despues' => $despues])
             ->log('Roles: '.(implode(', ', $antes) ?: 'ninguno').' → '.(implode(', ', $despues) ?: 'ninguno'));
+    }
+
+    /**
+     * Cómo se ve cada rol en Usuarios (los que se hagan aparte, con su nombre).
+     */
+    public static function etiquetaDeRol(string $nombre): string
+    {
+        return match ($nombre) {
+            Rol::Administrador->value     => 'Administrador',
+            Rol::Bodega->value            => 'Bodega',
+            Rol::Vendedor->value          => 'Vendedor',
+            Utils::getSuperAdminName()    => 'Super admin',
+            Utils::getPanelUserRoleName() => 'Solo entrar',
+            default                       => Str::headline($nombre),
+        };
+    }
+
+    /**
+     * Qué hace cada rol, para escogerlo en el formulario.
+     */
+    public static function descripcionDeRol(string $nombre): ?string
+    {
+        return match ($nombre) {
+            Rol::Administrador->value     => 'Todo: catálogo, precios y pedidos de todas las bodegas.',
+            Rol::Bodega->value            => 'Valida los despachos de su bodega y vende ahí.',
+            Rol::Vendedor->value          => 'Levanta la preventa en sus rutas; ve solo sus pedidos.',
+            Utils::getSuperAdminName()    => 'Todo, sin límites (también los administradores).',
+            Utils::getPanelUserRoleName() => 'Entra al sistema, sin los permisos de un rol.',
+            default                       => null,
+        };
     }
 
     private static function esDeSuRama(Model $record): bool

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Users\Schemas;
 
 use App\Enums\Rol;
+use App\Filament\Resources\Users\UserResource;
 use App\Models\Municipio;
 use App\Models\User;
 use Filament\Infolists\Components\ImageEntry;
@@ -51,6 +52,7 @@ class UserInfolist
                     ->schema([
                         TextEntry::make('roles.name')
                             ->label('Roles asignados')
+                            ->formatStateUsing(fn (string $state): string => UserResource::etiquetaDeRol($state))
                             ->badge()
                             ->color('primary')
                             ->separator(',')
