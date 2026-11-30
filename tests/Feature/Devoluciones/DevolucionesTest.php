@@ -22,6 +22,7 @@ use App\Models\Configuracion;
 use App\Models\Devolucion;
 use App\Models\DevolucionItem;
 use App\Models\Existencia;
+use App\Models\Manifiesto;
 use App\Models\MovimientoInventario;
 use App\Models\Pedido;
 use App\Models\Producto;
@@ -184,6 +185,25 @@ test('bodega registra la devolución desde el pedido y la ve en Devoluciones; el
 
     expect($this->vendedor->can('viewAny', Devolucion::class))->toBeFalse()
         ->and($this->vendedor->can('create', Devolucion::class))->toBeFalse();
+});
+
+test('en Devoluciones se ve a qué manifiesto pertenece (el de su factura) y se filtra y se busca por él', function (): void {
+    $devolucion = app(RegistrarDevolucion::class)->ejecutar($this->pedido, TipoDevolucion::Cambio, [$this->lineaUn->id => ['danadas' => 1]], $this->encargado);
+    $manifiesto = Manifiesto::query()->sole();
+    $this->actingAs($this->admin);
+
+    Livewire::test(ListDevoluciones::class)
+        ->assertTableColumnStateSet('factura.manifiesto.codigo', $manifiesto->codigo, $devolucion)
+        ->filterTable('manifiesto', $manifiesto->id)
+        ->assertCanSeeTableRecords([$devolucion]);
+
+    Livewire::test(ListDevoluciones::class)
+        ->filterTable('manifiesto', $manifiesto->id + 1)
+        ->assertCanNotSeeTableRecords([$devolucion]);
+
+    Livewire::test(ListDevoluciones::class)
+        ->searchTable($manifiesto->codigo)
+        ->assertCanSeeTableRecords([$devolucion]);
 });
 
 test('lo que se puede devolver de cada línea, para el modal', function (): void {

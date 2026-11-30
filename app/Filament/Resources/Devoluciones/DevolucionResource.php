@@ -11,6 +11,7 @@ use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Devolucion;
 use App\Models\DevolucionItem;
+use App\Models\Manifiesto;
 use App\Support\Busqueda;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -26,8 +27,9 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Historial de devoluciones, una por renglón: qué regresó (bueno o dañado),
- * si fue cambio o crédito y su nota de crédito. Se registran desde el
- * pedido ("Devolución"); aquí solo se consultan y se imprimen.
+ * si fue cambio o crédito, su nota de crédito y a qué manifiesto pertenece
+ * (el de su factura). Se registran desde el pedido ("Devolución"); aquí
+ * solo se consultan y se imprimen.
  *
  * @extends \Filament\Resources\Resource<Devolucion>
  */
@@ -56,7 +58,7 @@ class DevolucionResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $usuario = Acceso::usuario();
-        $query = Devolucion::query()->with(['pedido:id,numero', 'cliente:id,nombre', 'bodega:id,nombre', 'items.producto:id,descripcion', 'items.presentacion.unidadMedida', 'reposicion.cliente:id,nombre']);
+        $query = Devolucion::query()->with(['pedido:id,numero', 'factura:id,manifiesto_id', 'factura.manifiesto:id,codigo,fecha', 'cliente:id,nombre', 'bodega:id,nombre', 'items.producto:id,descripcion', 'items.presentacion.unidadMedida', 'reposicion.cliente:id,nombre']);
 
         return $usuario === null ? $query->whereRaw('1 = 0') : $query->visiblesPara($usuario);
     }
@@ -74,6 +76,7 @@ class DevolucionResource extends Resource
                         ->where('devoluciones.numero', 'ilike', "%{$search}%")
                         ->orWhere('nota_numero', 'ilike', "%{$search}%")
                         ->orWhereHas('pedido', fn (Builder $p): Builder => $p->where('numero', 'ilike', "%{$search}%"))
+                        ->orWhereHas('factura.manifiesto', fn (Builder $m): Builder => $m->where('codigo', 'ilike', "%{$search}%"))
                         ->orWhereHas('cliente', fn (Builder $c): Builder => Busqueda::en($c, ['clientes.nombre', 'clientes.propietario'], $search)))),
                 TextColumn::make('fecha')
                     ->date('d/m/Y')
@@ -86,6 +89,15 @@ class DevolucionResource extends Resource
                 TextColumn::make('pedido.numero')
                     ->label('Pedido')
                     ->size(TextSize::Small)
+                    ->color('gray')
+                    ->visibleFrom('lg'),
+                // El de su factura (el día que se imprimió).
+                TextColumn::make('factura.manifiesto.codigo')
+                    ->label('Manifiesto')
+                    ->placeholder('—')
+                    ->description(fn (Devolucion $record): ?string => $record->factura?->manifiesto?->fecha->format('d/m/Y'))
+                    ->fontFamily(FontFamily::Mono)
+                    ->size(TextSize::ExtraSmall)
                     ->color('gray')
                     ->visibleFrom('lg'),
                 TextColumn::make('productos')
@@ -125,10 +137,17 @@ class DevolucionResource extends Resource
             ->defaultSort('id', 'desc')
             ->striped()
             ->paginated([25, 50, 100])
-            ->searchPlaceholder('Devolución, nota, pedido o cliente…')
+            ->searchPlaceholder('Devolución, nota, pedido, manifiesto o cliente…')
             ->filters([
                 SelectFilter::make('tipo')
                     ->options(TipoDevolucion::class),
+                SelectFilter::make('manifiesto')
+                    ->label('Manifiesto')
+                    ->options(fn (): array => Manifiesto::opcionesPara(Acceso::usuario()))
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                        ? $query->whereHas('factura', fn (Builder $f): Builder => $f->where('manifiesto_id', (int) $data['value']))
+                        : $query),
                 SelectFilter::make('cambio')
                     ->label('El cambio')
                     ->options(EstadoReposicion::class)

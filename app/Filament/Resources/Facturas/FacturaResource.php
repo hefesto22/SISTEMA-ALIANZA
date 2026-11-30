@@ -168,7 +168,7 @@ class FacturaResource extends Resource
                     ->visible(fn (): bool => Acceso::veTodo()),
                 SelectFilter::make('manifiesto_id')
                     ->label('Manifiesto')
-                    ->options(fn (): array => self::manifiestos())
+                    ->options(fn (): array => Manifiesto::opcionesPara(Acceso::usuario()))
                     ->searchable(),
                 SelectFilter::make('ruta')
                     ->label('Ruta')
@@ -240,30 +240,6 @@ class FacturaResource extends Resource
             ->orderBy('numero')
             ->get(['id', 'bodega_id', 'numero', 'nombre'])
             ->mapWithKeys(fn (Ruta $ruta): array => [$ruta->id => 'Ruta '.$ruta->codigo()])
-            ->all();
-    }
-
-    /**
-     * Los manifiestos para el filtro, del más nuevo al más viejo:
-     * "MAN-COP-00012 · 18/11/2026" (bodega: los suyos).
-     *
-     * @return array<int, string>
-     */
-    private static function manifiestos(): array
-    {
-        $usuario = Acceso::usuario();
-
-        if ($usuario === null) {
-            return [];
-        }
-
-        return Manifiesto::query()
-            ->visiblesPara($usuario)
-            ->orderByDesc('fecha')
-            ->orderByDesc('id')
-            ->limit(400)
-            ->get()
-            ->mapWithKeys(fn (Manifiesto $manifiesto): array => [$manifiesto->id => $manifiesto->etiqueta()])
             ->all();
     }
 

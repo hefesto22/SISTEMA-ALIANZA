@@ -8,15 +8,19 @@ use App\Filament\Pages\ReporteDevoluciones;
 use App\Filament\Resources\Devoluciones\DevolucionResource;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 
 /**
  * Historial de devoluciones. Arriba, el reporte de devoluciones y pérdidas
- * (lo dañado, lo de cambio por cambio y lo que se devolvió en crédito).
+ * (lo dañado, lo de cambio por cambio y lo que se devolvió en crédito). A
+ * todo lo ancho: son muchas columnas (con el manifiesto y la bodega).
  */
 class ListDevoluciones extends ListRecords
 {
     protected static string $resource = DevolucionResource::class;
+
+    protected Width|string|null $maxContentWidth = Width::Full;
 
     /**
      * @return array<Action>

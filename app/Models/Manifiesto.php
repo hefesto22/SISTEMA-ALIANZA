@@ -121,6 +121,28 @@ class Manifiesto extends Model
     }
 
     /**
+     * Los manifiestos para escoger en un filtro (Facturas, Devoluciones), del
+     * más nuevo al más viejo: los que ve el usuario. [id => etiqueta]
+     *
+     * @return array<int, string>
+     */
+    public static function opcionesPara(?User $usuario): array
+    {
+        if ($usuario === null) {
+            return [];
+        }
+
+        return self::query()
+            ->visiblesPara($usuario)
+            ->orderByDesc('fecha')
+            ->orderByDesc('id')
+            ->limit(400)
+            ->get()
+            ->mapWithKeys(fn (Manifiesto $manifiesto): array => [$manifiesto->id => $manifiesto->etiqueta()])
+            ->all();
+    }
+
+    /**
      * @return BelongsTo<Bodega, $this>
      */
     public function bodega(): BelongsTo
