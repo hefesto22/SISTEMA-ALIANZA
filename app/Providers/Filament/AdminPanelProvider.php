@@ -88,6 +88,29 @@ class AdminPanelProvider extends PanelProvider
         .'.dark .fi-body .fi-toggle.fi-toggle-off>div,.dark .fi-body .fi-toggle.fi-toggle-off>div>div:first-child{background-color:var(--gray-400)!important}'
         .'</style>';
 
+    /**
+     * Planes del proveedor (clase "plan-lineas" en sus líneas): los productos
+     * escogidos salen en lista, uno por renglón, con el código arriba en gris
+     * chiquito y el nombre abajo (las opciones traen el código en <i>); en
+     * gris y no del color del tema, para que se lean como la hoja. Las
+     * casillas, con menos relleno y sin las flechitas de número para que
+     * quepan en la tabla; las de la mecánica, con el número al centro.
+     */
+    private const ESTILO_PLANES = '<style>'
+        .'.plan-lineas .fi-select-input-value-badges-ctn{width:100%;flex-direction:column;align-items:stretch;gap:.375rem}'
+        .'.plan-lineas .fi-select-input-value-badges-ctn>.fi-badge{display:flex;justify-content:space-between;align-items:center;gap:.5rem;white-space:normal;overflow:visible;padding:.375rem .5rem;border-radius:.5rem;text-align:start}'
+        .'.plan-lineas .fi-select-input-value-badges-ctn>.fi-badge.fi-color{background:var(--gray-50);color:var(--gray-950);--tw-ring-color:color-mix(in oklab,var(--gray-950) 10%,transparent)}'
+        .'.dark .plan-lineas .fi-select-input-value-badges-ctn>.fi-badge.fi-color{background:rgb(255 255 255/.05);color:#fff;--tw-ring-color:rgb(255 255 255/.1)}'
+        .'.plan-lineas .fi-select-input-value-badges-ctn .fi-badge-label{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.1rem}'
+        .'.plan-lineas .fi-badge-label i,.plan-lineas .fi-select-input-option i{display:block;font-style:normal;font-size:.6875rem;line-height:1rem;font-weight:500;color:var(--gray-500);font-variant-numeric:tabular-nums;letter-spacing:.02em}'
+        .'.dark .plan-lineas .fi-badge-label i,.dark .plan-lineas .fi-select-input-option i{color:var(--gray-400)}'
+        .'.plan-lineas .fi-badge.fi-color .fi-badge-delete-btn-icon{color:var(--gray-400)}'
+        .'.plan-lineas td .fi-input,.plan-lineas td .fi-input-wrp-prefix{padding-inline:.5rem}'
+        .'.plan-lineas .fi-sc-flex .fi-input{padding-inline:.25rem;text-align:center}'
+        .'.plan-lineas input[type=number]{-moz-appearance:textfield;appearance:textfield}'
+        .'.plan-lineas input[type=number]::-webkit-inner-spin-button,.plan-lineas input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}'
+        .'</style>';
+
     public function panel(Panel $panel): Panel
     {
         return $panel
@@ -150,7 +173,7 @@ class AdminPanelProvider extends PanelProvider
             ->sidebarWidth('17rem')
             ->sidebarCollapsibleOnDesktop()
             // Todo se guarda en MAYÚSCULAS (GuardaEnMayusculas): se escribe ya en mayúsculas.
-            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => self::ESTILO_MAYUSCULAS.self::ESTILO_MODALES.self::ESTILO_LISTADOS.self::ESTILO_INTERRUPTORES.view('filament.menu.estilos')->render())
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => self::ESTILO_MAYUSCULAS.self::ESTILO_MODALES.self::ESTILO_LISTADOS.self::ESTILO_INTERRUPTORES.self::ESTILO_PLANES.view('filament.menu.estilos')->render())
             // Abajo del menú: quién entró, su rol y su bodega.
             ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn (): string => view('filament.menu.pie')->render())
             // Imprimir hojas de pedidos ahí mismo, sin abrir otra pestaña.
