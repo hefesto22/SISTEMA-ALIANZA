@@ -27,7 +27,8 @@ use Livewire\Livewire;
  * A quién va la factura (Acuerdo 481-2017, art. 11; Receptor): con RTN al
  * negocio; sin RTN, a consumidor final hasta L 10,000 y arriba a nombre del
  * cliente con su DNI. Siempre con "Entregar a". Al cliente que no tiene RTN
- * ni DNI con su nombre, el pedido se los pide y quedan guardados.
+ * ni DNI con su nombre, el pedido se los pide y quedan guardados; si no da
+ * ninguno, sale a consumidor final y se entrega al negocio.
  */
 beforeEach(function (): void {
     Filament::setCurrentPanel('admin');
@@ -88,9 +89,11 @@ test('sin RTN: hasta L 10,000 sale a consumidor final y arriba a nombre del clie
     $this->actingAs($this->encargado)
         ->get($resultado->url())
         ->assertOk()
-        ->assertSeeInOrder(['Cliente:', 'CONSUMIDOR FINAL', 'Entregar a:', $pulperia->codigo.' PULPERIA LA FE · MARÍA ELENA LÓPEZ'])
+        ->assertSeeInOrder(['Cliente:', 'CONSUMIDOR FINAL', 'Entregar a:', 'PULPERIA LA FE · MARÍA ELENA LÓPEZ'])
         ->assertSeeInOrder(['Cliente:', 'MARÍA ELENA LÓPEZ', 'Entregar a:', 'R.T.N.:', 'DNI 0401-1985-01234'])
-        ->assertSeeInOrder(['Cliente:', 'SUPER EL REY', 'Entregar a:', $super->codigo.' SUPER EL REY · JOSÉ PAZ', 'R.T.N.:', '04011985012345']);
+        ->assertSeeInOrder(['Cliente:', 'SUPER EL REY', 'Entregar a:', 'SUPER EL REY · JOSÉ PAZ', 'R.T.N.:', '04011985012345'])
+        ->assertDontSee($pulperia->codigo)
+        ->assertDontSee($super->codigo);
 
     // La copia sale igual aunque después le cambien los datos al cliente.
     $pulperia->update(['propietario' => 'OTRA PERSONA', 'identidad' => '0501199900111']);
@@ -137,8 +140,6 @@ test('al tomar el pedido a un cliente sin RTN ni DNI se los pide y quedan guarda
         ->fillForm(['cliente_id' => $cliente->id, 'vendedor_id' => $this->vendedor->id, 'items' => $lineas])
         ->assertSee('Registre los datos para facturar')
         ->assertSee('Si no tiene RTN:')
-        ->call('create')
-        ->assertHasFormErrors(['facturacion.identidad' => 'required', 'facturacion.propietario' => 'required'])
         ->fillForm(['facturacion' => ['identidad' => '0401198501234']])
         ->call('create')
         ->assertHasFormErrors(['facturacion.propietario' => 'required'])
@@ -169,13 +170,45 @@ test('al tomar el pedido a un cliente sin RTN ni DNI se los pide y quedan guarda
     expect([$otro->fresh()->rtn, $otro->fresh()->identidad])->toBe(['04011985012345', null]);
 });
 
-test('el cliente nuevo trae RTN o DNI (con el DNI, su nombre); el de antes se edita sin ellos', function (): void {
+test('si no da RTN ni DNI el pedido se guarda igual: la factura sale a consumidor final y se entrega al negocio', function (): void {
+    $belen = Cliente::factory()->sinDatosParaFacturar()->create(['bodega_id' => $this->bodega->id, 'nombre' => 'ABARROTERÍA BELÉN']);
+
+    $this->actingAs($this->encargado);
+
+    Livewire::test(CreatePedido::class)
+        ->fillForm([
+            'cliente_id'  => $belen->id,
+            'vendedor_id' => $this->vendedor->id,
+            'items'       => [['producto_id' => $this->jabon->id, 'presentacion_id' => $this->un->id, 'cantidad' => 3]],
+        ])
+        ->assertSee('Registre los datos para facturar')
+        ->assertSee('Si no da ninguno, sale a consumidor final y se entrega a ABARROTERÍA BELÉN.')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $pedido = Pedido::query()->where('cliente_id', $belen->id)->sole();
+
+    expect([$belen->fresh()->rtn, $belen->fresh()->identidad, $belen->fresh()->propietario])->toBe([null, null, null]);
+
+    app(ValidarDespacho::class)->ejecutar($pedido, [], $this->encargado);
+    $resultado = imprimir($pedido->fresh(), $this->encargado);
+
+    expect(Factura::query()->where('pedido_id', $pedido->id)->sole()->consumidor_final)->toBeTrue();
+
+    $this->get($resultado->url())
+        ->assertOk()
+        ->assertSeeInOrder(['Cliente:', 'CONSUMIDOR FINAL', 'Entregar a:', 'ABARROTERÍA BELÉN', 'R.T.N.:'])
+        ->assertDontSee($belen->codigo);
+});
+
+test('el cliente nuevo puede venir sin RTN ni DNI; con el DNI va su nombre; el de antes se edita sin ellos', function (): void {
     $this->actingAs($this->admin);
     $datos = ['nombre' => 'pulpería nueva', 'municipio_id' => Cliente::factory()->create()->municipio_id, 'bodega_id' => $this->bodega->id];
 
+    // Sin RTN ni DNI también se guarda: sus facturas salen a consumidor final.
     Livewire::test(ManageClientes::class)
-        ->callAction('create', data: $datos)
-        ->assertHasActionErrors(['identidad' => 'required']);
+        ->callAction('create', data: [...$datos, 'nombre' => 'pulpería sin datos'])
+        ->assertHasNoActionErrors();
 
     // Con el RTN basta.
     Livewire::test(ManageClientes::class)
@@ -202,7 +235,7 @@ test('el cliente nuevo trae RTN o DNI (con el DNI, su nombre); el de antes se ed
     // En la lista: el filtro de los que no tienen RTN ni DNI.
     Livewire::test(ManageClientes::class)
         ->filterTable('sin_datos')
-        ->assertCanSeeTableRecords([$viejo])
+        ->assertCanSeeTableRecords([$viejo, Cliente::query()->where('nombre', 'PULPERÍA SIN DATOS')->sole()])
         ->assertCanNotSeeTableRecords([Cliente::query()->where('nombre', 'PULPERÍA NUEVA')->sole()]);
 });
 

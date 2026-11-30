@@ -19,13 +19,14 @@ use App\Models\Factura;
  *    apellidos de la persona) con su DNI en el espacio del RTN. Sin esos
  *    datos no se valida ni se imprime (ValidarDespacho, ImprimirFacturas).
  *
- * Toda factura lleva además "Entregar a": el código, el negocio y el nombre
- * del cliente, para saber a quién se le entrega aunque salga a consumidor
- * final.
+ * Toda factura lleva además "Entregar a": el negocio y el nombre del
+ * cliente (sin el código), para saber a quién se le entrega aunque salga a
+ * consumidor final.
  *
  * Los datos se le piden al cliente una vez y quedan guardados en él
  * (clientes.rtn, o identidad y propietario): el pedido los pide al escoger
- * un cliente que no los tiene.
+ * un cliente que no los tiene. Si no da ninguno, sus facturas de hasta
+ * L 10,000 salen a consumidor final, entregar al negocio.
  */
 final readonly class Receptor
 {
@@ -44,7 +45,7 @@ final readonly class Receptor
     /**
      * @param string $nombre lo que va en "Cliente:" de la factura
      * @param string|null $documento lo que va en el espacio del RTN: el RTN o "DNI 0401-1990-01234"
-     * @param string $entregarA código, negocio y nombre del cliente
+     * @param string $entregarA el negocio y el nombre del cliente
      */
     public function __construct(
         public string $nombre,
@@ -58,7 +59,7 @@ final readonly class Receptor
      */
     public static function para(Cliente $cliente, float $total): self
     {
-        $entregarA = self::entregarA($cliente->codigo, $cliente->nombre, $cliente->propietario);
+        $entregarA = self::entregarA($cliente->nombre, $cliente->propietario);
 
         if (filled($cliente->rtn)) {
             return new self($cliente->nombre, $cliente->rtn, false, $entregarA);
@@ -80,9 +81,9 @@ final readonly class Receptor
      * Como salió la factura (lo que se guardó al emitirla). Las de antes de
      * estos datos salen igual que antes: el negocio y su RTN, si tenía.
      */
-    public static function deFactura(Factura $factura, ?string $codigo = null): self
+    public static function deFactura(Factura $factura): self
     {
-        $entregarA = self::entregarA($codigo, $factura->cliente_nombre, $factura->cliente_propietario);
+        $entregarA = self::entregarA($factura->cliente_nombre, $factura->cliente_propietario);
 
         if (filled($factura->cliente_rtn)) {
             return new self($factura->cliente_nombre, $factura->cliente_rtn, false, $entregarA);
@@ -177,9 +178,12 @@ final readonly class Receptor
         return substr($numero, 0, 4).'-'.substr($numero, 4, 4).'-'.substr($numero, 8);
     }
 
-    private static function entregarA(?string $codigo, string $negocio, ?string $persona): string
+    /**
+     * "ABARROTERÍA BELÉN · JOSÉ PEÑA", o solo el negocio si no hay nombre del cliente.
+     */
+    private static function entregarA(string $negocio, ?string $persona): string
     {
-        return collect([trim(($codigo ?? '').' '.$negocio), $persona])
+        return collect([$negocio, $persona])
             ->filter(fn (?string $parte): bool => filled($parte))
             ->implode(' · ');
     }

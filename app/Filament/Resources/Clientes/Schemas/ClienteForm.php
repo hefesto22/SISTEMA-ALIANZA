@@ -30,10 +30,11 @@ use Illuminate\Support\HtmlString;
  *   que crea le sigue apareciendo a él.
  * - Nombres repetidos: sin RTN no se puede; con RTN solo en otro municipio;
  *   el mismo RTN con otro nombre sí (Cliente::conElMismoNombre).
- * - Para facturar (Receptor): el cliente nuevo trae su RTN, o si no tiene,
- *   su DNI y el nombre del cliente (la persona). Con el RTN ya no se piden el
- *   DNI ni el nombre (se esconden). Al editar uno de antes que no los tiene
- *   solo se avisa; el pedido se los pide al tomarle uno.
+ * - Para facturar (Receptor): se le pide el RTN, o si no tiene, su DNI y el
+ *   nombre del cliente (la persona). Con el RTN ya no se piden el DNI ni el
+ *   nombre (se esconden). Si no da ninguno se guarda igual: sus facturas
+ *   salen a consumidor final (hasta L 10,000). Al editar uno que no los
+ *   tiene se avisa; el pedido se los vuelve a pedir.
  */
 class ClienteForm
 {
@@ -65,7 +66,7 @@ class ClienteForm
                         ->columnSpanFull(),
                     // Para facturar (Receptor): con el RTN basta; sin RTN, el DNI y el
                     // nombre del cliente (sin RTN, las facturas de más de L 10,000 salen
-                    // a su nombre con el DNI). El cliente nuevo trae uno de los dos.
+                    // a su nombre con el DNI). Si no da ninguno, a consumidor final.
                     RTNField::make()
                         ->placeholder('14 dígitos')
                         ->live(debounce: 500)
@@ -77,13 +78,8 @@ class ClienteForm
                     self::identidad()
                         ->label('DNI (si no tiene RTN)')
                         ->live(onBlur: true)
-                        ->required(fn (?Model $record): bool => $record === null)
-                        ->markAsRequired(false)
                         ->visible(fn (Get $get): bool => blank($get('rtn')))
-                        ->validationMessages([
-                            'required' => 'Ponga el DNI, o el RTN si tiene.',
-                            'regex'    => 'El DNI lleva 13 dígitos, sin guiones.',
-                        ]),
+                        ->validationMessages(['regex' => 'El DNI lleva 13 dígitos, sin guiones.']),
                     TextInput::make('propietario')
                         ->label('Nombre del cliente (si no tiene RTN)')
                         ->placeholder('Nombres y apellidos de la persona')

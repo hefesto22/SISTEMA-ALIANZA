@@ -191,7 +191,7 @@
         $cliente = $pedido->cliente;
         // A quién va: con RTN el negocio; sin RTN, consumidor final hasta L 10,000 y arriba la persona con su DNI.
         $receptor = $factura
-            ? \App\Domain\Facturacion\Receptor::deFactura($factura, $cliente->codigo)
+            ? \App\Domain\Facturacion\Receptor::deFactura($factura)
             : \App\Domain\Facturacion\Receptor::para($cliente, (float) $total);
         $direccion = collect([$cliente->direccion, $cliente->municipio?->nombre, $cliente->municipio?->departamento?->nombre])->filter()->implode(', ');
         $fecha = $factura ? $factura->fecha_emision->copy()->locale('es')->isoFormat('DD/MM/YYYY hh:mm:ss a') : $pedido->fecha->format('d/m/Y');

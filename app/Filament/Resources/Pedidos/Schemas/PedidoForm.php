@@ -74,6 +74,9 @@ use Illuminate\Support\HtmlString;
  * en el cliente y no se vuelven a pedir (GuardarDatosParaFacturar). Con
  * ellos la factura sale como debe (Receptor): con RTN al negocio; sin RTN,
  * a consumidor final hasta L 10,000 y arriba a nombre del cliente con su DNI.
+ * Si el cliente no da ninguno, el pedido se guarda igual: la factura sale a
+ * consumidor final y se entrega al negocio (de más de L 10,000, bodega no lo
+ * valida sin ellos).
  *
  * Venta en bodega (mayoreo): el usuario de bodega puede quedar como
  * vendedor (él le vende al cliente que llega a la bodega). Entonces sale
@@ -148,7 +151,8 @@ class PedidoForm
                             ->columnSpanFull(),
                         // Al cliente que no tiene RTN ni DNI con su nombre se le piden una vez (Receptor).
                         // Compacto para el teléfono: el RTN arriba, solo; debajo, "Si no tiene
-                        // RTN:" con el DNI y el nombre, que se esconden al escribir el RTN.
+                        // RTN:" con el DNI y el nombre, que se esconden al escribir el RTN. Si no
+                        // da ninguno, se deja en blanco: consumidor final, entregar al negocio.
                         Group::make([
                             Text::make(fn (Get $get): string => self::sinDatosParaFacturar($get('../cliente_id')))
                                 ->color('warning')
@@ -172,20 +176,22 @@ class PedidoForm
                             ClienteForm::identidad()
                                 ->hiddenLabel()
                                 ->placeholder('DNI (13 dígitos)')
-                                ->required()
                                 ->visible(fn (Get $get): bool => blank($get('rtn')))
-                                ->validationMessages([
-                                    'required' => 'Ponga el DNI, o el RTN si tiene.',
-                                    'regex'    => 'El DNI lleva 13 dígitos, sin guiones.',
-                                ]),
+                                ->validationMessages(['regex' => 'El DNI lleva 13 dígitos, sin guiones.']),
                             TextInput::make('propietario')
                                 ->hiddenLabel()
                                 ->placeholder('Nombre del cliente')
                                 ->maxLength(120)
                                 ->autocomplete(false)
-                                ->required()
+                                ->required(fn (Get $get): bool => filled($get('identidad')))
+                                ->markAsRequired(false)
                                 ->visible(fn (Get $get): bool => blank($get('rtn')))
                                 ->validationMessages(['required' => 'Con el DNI va el nombre del cliente.']),
+                            Text::make(fn (Get $get): string => self::siNoLosDa($get('../cliente_id')))
+                                ->color('gray')
+                                ->size(TextSize::Small)
+                                ->visible(fn (Get $get): bool => blank($get('rtn')))
+                                ->columnSpanFull(),
                         ])
                             ->statePath('facturacion')
                             ->columns(['default' => 2])
@@ -508,6 +514,22 @@ class PedidoForm
     }
 
     /**
+     * Debajo de Datos para facturar: qué pasa si el cliente no da ninguno
+     * (el monto sin partirse en dos renglones).
+     */
+    private static function siNoLosDa(mixed $cliente): string
+    {
+        $cliente = is_numeric($cliente) ? Cliente::query()->find((int) $cliente) : null;
+
+        if ($cliente === null) {
+            return '';
+        }
+
+        return 'Si no da ninguno, sale a consumidor final y se entrega a '.$cliente->nombre.'. '
+            .'Si pasa de '.str_replace(' ', "\u{00A0}", lempiras(Receptor::CONSUMIDOR_FINAL_HASTA, 0)).', sí son obligatorios.';
+    }
+
+    /**
      * Lo que el cliente ya tiene, para llenar Datos para facturar al escogerlo.
      *
      * @return array{rtn: string|null, identidad: string|null, propietario: string|null}
@@ -525,8 +547,8 @@ class PedidoForm
 
     /**
      * Guarda en el cliente los datos para facturar que se le pidieron en el
-     * pedido (si le faltaban) y los quita de lo que se guarda del pedido.
-     * Lanza ReglaNegocioException si vienen mal.
+     * pedido (si le faltaban y dio alguno) y los quita de lo que se guarda del
+     * pedido. Lanza ReglaNegocioException si vienen mal.
      *
      * @param array<string, mixed> $data
      *
@@ -545,6 +567,12 @@ class PedidoForm
 
         /** @var array{rtn?: mixed, identidad?: mixed, propietario?: mixed} $datos */
         $datos = is_array($datos) ? $datos : [];
+
+        // No dio ninguno: la factura sale a consumidor final (Receptor).
+        if (blank($datos['rtn'] ?? null) && blank($datos['identidad'] ?? null) && blank($datos['propietario'] ?? null)) {
+            return $data;
+        }
+
         app(GuardarDatosParaFacturar::class)->ejecutar($cliente, $datos);
 
         return $data;

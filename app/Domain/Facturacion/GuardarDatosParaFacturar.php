@@ -12,7 +12,8 @@ use App\Models\Cliente;
  * Guarda en el cliente el RTN, o el DNI con el nombre del cliente, que el
  * vendedor le pidió al tomar el pedido (PedidoForm, "Datos para facturar").
  * Se piden una vez: de ahí en adelante sus facturas salen con ellos
- * (Receptor).
+ * (Receptor). Si solo da su nombre, se guarda el nombre (va en "Entregar
+ * a"); el DNI no va sin el nombre.
  */
 final class GuardarDatosParaFacturar
 {
@@ -25,7 +26,7 @@ final class GuardarDatosParaFacturar
         $identidad = self::digitos($datos['identidad'] ?? null);
         $propietario = trim(is_string($datos['propietario'] ?? null) ? $datos['propietario'] : '');
 
-        if ($rtn === '' && $identidad === '') {
+        if ($rtn === '' && $identidad === '' && $propietario === '') {
             throw new ReglaNegocioException('Ponga el RTN o el DNI del cliente.');
         }
 
@@ -37,7 +38,7 @@ final class GuardarDatosParaFacturar
             throw new ReglaNegocioException('El DNI lleva '.Receptor::LARGO_IDENTIDAD.' dígitos, sin guiones.');
         }
 
-        if ($rtn === '' && $propietario === '') {
+        if ($identidad !== '' && $rtn === '' && $propietario === '') {
             throw new ReglaNegocioException('Con el DNI va el nombre del cliente (nombres y apellidos).');
         }
 
