@@ -379,12 +379,14 @@ test('Cuentas por cobrar: administración ve, abona y anula; el encargado ve su 
     expect([$abono->forma, $abono->banco, $abono->referencia, $abono->user_id])->toBe([FormaDePago::Transferencia, 'ATLÁNTIDA', 'TR-9', $this->admin->id])
         ->and(CuentaDelCliente::saldo($this->cliente->id))->toBe(200.0);
 
+    // El estado de cuenta va en la ventana (se pinta aparte de la página).
     Livewire::test(CuentasPorCobrar::class)
         ->mountTableAction('estado', $this->cliente)
-        ->assertSee($abono->numero)
-        ->assertSee('Facturas a crédito')
+        ->assertMountedActionModalSee(['Facturas a crédito', $abono->numero, 'TR-9', 'Anular'])
         ->callAction('anularAbono', data: ['motivo' => 'mal anotado'], arguments: ['abono' => $abono->id])
-        ->assertHasNoActionErrors();
+        ->assertHasNoActionErrors()
+        ->assertNotified('Abono '.$abono->numero.' anulado')
+        ->assertActionNotMounted();
 
     expect($abono->fresh()->estaAnulado())->toBeTrue()
         ->and(CuentaDelCliente::saldo($this->cliente->id))->toBe(300.0);

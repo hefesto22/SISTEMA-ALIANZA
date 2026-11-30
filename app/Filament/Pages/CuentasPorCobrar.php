@@ -268,7 +268,9 @@ class CuentasPorCobrar extends Page implements HasTable
 
     /**
      * "Anular" de un abono, en el estado de cuenta (va registrada en esa
-     * ventana; argumento abono): solo administración, con el motivo.
+     * ventana; argumento abono): solo administración, con el motivo. Al
+     * anular se cierra también el estado de cuenta y la lista queda con lo
+     * que debe ahora.
      */
     public function anularAbonoAction(): Action
     {
@@ -284,6 +286,7 @@ class CuentasPorCobrar extends Page implements HasTable
                     ->maxLength(255),
             ])
             ->modalSubmitActionLabel('Anular abono')
+            ->cancelParentActions()
             ->action(function (array $data, array $arguments, Action $action): void {
                 $usuario = Acceso::usuario();
                 $abono = Abono::query()->find((int) ($arguments['abono'] ?? 0));
@@ -301,7 +304,11 @@ class CuentasPorCobrar extends Page implements HasTable
                     return;
                 }
 
-                Notification::make()->title("Abono {$abono->numero} anulado")->success()->send();
+                Notification::make()
+                    ->title("Abono {$abono->numero} anulado")
+                    ->body('Ahora debe '.lempiras(CuentaDelCliente::saldo($abono->cliente_id)).'.')
+                    ->success()
+                    ->send();
             });
     }
 
