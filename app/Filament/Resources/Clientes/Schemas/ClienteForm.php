@@ -68,26 +68,29 @@ class ClienteForm
                     // a su nombre con el DNI). El cliente nuevo trae uno de los dos.
                     RTNField::make()
                         ->placeholder('14 dígitos')
-                        ->live(onBlur: true)
+                        ->live(debounce: 500)
                         ->helperText(fn (Get $get, ?Model $record): ?HtmlString => self::avisoSinDatos($get, $record))
                         ->validationMessages([
                             'size'  => 'El RTN lleva 14 dígitos.',
                             'regex' => 'El RTN lleva 14 dígitos, sin guiones.',
                         ]),
                     self::identidad()
+                        ->label('DNI (si no tiene RTN)')
                         ->live(onBlur: true)
                         ->required(fn (?Model $record): bool => $record === null)
+                        ->markAsRequired(false)
                         ->visible(fn (Get $get): bool => blank($get('rtn')))
                         ->validationMessages([
                             'required' => 'Ponga el DNI, o el RTN si tiene.',
                             'regex'    => 'El DNI lleva 13 dígitos, sin guiones.',
                         ]),
                     TextInput::make('propietario')
-                        ->label('Nombre del cliente')
+                        ->label('Nombre del cliente (si no tiene RTN)')
                         ->placeholder('Nombres y apellidos de la persona')
                         ->maxLength(120)
                         ->autocomplete(false)
                         ->required(fn (Get $get): bool => filled($get('identidad')))
+                        ->markAsRequired(false)
                         ->visible(fn (Get $get): bool => blank($get('rtn')))
                         ->validationMessages(['required' => 'Con el DNI va el nombre del cliente.']),
                     TelefonoHondurasField::make('telefono', 'Teléfono')

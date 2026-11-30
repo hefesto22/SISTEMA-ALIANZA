@@ -145,28 +145,31 @@ class PedidoForm
                                 ->icon(Heroicon::OutlinedIdentification)
                                 ->warning()
                                 ->columnSpanFull(),
-                            // Con el RTN basta: el DNI y el nombre del cliente se esconden.
+                            // Con el RTN basta: al escribirlo, el DNI y el nombre del cliente se esconden.
                             RTNField::make('rtn')
                                 ->placeholder('14 dígitos')
                                 ->helperText(null)
-                                ->live(onBlur: true)
+                                ->live(debounce: 500)
                                 ->validationMessages([
                                     'size'  => 'El RTN lleva 14 dígitos.',
                                     'regex' => 'El RTN lleva 14 dígitos, sin guiones.',
                                 ]),
                             ClienteForm::identidad()
+                                ->label('DNI (si no tiene RTN)')
                                 ->required()
+                                ->markAsRequired(false)
                                 ->visible(fn (Get $get): bool => blank($get('rtn')))
                                 ->validationMessages([
                                     'required' => 'Ponga el DNI, o el RTN si tiene.',
                                     'regex'    => 'El DNI lleva 13 dígitos, sin guiones.',
                                 ]),
                             TextInput::make('propietario')
-                                ->label('Nombre del cliente')
+                                ->label('Nombre del cliente (si no tiene RTN)')
                                 ->placeholder('Nombres y apellidos de la persona')
                                 ->maxLength(120)
                                 ->autocomplete(false)
                                 ->required()
+                                ->markAsRequired(false)
                                 ->visible(fn (Get $get): bool => blank($get('rtn')))
                                 ->validationMessages(['required' => 'Con el DNI va el nombre del cliente.'])
                                 ->columnSpanFull(),
