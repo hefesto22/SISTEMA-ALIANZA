@@ -28,6 +28,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * @extends \Filament\Resources\Resource<Cliente>
@@ -248,10 +249,13 @@ class ClienteResource extends Resource
     }
 
     /**
-     * El buscador de arriba tampoco hace caso de las tildes (Busqueda).
+     * El buscador de arriba tampoco hace caso de las tildes (Busqueda), en
+     * las mismas columnas de getGloballySearchableAttributes().
+     *
+     * @param Builder<Model> $query
      */
     protected static function applyGlobalSearchAttributeConstraints(Builder $query, string $search): void
     {
-        Busqueda::en($query, array_map(fn (string $columna): string => 'clientes.'.$columna, self::getGloballySearchableAttributes()), $search);
+        Busqueda::en($query, ['clientes.nombre', 'clientes.propietario', 'clientes.codigo', 'clientes.rtn', 'clientes.identidad'], $search);
     }
 }

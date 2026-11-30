@@ -443,7 +443,7 @@ class PedidoForm
     {
         $query = self::clientesVisibles(Cliente::query(), fueraDeRuta: $fueraDeRuta, actual: $actual);
 
-        return Busqueda::en($query, ['nombre', 'propietario', 'codigo', 'rtn', 'identidad'], $search)
+        return Busqueda::en($query, ['clientes.nombre', 'clientes.propietario', 'clientes.codigo', 'clientes.rtn', 'clientes.identidad'], $search)
             ->orderBy('nombre')
             ->limit(50)
             ->get()
@@ -591,9 +591,11 @@ class PedidoForm
      * los de los municipios de sus rutas (o todos si marcó fuera de ruta).
      * Al editar, el cliente que ya tiene el pedido siempre se puede dejar.
      *
-     * @param Builder<Model> $query
+     * @template TModel of Model
      *
-     * @return Builder<Model>
+     * @param Builder<TModel> $query
+     *
+     * @return Builder<TModel>
      */
     private static function clientesVisibles(Builder $query, bool $fueraDeRuta = false, ?int $actual = null): Builder
     {

@@ -37,7 +37,7 @@ final class Busqueda
      * @template TModel of Model
      *
      * @param Builder<TModel> $query
-     * @param array<string> $columnas
+     * @param array<literal-string> $columnas columnas fijas del código ("clientes.nombre"), nunca algo que escribió el usuario
      *
      * @return Builder<TModel>
      */
@@ -50,7 +50,7 @@ final class Busqueda
 
             $query->where(function (Builder $q) use ($columnas, $patron): void {
                 foreach ($columnas as $columna) {
-                    $q->orWhereRaw(self::condicion($q, $columna), [$patron]);
+                    $q->orWhereRaw(self::condicion($columna), [$patron]);
                 }
             });
         }
@@ -61,15 +61,13 @@ final class Busqueda
     /**
      * La columna sin tildes y en mayúsculas, comparada con LIKE (el patrón va como parámetro).
      *
-     * @template TModel of Model
+     * @param literal-string $columna
      *
-     * @param Builder<TModel> $query
+     * @return literal-string
      */
-    private static function condicion(Builder $query, string $columna): string
+    private static function condicion(string $columna): string
     {
-        $columna = $query->getQuery()->getGrammar()->wrap($columna);
-
-        return "upper(translate({$columna}::text, '".self::CON_TILDE."', '".self::SIN_TILDE."')) like ? escape '!'";
+        return 'upper(translate('.$columna.'::text, \''.self::CON_TILDE.'\', \''.self::SIN_TILDE.'\')) like ? escape \'!\'';
     }
 
     private static function patron(string $palabra): string

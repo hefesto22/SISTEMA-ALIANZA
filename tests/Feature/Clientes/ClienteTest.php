@@ -179,6 +179,7 @@ test('un cliente nuevo no muestra el interruptor de activo: entra activo', funct
     Livewire::test(ManageClientes::class)
         ->callAction('create', data: [
             'nombre'       => 'mini súper el ahorro',
+            'rtn'          => '04011985012345',
             'municipio_id' => $this->municipio->id,
             'bodega_id'    => $this->bodega->id,
         ])
