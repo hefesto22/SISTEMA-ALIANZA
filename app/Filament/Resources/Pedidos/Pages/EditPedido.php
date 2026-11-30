@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Pedidos\Pages;
 
+use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\VentaEnBodega;
 use App\Filament\Resources\Pedidos\PedidoResource;
@@ -70,6 +71,20 @@ class EditPedido extends EditRecord
                 unset($data['vendedor_id']);
                 $data = PedidoForm::marcarFueraDeRuta($data, $usuario);
             }
+        }
+
+        // Al cliente que no tenía RTN ni DNI con su nombre se le guardan los que dio.
+        try {
+            $data = PedidoForm::guardarDatosParaFacturar($data);
+        } catch (ReglaNegocioException $e) {
+            Notification::make()
+                ->title('Faltan los datos para facturar')
+                ->body($e->getMessage())
+                ->danger()
+                ->persistent()
+                ->send();
+
+            $this->halt(shouldRollbackDatabaseTransaction: true);
         }
 
         $pedido = $this->getRecord();

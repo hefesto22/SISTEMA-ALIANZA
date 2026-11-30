@@ -133,6 +133,13 @@ final class ImprimirFacturas
         $impreso = $pedido->estado === EstadoPedido::Impreso;
         $porImprimir = $pedido->estado === EstadoPedido::PorImprimir;
 
+        // Una factura nueva de más de L 10,000 sin RTN ni DNI con su nombre no sale (Receptor).
+        $falta = $porImprimir && $pedido->factura === null ? Receptor::falta($pedido->cliente, $pedido->total) : null;
+
+        if ($falta !== null) {
+            return [null, $falta];
+        }
+
         return match ($modo) {
             ModoImpresion::Originales => $porImprimir
                 ? ['original', '']

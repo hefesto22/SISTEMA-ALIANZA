@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Clientes\Schemas;
 
+use App\Domain\Facturacion\Receptor;
 use App\Filament\Schemas\Components\RTNField;
 use App\Filament\Schemas\Components\TelefonoHondurasField;
 use App\Filament\Schemas\Components\UbicacionFields;
@@ -29,13 +30,17 @@ use Illuminate\Support\HtmlString;
  *   que crea le sigue apareciendo a él.
  * - Nombres repetidos: sin RTN no se puede; con RTN solo en otro municipio;
  *   el mismo RTN con otro nombre sí (Cliente::conElMismoNombre).
+ * - Para facturar (Receptor): el cliente nuevo trae su RTN o su DNI, y con
+ *   el DNI el nombre del cliente (la persona). Al editar uno de antes que no
+ *   los tiene solo se avisa; el pedido se los pide al tomarle uno.
  */
 class ClienteForm
 {
     /**
-     * Pensado para el teléfono: RTN y teléfono lado a lado, el municipio en
-     * un solo campo (se busca por municipio o departamento) y sin textos de
-     * ayuda que alarguen el formulario; lo que hace falta lo dice el error.
+     * Pensado para el teléfono: nombre del cliente y teléfono lado a lado,
+     * RTN y DNI lado a lado, el municipio en un solo campo (se busca por
+     * municipio o departamento) y sin textos de ayuda que alarguen el
+     * formulario; lo que hace falta lo dice el error.
      *
      * @return array<int, Component>
      */
@@ -57,18 +62,35 @@ class ClienteForm
                         ->helperText(fn (mixed $state, ?Model $record): ?HtmlString => self::avisoDeNombre($state, $record))
                         ->rule(fn (Get $get, ?Model $record): Closure => self::noRepetido($get, $record))
                         ->columnSpanFull(),
-                    RTNField::make()
-                        ->placeholder('Opcional')
-                        ->helperText(null)
-                        ->validationMessages([
-                            'size'  => 'El RTN lleva 14 dígitos.',
-                            'regex' => 'El RTN lleva 14 dígitos, sin guiones.',
-                        ]),
+                    TextInput::make('propietario')
+                        ->label('Nombre del cliente')
+                        ->placeholder('Nombres y apellidos')
+                        ->maxLength(120)
+                        ->autocomplete(false)
+                        ->required(fn (Get $get): bool => filled($get('identidad')))
+                        ->validationMessages(['required' => 'Con el DNI va el nombre del cliente.']),
                     TelefonoHondurasField::make('telefono', 'Teléfono')
                         ->helperText(null)
                         ->validationMessages([
                             'regex' => '8 dígitos que empiecen con 2, 3 o 9.',
                             'min'   => '8 dígitos que empiecen con 2, 3 o 9.',
+                        ]),
+                    // El cliente nuevo trae uno de los dos (Receptor: sin RTN, las
+                    // facturas de más de L 10,000 salen a su nombre con el DNI).
+                    RTNField::make()
+                        ->placeholder('14 dígitos')
+                        ->required(fn (Get $get, ?Model $record): bool => $record === null && blank($get('identidad')))
+                        ->helperText(fn (Get $get, ?Model $record): ?HtmlString => self::avisoSinDatos($get, $record))
+                        ->validationMessages([
+                            'required' => 'Ponga el RTN o el DNI del cliente.',
+                            'size'     => 'El RTN lleva 14 dígitos.',
+                            'regex'    => 'El RTN lleva 14 dígitos, sin guiones.',
+                        ]),
+                    self::identidad()
+                        ->required(fn (Get $get, ?Model $record): bool => $record === null && blank($get('rtn')))
+                        ->validationMessages([
+                            'required' => 'Ponga el DNI o el RTN del cliente.',
+                            'regex'    => 'El DNI lleva 13 dígitos, sin guiones.',
                         ]),
                     UbicacionFields::municipio(soloSusRutas: true)
                         ->columnSpanFull(),
@@ -92,6 +114,34 @@ class ClienteForm
                         ->columnSpanFull(),
                 ]),
         ];
+    }
+
+    /**
+     * El DNI del cliente (13 dígitos, sin guiones). También lo usa el pedido
+     * ("Datos para facturar").
+     */
+    public static function identidad(string $nombre = 'identidad'): TextInput
+    {
+        return TextInput::make($nombre)
+            ->label('DNI')
+            ->placeholder('13 dígitos')
+            ->mask(str_repeat('9', Receptor::LARGO_IDENTIDAD))
+            ->inputMode('numeric')
+            ->maxLength(Receptor::LARGO_IDENTIDAD)
+            ->autocomplete(false)
+            ->rules(['nullable', 'string', 'regex:'.Receptor::REGEX_IDENTIDAD]);
+    }
+
+    /**
+     * Al editar un cliente que no tiene RTN ni DNI: que se los pidan.
+     */
+    private static function avisoSinDatos(Get $get, ?Model $record): ?HtmlString
+    {
+        if ($record === null || filled($get('rtn')) || filled($get('identidad'))) {
+            return null;
+        }
+
+        return new HtmlString('<span style="color: var(--warning-600)">Sin RTN ni DNI: pídaselos para facturar.</span>');
     }
 
     /**

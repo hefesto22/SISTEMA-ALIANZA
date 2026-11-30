@@ -31,6 +31,10 @@ use App\Models\User;
  *
  * Lleva la condición del pedido: al contado o a crédito, y entonces vence
  * 30 días después (CuentaDelCliente::PLAZO).
+ *
+ * A quién va (Receptor): con RTN, al negocio; sin RTN, a consumidor final
+ * hasta L 10,000 y arriba a nombre del cliente con su DNI. Sin esos datos
+ * no se emite una de más de L 10,000.
  */
 final class EmitirFactura
 {
@@ -39,6 +43,8 @@ final class EmitirFactura
         if (! DatosFiscales::actual()->estanCompletos()) {
             throw new ReglaNegocioException('Faltan los datos fiscales (razón social, RTN y dirección). Llénelos en Administración > CAI y datos fiscales.');
         }
+
+        Receptor::asegurar($pedido->cliente, $pedido->total, $pedido->numero);
 
         $cai = Cai::paraBodega($pedido->bodega_id, bloquear: true);
 
@@ -115,7 +121,8 @@ final class EmitirFactura
     }
 
     /**
-     * Lo que se guarda de la factura: el número del CAI y los importes del pedido.
+     * Lo que se guarda de la factura: el número del CAI, los importes del
+     * pedido y a quién va (Receptor).
      *
      * @return array<string, mixed>
      */
@@ -134,8 +141,6 @@ final class EmitirFactura
             'rango_hasta'     => $cai->numero($cai->rango_hasta),
             'fecha_limite'    => $cai->fecha_limite,
             'fecha_emision'   => now(),
-            'cliente_nombre'  => $pedido->cliente->nombre,
-            'cliente_rtn'     => $pedido->cliente->rtn,
             'subtotal'        => $pedido->subtotal,
             'descuento'       => $pedido->descuento,
             'importe_exento'  => $exento,
@@ -145,6 +150,6 @@ final class EmitirFactura
             'a_credito'       => $pedido->a_credito,
             'vence_el'        => $pedido->a_credito ? CuentaDelCliente::venceEl()->toDateString() : null,
             'reemplaza_a_id'  => $pedido->facturaPorSustituir()?->id,
-        ];
+        ] + Receptor::datosDeFactura($pedido->cliente, $pedido->total);
     }
 }

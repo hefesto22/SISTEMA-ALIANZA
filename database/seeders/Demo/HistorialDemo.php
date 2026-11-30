@@ -138,6 +138,14 @@ final class HistorialDemo
         'LOS LIRIOS', 'LAS ROSAS', 'EL GIRASOL', 'LA ORQUÍDEA', 'DOÑA LILIAN', 'DON RAMÓN', 'LOS CUATES',
     ];
 
+    /** El nombre del cliente (la persona) de los que no tienen RTN: van en la factura de más de L 10,000. */
+    private const PERSONAS = [
+        'MARÍA ELENA LÓPEZ', 'JOSÉ ANTONIO PAZ', 'ROSA AMELIA MEJÍA', 'CARLOS ROBERTO PINEDA', 'ANA LUCÍA GARCÍA',
+        'LUIS FERNANDO ORELLANA', 'JUANA FRANCISCA ROMERO', 'MARIO ALBERTO CASTILLO', 'CARMEN JULIA RIVERA', 'PEDRO JOSÉ MEJÍA',
+        'LILIAN XIOMARA DUBÓN', 'RAMÓN ANTONIO LEIVA', 'KARLA PATRICIA ESPINOZA', 'DANIEL ENRIQUE GUERRA', 'TERESA DE JESÚS ALVARADO',
+        'JESÚS MANUEL VILLEDA', 'GLORIA MARINA HERNÁNDEZ', 'FRANCISCO JAVIER MOLINA', 'SONIA MARIBEL ERAZO', 'ÓSCAR ARMANDO MADRID',
+    ];
+
     private const DIRECCIONES = [
         'BARRIO EL CENTRO, FRENTE AL PARQUE CENTRAL',
         'BARRIO MERCEDES, MEDIA CUADRA AL SUR DE LA IGLESIA',
@@ -571,6 +579,38 @@ final class HistorialDemo
 
                 $this->clientes($i, $bodegaId, $municipios, $nombres);
             }
+        }
+
+        $this->datosParaFacturar();
+    }
+
+    /**
+     * Los clientes de la cartera que no tienen RTN reciben su DNI y el nombre
+     * del cliente, si no los tienen: sin ellos no se valida un pedido de más
+     * de L 10,000 (Receptor). Salen del id del cliente, sin tocar el azar
+     * (la historia sale igual que antes).
+     */
+    private function datosParaFacturar(): void
+    {
+        $ids = [];
+
+        foreach ($this->vendedores as $vendedor) {
+            foreach ([...$vendedor['clientes'], ...$vendedor['fuera']] as $cliente) {
+                $ids[$cliente['id']] = $cliente['id'];
+            }
+        }
+
+        $sinDatos = Cliente::query()
+            ->whereKey(array_values($ids))
+            ->whereNull('rtn')
+            ->where(fn (Builder $q): Builder => $q->whereNull('identidad')->orWhereNull('propietario'))
+            ->get();
+
+        foreach ($sinDatos as $cliente) {
+            $cliente->forceFill([
+                'identidad'   => $cliente->identidad ?? sprintf('%02d%02d%04d%05d', 1 + $cliente->id % 18, 1 + $cliente->id % 23, 1955 + $cliente->id % 50, $cliente->id % 100_000),
+                'propietario' => $cliente->propietario ?? self::PERSONAS[$cliente->id % count(self::PERSONAS)],
+            ])->saveQuietly();
         }
     }
 

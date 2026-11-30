@@ -15,7 +15,8 @@
     $porSustituir = $pedido->esReimpresion() ? $pedido->facturaPorSustituir() : null;
     $telefono = filled($cliente->telefono) ? (string) preg_replace('/^(\d{4})(\d{4})$/', '$1-$2', $cliente->telefono) : null;
     $lugar = collect([
-        filled($cliente->rtn) ? 'RTN '.$cliente->rtn : null,
+        $cliente->propietario,
+        filled($cliente->rtn) ? 'RTN '.$cliente->rtn : (filled($cliente->identidad) ? \App\Domain\Facturacion\Receptor::dni((string) $cliente->identidad) : 'Sin RTN ni DNI'),
         $cliente->direccion,
         $cliente->municipio?->etiqueta(),
     ])->filter()->implode(' · ');

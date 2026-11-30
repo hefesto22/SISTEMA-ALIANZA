@@ -136,6 +136,8 @@ test('administración crea el cliente con su municipio (un solo campo, con el de
     Livewire::test(ManageClientes::class)
         ->callAction('create', data: [
             'nombre'       => 'Pulpería La Bendición',
+            'propietario'  => 'María López',
+            'identidad'    => '0401198501234',
             'municipio_id' => $this->santaRosa->id,
             'bodega_id'    => $this->bodega->id,
         ])
@@ -180,6 +182,7 @@ test('el vendedor solo crea clientes en sus rutas y quedan en su bodega', functi
     Livewire::test(ManageClientes::class)
         ->callAction('create', data: [
             'nombre' => 'Pulpería En Ruta',
+            'rtn'    => '04011985012345',
         ])
         ->assertHasNoActionErrors();
 

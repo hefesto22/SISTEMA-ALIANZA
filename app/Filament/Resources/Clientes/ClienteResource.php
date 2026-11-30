@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Clientes;
 
+use App\Domain\Facturacion\Receptor;
 use App\Filament\Resources\Clientes\Pages\ManageClientes;
 use App\Filament\Resources\Clientes\Schemas\ClienteForm;
 use App\Filament\Resources\Pedidos\PedidoResource;
@@ -90,10 +91,10 @@ class ClienteResource extends Resource
                     ->state(fn (Cliente $record): string => $record->nombre)
                     ->hiddenFrom('md'),
                 TextColumn::make('nombre')
-                    ->searchable()
+                    ->searchable(['nombre', 'propietario'])
                     ->sortable()
                     ->weight('bold')
-                    ->description(fn (Cliente $record): ?string => $record->direccion)
+                    ->description(fn (Cliente $record): ?string => collect([$record->propietario, $record->direccion])->filter()->implode(' · ') ?: null)
                     ->wrap()
                     ->visibleFrom('md'),
                 TextColumn::make('telefono')
@@ -115,10 +116,12 @@ class ClienteResource extends Resource
                     ->sortable()
                     ->placeholder('—')
                     ->visibleFrom('md'),
+                // Con qué se le factura: el RTN, o el DNI (Receptor).
                 TextColumn::make('rtn')
-                    ->label('RTN')
-                    ->searchable()
-                    ->placeholder('—')
+                    ->label('RTN o DNI')
+                    ->state(fn (Cliente $record): ?string => filled($record->rtn) ? $record->rtn : (filled($record->identidad) ? Receptor::dni((string) $record->identidad) : null))
+                    ->searchable(['rtn', 'identidad'])
+                    ->placeholder('Sin RTN ni DNI')
                     ->toggleable()
                     ->visibleFrom('md'),
                 TextColumn::make('bodega.nombre')
@@ -131,7 +134,7 @@ class ClienteResource extends Resource
                     ->visibleFrom('md'),
             ])
             ->defaultSort('nombre')
-            ->searchPlaceholder('Buscar cliente, código o RTN')
+            ->searchPlaceholder('Buscar cliente, código, RTN o DNI')
             ->recordUrl(fn (Cliente $record): ?string => $esVendedor && $record->activo && PedidoResource::canCreate()
                 ? self::preventa($record)
                 : null)
@@ -151,6 +154,11 @@ class ClienteResource extends Resource
                     ->label('Municipio')
                     ->options(fn (): array => self::municipios())
                     ->searchable(),
+                Filter::make('sin_datos')
+                    ->label('Sin RTN ni DNI')
+                    ->query(fn (Builder $query): Builder => $query->where(fn (Builder $q): Builder => $q->whereNull('rtn')->orWhere('rtn', ''))
+                        ->where(fn (Builder $q): Builder => $q->whereNull('identidad')->orWhere('identidad', '')))
+                    ->toggle(),
                 Filter::make('sin_zona')
                     ->label('Sin departamento ni municipio')
                     ->query(fn (Builder $query): Builder => $query->whereNull('municipio_id'))
@@ -234,6 +242,6 @@ class ClienteResource extends Resource
 
     public static function getGloballySearchableAttributes(): array
     {
-        return ['nombre', 'codigo', 'rtn'];
+        return ['nombre', 'propietario', 'codigo', 'rtn', 'identidad'];
     }
 }

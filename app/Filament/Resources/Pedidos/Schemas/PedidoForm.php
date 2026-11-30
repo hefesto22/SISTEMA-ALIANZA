@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pedidos\Schemas;
 
 use App\Domain\Creditos\CuentaDelCliente;
+use App\Domain\Facturacion\GuardarDatosParaFacturar;
+use App\Domain\Facturacion\Receptor;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\VentaEnBodega;
 use App\Domain\Precios\CalculadoraPrecio;
@@ -15,6 +17,7 @@ use App\Domain\Promociones\UsoDePromociones;
 use App\Enums\Rol;
 use App\Filament\Resources\Clientes\Schemas\ClienteForm;
 use App\Filament\Schemas\Components\LineasPedido;
+use App\Filament\Schemas\Components\RTNField;
 use App\Filament\Support\Acceso;
 use App\Models\Cliente;
 use App\Models\Pedido;
@@ -30,6 +33,8 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ToggleButtons;
+use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -58,6 +63,12 @@ use Illuminate\Support\HtmlString;
  * marcar, al contado). Al cliente que debe una venta a crédito, o tiene otro
  * pedido a crédito sin facturar, no se le vende: se avisa al escogerlo y no
  * se guarda (CuentaDelCliente::impedimento).
+ *
+ * Datos para facturar: al escoger un cliente que no tiene RTN, ni DNI con
+ * el nombre del cliente, se le piden ahí mismo (se guardan en el cliente y
+ * no se vuelven a pedir: GuardarDatosParaFacturar). Con ellos la factura
+ * sale como debe (Receptor): con RTN al negocio; sin RTN, a consumidor
+ * final hasta L 10,000 y arriba a nombre del cliente con su DNI.
  *
  * Venta en bodega (mayoreo): el usuario de bodega puede quedar como
  * vendedor (él le vende al cliente que llega a la bodega). Entonces sale
@@ -92,8 +103,8 @@ class PedidoForm
                                 ),
                             )
                             ->getOptionLabelFromRecordUsing(fn (Cliente $record): string => $record->etiqueta())
-                            ->searchable(['nombre', 'codigo', 'rtn'])
-                            ->searchPrompt('Escriba nombre, código o RTN')
+                            ->searchable(['nombre', 'codigo', 'rtn', 'identidad', 'propietario'])
+                            ->searchPrompt('Escriba nombre, código, RTN o DNI')
                             ->placeholder('Buscar cliente…')
                             ->default(fn (): ?int => self::clienteDeLaUrl())
                             ->required()
@@ -106,6 +117,7 @@ class PedidoForm
                             ->createOptionUsing(fn (array $data): int => (int) Cliente::query()->create(ClienteForm::completar($data))->getKey())
                             // Al que debe una venta a crédito (o tiene otro pedido a crédito sin facturar) no se le vende.
                             ->live()
+                            ->afterStateUpdated(fn (mixed $state, Set $set) => $set('facturacion', self::datosDelCliente($state)))
                             ->helperText(fn (mixed $state, ?Model $record): ?HtmlString => self::avisoDeCredito($state, $record))
                             ->rules([
                                 fn (?Model $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
@@ -117,6 +129,42 @@ class PedidoForm
                                 },
                             ])
                             ->columnSpanFull(),
+                        // Al cliente que no tiene RTN ni DNI con su nombre se le piden una vez (Receptor).
+                        Group::make([
+                            Callout::make(fn (Get $get): string => self::sinDatosParaFacturar($get('../cliente_id')))
+                                ->description('Pídale su RTN, o su DNI y su nombre. Se guardan en el cliente y ya no se le vuelven a pedir. Sin RTN, la factura de hasta '.lempiras(Receptor::CONSUMIDOR_FINAL_HASTA).' sale a consumidor final y la de más, a su nombre con el DNI.')
+                                ->icon(Heroicon::OutlinedIdentification)
+                                ->warning()
+                                ->columnSpanFull(),
+                            ToggleButtons::make('con')
+                                ->label('El cliente da')
+                                ->options(['dni' => 'DNI (identidad)', 'rtn' => 'RTN'])
+                                ->default('dni')
+                                ->inline()
+                                ->live()
+                                ->columnSpanFull(),
+                            ClienteForm::identidad()
+                                ->required()
+                                ->validationMessages(['regex' => 'El DNI lleva 13 dígitos, sin guiones.'])
+                                ->visible(fn (Get $get): bool => $get('con') !== 'rtn'),
+                            RTNField::make('rtn', true)
+                                ->helperText(null)
+                                ->validationMessages([
+                                    'size'  => 'El RTN lleva 14 dígitos.',
+                                    'regex' => 'El RTN lleva 14 dígitos, sin guiones.',
+                                ])
+                                ->visible(fn (Get $get): bool => $get('con') === 'rtn'),
+                            TextInput::make('propietario')
+                                ->label('Nombre del cliente')
+                                ->placeholder('Nombres y apellidos')
+                                ->maxLength(120)
+                                ->autocomplete(false)
+                                ->required(fn (Get $get): bool => $get('con') !== 'rtn'),
+                        ])
+                            ->statePath('facturacion')
+                            ->columns(['default' => 1, 'md' => 2])
+                            ->columnSpanFull()
+                            ->visible(fn (Get $get): bool => self::sinDatosParaFacturar($get('cliente_id')) !== ''),
                         Toggle::make('fuera_de_ruta')
                             ->label('El cliente no es de mi ruta')
                             ->helperText('Para venderle a un cliente de otra ruta o bodega. El pedido queda marcado como fuera de ruta, con el motivo.')
@@ -372,6 +420,69 @@ class PedidoForm
         $bodega = $cliente->makeGetUtility()('bodega_id');
 
         return ['bodega_id' => is_numeric($bodega) ? (int) $bodega : null];
+    }
+
+    /**
+     * "CLI-000077 SURTIDORA DOÑA JUANA no tiene RTN ni DNI": el aviso de
+     * Datos para facturar; vacío si el cliente ya los tiene (o no hay cliente).
+     */
+    private static function sinDatosParaFacturar(mixed $cliente): string
+    {
+        $cliente = is_numeric($cliente) ? Cliente::query()->find((int) $cliente) : null;
+
+        if ($cliente === null || Receptor::tieneDatos($cliente)) {
+            return '';
+        }
+
+        $nombre = trim($cliente->codigo.' '.$cliente->nombre);
+
+        return filled($cliente->identidad) && blank($cliente->rtn)
+            ? "Falta el nombre del cliente de {$nombre}"
+            : "{$nombre} no tiene RTN ni DNI";
+    }
+
+    /**
+     * Lo que el cliente ya tiene, para llenar Datos para facturar al escogerlo.
+     *
+     * @return array{con: string, rtn: string|null, identidad: string|null, propietario: string|null}
+     */
+    private static function datosDelCliente(mixed $cliente): array
+    {
+        $cliente = is_numeric($cliente) ? Cliente::query()->find((int) $cliente) : null;
+
+        return [
+            'con'         => filled($cliente?->rtn) ? 'rtn' : 'dni',
+            'rtn'         => $cliente?->rtn,
+            'identidad'   => $cliente?->identidad,
+            'propietario' => $cliente?->propietario,
+        ];
+    }
+
+    /**
+     * Guarda en el cliente los datos para facturar que se le pidieron en el
+     * pedido (si le faltaban) y los quita de lo que se guarda del pedido.
+     * Lanza ReglaNegocioException si vienen mal.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array<string, mixed>
+     */
+    public static function guardarDatosParaFacturar(array $data): array
+    {
+        $datos = $data['facturacion'] ?? null;
+        unset($data['facturacion']);
+
+        $cliente = is_numeric($data['cliente_id'] ?? null) ? Cliente::query()->find((int) $data['cliente_id']) : null;
+
+        if ($cliente === null || Receptor::tieneDatos($cliente)) {
+            return $data;
+        }
+
+        /** @var array{con?: mixed, rtn?: mixed, identidad?: mixed, propietario?: mixed} $datos */
+        $datos = is_array($datos) ? $datos : [];
+        app(GuardarDatosParaFacturar::class)->ejecutar($cliente, $datos);
+
+        return $data;
     }
 
     /**

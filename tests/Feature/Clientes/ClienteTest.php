@@ -45,6 +45,8 @@ test('todo se guarda en mayúsculas', function (): void {
     Livewire::test(ManageClientes::class)
         ->callAction('create', data: [
             'nombre'       => '  mauricio cruz ',
+            'propietario'  => 'josé mauricio cruz',
+            'identidad'    => '0401198501234',
             'direccion'    => 'barrio el centro, frente a la iglesia',
             'municipio_id' => $this->municipio->id,
             'bodega_id'    => $this->bodega->id,
@@ -58,6 +60,7 @@ test('todo se guarda en mayúsculas', function (): void {
     $usuario = User::factory()->create(['name' => 'josé martínez']);
 
     expect($cliente->nombre)->toBe('MAURICIO CRUZ')
+        ->and($cliente->propietario)->toBe('JOSÉ MAURICIO CRUZ')
         ->and($cliente->direccion)->toBe('BARRIO EL CENTRO, FRENTE A LA IGLESIA')
         ->and($bodega->fresh()?->nombre)->toBe('LUCERNA')
         ->and($bodega->fresh()?->direccion)->toBe('SALIDA A OCOTEPEQUE')

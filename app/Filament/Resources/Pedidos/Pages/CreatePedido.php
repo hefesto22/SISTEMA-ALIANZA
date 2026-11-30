@@ -29,7 +29,8 @@ class CreatePedido extends CreateRecord
      * Bodega crea pedidos solo para su bodega. Si el vendedor escogido es un
      * usuario de bodega, es venta en bodega: el descuento no pasa de su tope
      * (VentaEnBodega::datos). Al cliente que debe una venta a crédito no se
-     * le vende (CuentaDelCliente::impedimento).
+     * le vende (CuentaDelCliente::impedimento). Si no tenía RTN ni DNI con su
+     * nombre, se le guardan los que dio (PedidoForm::guardarDatosParaFacturar).
      *
      * @param array<string, mixed> $data
      *
@@ -67,6 +68,20 @@ class CreatePedido extends CreateRecord
             Notification::make()
                 ->title('No se le puede vender a este cliente')
                 ->body($impedimento)
+                ->danger()
+                ->persistent()
+                ->send();
+
+            $this->halt();
+        }
+
+        // Al cliente que no tenía RTN ni DNI con su nombre se le guardan los que dio.
+        try {
+            $data = PedidoForm::guardarDatosParaFacturar($data);
+        } catch (ReglaNegocioException $e) {
+            Notification::make()
+                ->title('Faltan los datos para facturar')
+                ->body($e->getMessage())
                 ->danger()
                 ->persistent()
                 ->send();

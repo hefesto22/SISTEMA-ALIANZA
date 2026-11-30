@@ -37,8 +37,11 @@ use Illuminate\Support\Carbon;
  * @property string $rango_hasta
  * @property Carbon $fecha_limite
  * @property Carbon $fecha_emision
- * @property string $cliente_nombre
+ * @property string $cliente_nombre el negocio (con RTN, la razón social)
  * @property string|null $cliente_rtn
+ * @property string|null $cliente_propietario el nombre del cliente (la persona) cuando se emitió
+ * @property string|null $cliente_identidad su DNI cuando se emitió
+ * @property bool $consumidor_final salió a CONSUMIDOR FINAL (sin RTN y de hasta L 10,000)
  * @property float $subtotal
  * @property float $descuento
  * @property float $importe_exento
@@ -89,22 +92,23 @@ class Factura extends Model
     protected function casts(): array
     {
         return [
-            'correlativo'     => 'integer',
-            'fecha_limite'    => 'date',
-            'fecha_emision'   => 'datetime',
-            'subtotal'        => 'float',
-            'descuento'       => 'float',
-            'importe_exento'  => 'float',
-            'importe_gravado' => 'float',
-            'isv'             => 'float',
-            'total'           => 'float',
-            'a_credito'       => 'boolean',
-            'vence_el'        => 'date',
-            'impresiones'     => 'integer',
-            'reintentos'      => 'integer',
-            'reintento_at'    => 'datetime',
-            'estado'          => EstadoFactura::class,
-            'anulada_at'      => 'datetime',
+            'correlativo'      => 'integer',
+            'fecha_limite'     => 'date',
+            'fecha_emision'    => 'datetime',
+            'subtotal'         => 'float',
+            'descuento'        => 'float',
+            'importe_exento'   => 'float',
+            'importe_gravado'  => 'float',
+            'isv'              => 'float',
+            'total'            => 'float',
+            'a_credito'        => 'boolean',
+            'consumidor_final' => 'boolean',
+            'vence_el'         => 'date',
+            'impresiones'      => 'integer',
+            'reintentos'       => 'integer',
+            'reintento_at'     => 'datetime',
+            'estado'           => EstadoFactura::class,
+            'anulada_at'       => 'datetime',
         ];
     }
 

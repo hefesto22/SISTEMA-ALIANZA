@@ -1,5 +1,7 @@
 {{--
-    Un cliente en el celular: nombre y código, municipio, dirección y teléfono.
+    Un cliente en el celular: nombre y código, el nombre del cliente, municipio,
+    dirección y teléfono; si no tiene RTN ni DNI, un aviso (sin ellos no se
+    le factura más de L 10,000: App\Domain\Facturacion\Receptor).
     Columna: App\Filament\Resources\Clientes\ClienteResource (ViewColumn "celular").
     Sin enlaces ni botones adentro: la tarjeta entera ya es uno, y los
     botones (Tomar pedido, Llamar) van abajo, en las acciones de la fila.
@@ -23,6 +25,8 @@
         .ct-tenue { font-size: 0.8rem; color: var(--ct-tenue); }
         .ct-inactivo { justify-self: start; padding: 0.05rem 0.45rem; border-radius: 0.375rem; font-size: 0.7rem; font-weight: 700; color: var(--danger-700); background: color-mix(in oklab, var(--danger-500) 12%, transparent); }
         .dark .ct-inactivo { color: var(--danger-400); }
+        .ct-sin-datos { justify-self: start; padding: 0.05rem 0.45rem; border-radius: 0.375rem; font-size: 0.7rem; font-weight: 700; color: var(--warning-700); background: color-mix(in oklab, var(--warning-500) 14%, transparent); }
+        .dark .ct-sin-datos { color: var(--warning-400); }
     </style>
 @endonce
 
@@ -34,6 +38,13 @@
             <span class="ct-codigo">{{ $cliente->codigo }}</span>
         @endif
     </div>
+
+    @if (filled($cliente->propietario))
+        <div class="ct-linea">
+            {{ svg('heroicon-m-user') }}
+            <span>{{ $cliente->propietario }}</span>
+        </div>
+    @endif
 
     <div @class(['ct-linea', 'ct-tenue' => $municipio === null])>
         {{ svg('heroicon-m-map-pin') }}
@@ -53,6 +64,10 @@
             <span>{{ $cliente->telefono }}</span>
         </div>
     @endif
+
+    @unless (\App\Domain\Facturacion\Receptor::tieneDatos($cliente))
+        <span class="ct-sin-datos">{{ filled($cliente->identidad) ? 'Falta el nombre del cliente para facturar' : 'Sin RTN ni DNI: pídaselos para facturar' }}</span>
+    @endunless
 
     @unless ($cliente->activo)
         <span class="ct-inactivo">Inactivo</span>

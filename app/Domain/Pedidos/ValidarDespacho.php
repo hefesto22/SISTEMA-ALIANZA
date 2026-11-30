@@ -6,10 +6,12 @@ namespace App\Domain\Pedidos;
 
 use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Facturacion\Receptor;
 use App\Domain\Inventario\SalidaDePedido;
 use App\Enums\EstadoPedido;
 use App\Enums\PrecioAlDespachar;
 use App\Enums\TipoMovimiento;
+use App\Models\Cliente;
 use App\Models\Configuracion;
 use App\Models\Pedido;
 use App\Models\User;
@@ -34,6 +36,10 @@ use Illuminate\Support\Facades\DB;
  * Las promociones se vuelven a calcular con lo que de verdad sale: si ya no
  * se cumple la condición, el regalo se cobra. Se respetan las promociones con
  * que se levantó el pedido aunque se hayan desactivado después.
+ *
+ * Si lo que sale pasa de L 10,000 y el cliente no tiene RTN ni DNI con su
+ * nombre, no se valida: esa factura no puede salir a consumidor final
+ * (Receptor).
  */
 final class ValidarDespacho
 {
@@ -69,6 +75,9 @@ final class ValidarDespacho
                 respetarPromocionesDelPedido: true,
                 sinPerdida: $precioDelPedido,
             );
+
+            // De más de L 10,000, sin RTN ni DNI con su nombre no se le puede facturar.
+            Receptor::asegurar(Cliente::query()->findOrFail($pedido->cliente_id), $pedido->total, $pedido->numero);
 
             $this->salida->ejecutar($pedido, TipoMovimiento::Despacho, $usuario, abrir: $abrir);
 

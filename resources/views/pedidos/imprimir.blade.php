@@ -15,8 +15,10 @@
       Epson LX-350: todo en negro puro y sin letra más chica de 7.6 pt.
     - Carta (8.5 × 11) para impresoras normales: la misma factura con letra
       un poco más grande y los importes al pie de la hoja.
-    Emisor arriba; factura y cliente a la izquierda, CAI, fecha y forma de
-    pago a la derecha; datos del adquiriente exonerado; el detalle (CJ y UN,
+    Emisor arriba; factura y cliente a la izquierda (a quién va la factura,
+    "Entregar a" con el negocio y el nombre del cliente, y en el espacio del
+    R.T.N. el RTN o el DNI: App\Domain\Facturacion\Receptor), CAI, fecha y
+    forma de pago a la derecha; datos del adquiriente exonerado; el detalle (CJ y UN,
     Código, Descripción, Precio Unit. (lo que sale cada unidad, uno solo
     aunque vayan cajas y sueltas), Desc., I.S.V. y Total con ISV, G
     gravado / E exento; renglones de App\Domain\Facturacion\RenglonFactura)
@@ -187,6 +189,10 @@
         // La ruta en que se vendió (fija desde la primera factura); el pedido sin facturar, la de hoy.
         $ruta = $pedido->ruta ?? \App\Models\Ruta::delPedido($pedido);
         $cliente = $pedido->cliente;
+        // A quién va: con RTN el negocio; sin RTN, consumidor final hasta L 10,000 y arriba la persona con su DNI.
+        $receptor = $factura
+            ? \App\Domain\Facturacion\Receptor::deFactura($factura, $cliente->codigo)
+            : \App\Domain\Facturacion\Receptor::para($cliente, (float) $total);
         $direccion = collect([$cliente->direccion, $cliente->municipio?->nombre, $cliente->municipio?->departamento?->nombre])->filter()->implode(', ');
         $fecha = $factura ? $factura->fecha_emision->copy()->locale('es')->isoFormat('DD/MM/YYYY hh:mm:ss a') : $pedido->fecha->format('d/m/Y');
         $renglones = \App\Domain\Facturacion\RenglonFactura::delPedido($pedido, $validado);
@@ -242,10 +248,11 @@
                 @else
                     <div class="fila"><span class="etiqueta">Pedido:</span><span class="numero">{{ $pedido->numero }}</span></div>
                 @endif
-                <div class="fila"><span class="etiqueta">Cliente:</span><span>{{ $cliente->codigo }} {{ $factura->cliente_nombre ?? $cliente->nombre }}</span></div>
+                <div class="fila"><span class="etiqueta">Cliente:</span><span>{{ $receptor->nombre }}</span></div>
+                <div class="fila"><span class="etiqueta">Entregar a:</span><span>{{ $receptor->entregarA }}</span></div>
                 <div class="fila">
                     <span class="etiqueta">Teléfono:</span>
-                    <span>{{ $cliente->telefono ?: '-' }}<span class="aparte"><b>R.T.N.:</b> {{ ($factura ? $factura->cliente_rtn : $cliente->rtn) ?: '-' }}</span></span>
+                    <span>{{ $cliente->telefono ?: '-' }}<span class="aparte"><b>R.T.N.:</b> {{ $receptor->documento ?? '-' }}</span></span>
                 </div>
                 <div class="fila"><span class="etiqueta">Dirección:</span><span>{{ $direccion }}</span></div>
             </div>

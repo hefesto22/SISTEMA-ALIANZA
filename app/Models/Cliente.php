@@ -26,9 +26,11 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property string|null $codigo
- * @property string $nombre
+ * @property string $nombre el nombre del negocio (la razón social, si tiene RTN)
+ * @property string|null $propietario el nombre del cliente: nombres y apellidos de la persona
  * @property string|null $nombre_clave
  * @property string|null $rtn
+ * @property string|null $identidad el DNI (13 dígitos), del que no tiene RTN
  * @property string|null $telefono
  * @property string|null $direccion
  * @property int|null $municipio_id
@@ -53,7 +55,9 @@ class Cliente extends Model
     protected $fillable = [
         'codigo',
         'nombre',
+        'propietario',
         'rtn',
+        'identidad',
         'telefono',
         'direccion',
         'municipio_id',
@@ -217,6 +221,6 @@ class Cliente extends Model
      */
     protected function camposEnMayusculas(): array
     {
-        return ['nombre', 'direccion'];
+        return ['nombre', 'propietario', 'direccion'];
     }
 }
