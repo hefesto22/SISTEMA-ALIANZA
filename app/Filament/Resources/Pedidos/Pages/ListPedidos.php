@@ -17,12 +17,12 @@ use App\Enums\EstadoPedido;
 use App\Enums\FormatoFactura;
 use App\Enums\ModoImpresion;
 use App\Filament\Resources\Cargas\CargaResource;
-use App\Filament\Resources\Pedidos\Actions\HojaDeAlistoAction;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
 use App\Filament\Support\VistaImpresion;
+use App\Http\Controllers\ManifiestoController;
 use App\Models\Bodega;
 use App\Models\Carga;
 use App\Models\Factura;
@@ -56,11 +56,13 @@ use Livewire\Attributes\Url;
  * un cuadro por manifiesto (los pedidos de un día de una bodega,
  * MAN-COP-00012, DiasDeFacturacion):
  *
- *  - Pendiente: la hoja de alisto (alistoManifiesto) y Validar los N
+ *  - Pendiente: sus hojas (hojasManifiesto: la hoja de alisto primero, y
+ *    las sublistas y el resumen de esos pedidos) y Validar los N
  *    (validarManifiesto).
- *  - Validado: Imprimir las N (imprimirManifiesto).
+ *  - Validado: sus hojas (de esos pedidos) e Imprimir las N
+ *    (imprimirManifiesto).
  *  - Impreso: cuántas facturas, con qué números y por cuánto, sus hojas
- *    (sublistas y resumen, hojasManifiesto) y Liquidar (liquidarManifiesto:
+ *    (sublistas y resumen de las facturas) y Liquidar (liquidarManifiesto:
  *    abre su liquidación, un solo cuadre para todo el manifiesto; ya no se
  *    carga el camión en el sistema).
  *  - Liquidado: el cuadre de cada uno y sus hojas.
@@ -293,18 +295,6 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Hoja de alisto" de un cuadro de Pendiente: lo que se saca de la bodega
-     * para los pedidos de ese manifiesto, para apartarlo antes de validar.
-     */
-    public function alistoManifiestoAction(): Action
-    {
-        return HojaDeAlistoAction::modal(Action::make('alistoManifiesto'))
-            ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
-            ->modalHeading(fn (array $arguments): string => (count($this->pendientesDelManifiesto($arguments)) === 1 ? 'Hoja de alisto del pedido' : 'Hoja de alisto de los '.count($this->pendientesDelManifiesto($arguments)).' pedidos').$this->delManifiesto($arguments))
-            ->modalContent(fn (array $arguments): Hoja => HojaDeAlistoAction::vista($this->pendientesDelManifiesto($arguments)));
-    }
-
-    /**
      * "Liquidar" de un cuadro de Impreso: abre la liquidación del manifiesto
      * (un solo cuadre: lo entregado, lo que no y el dinero). Si le faltan
      * pedidos por validar o imprimir, lo dice y no la abre.
@@ -379,38 +369,45 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Hojas" de un cuadro de Impreso o Liquidado (argumento manifiesto): la
-     * sublista de productos, la de facturas (de todo el manifiesto, de una
-     * ruta o de un vendedor) y el resumen para cuadrar, en un modal con la
-     * hoja como papel y "Imprimir o guardar PDF".
+     * "Hojas" de un cuadro (argumento manifiesto): la sublista de productos,
+     * la de facturas (de todo el manifiesto, de una ruta o de un vendedor) y
+     * el resumen, en un modal con la hoja como papel y "Imprimir o guardar
+     * PDF". En Impreso y Liquidado salen de las facturas; en Pendiente y
+     * Validado, de esos pedidos, que todavía no tienen factura
+     * (ManifiestoController, ?de=). En Pendiente va primero la hoja de
+     * alisto (lo que se saca de la bodega para apartarlo antes de validar).
      */
     public function hojasManifiestoAction(): Action
     {
         return Action::make('hojasManifiesto')
-            ->visible(fn (): bool => Gate::allows('viewAny', Factura::class))
-            ->modalHeading(fn (array $arguments): string => 'Manifiesto '.($this->manifiesto($arguments)?->codigo ?? ''))
+            ->visible(fn (): bool => $this->veHojas())
+            ->modalHeading(function (array $arguments): string {
+                $de = $this->sinFacturar();
+
+                return 'Manifiesto '.($this->manifiesto($arguments)?->codigo ?? '').($de === null ? '' : ' · pedidos '.Sublista::estado($de));
+            })
             ->modalDescription(function (array $arguments): string {
                 $manifiesto = $this->manifiesto($arguments);
+                $de = $this->sinFacturar();
 
                 return ($manifiesto === null ? '' : mb_ucfirst(ResumenDelDia::fechaLarga($manifiesto->fecha->toDateString())).' · '.$manifiesto->bodega->nombre.'. ')
-                    .'Escoja la hoja y de qué sacarla: todo el manifiesto, una ruta o un vendedor. Para el PDF, en la ventana de imprimir escoja «Guardar como PDF».';
+                    .($de === null ? '' : 'Todavía sin factura: salen los pedidos, cada uno en la ruta que va a llevar. ')
+                    .'Escoja la hoja y de qué sacarla: todo el manifiesto, una ruta o un vendedor.'
+                    .($de === EstadoPedido::Pendiente && Acceso::puede('Validar:Pedido') ? ' En la hoja de alisto marque «Apartado» y anote en «Faltó» lo que no encontró; al validar lo pone en «¿Faltó algo al alistar?».' : '')
+                    .' Para el PDF, en la ventana de imprimir escoja «Guardar como PDF».';
             })
             ->modalIcon(Heroicon::OutlinedDocumentText)
             ->modalWidth(Width::SevenExtraLarge)
             ->modalContent(function (array $arguments): Hoja {
                 $manifiesto = $this->manifiesto($arguments) ?? abort(404);
-                $usuario = Acceso::usuario();
-                $url = fn (string $hoja): string => route('manifiestos.hoja', ['manifiesto' => $manifiesto->id, 'hoja' => $hoja, 'embebido' => 1]);
+                $usuario = Acceso::usuario() ?? abort(403);
+                $hojas = $this->hojasDe($usuario, $manifiesto);
 
                 return view('filament.reportes.hojas', [
-                    'hojas' => [
-                        ['clave' => 'productos', 'nombre' => 'Sublista de productos', 'url' => $url('productos'), 'filtra' => true],
-                        ['clave' => 'facturas', 'nombre' => 'Sublista de facturas', 'url' => $url('facturas'), 'filtra' => true],
-                        ['clave' => 'resumen', 'nombre' => 'Resumen del manifiesto', 'url' => $url('resumen'), 'filtra' => false],
-                    ],
-                    'hoja'     => 'productos',
+                    'hojas'    => $hojas,
+                    'hoja'     => $hojas[0]['clave'] ?? 'productos',
                     'filtro'   => $this->filtroDeCuadros()->deHojas(),
-                    'opciones' => $usuario === null ? [] : Sublista::opcionesDelManifiesto($usuario, $manifiesto),
+                    'opciones' => Sublista::opcionesDelManifiesto($usuario, $manifiesto, $this->sinFacturar()),
                     'marco'    => VistaImpresion::MARCO,
                 ]);
             })
@@ -608,7 +605,7 @@ class ListPedidos extends ListRecords
             'hayMas'          => $cuadros['hayMas'],
             'veTodo'          => Acceso::veTodo(),
             'imprime'         => Acceso::puede('Validar:Pedido'),
-            'resumen'         => Gate::allows('viewAny', Factura::class),
+            'hojas'           => $this->veHojas(),
             'liquida'         => $impresos && ! $liquidados && Gate::allows('create', Carga::class),
             'verLiquidacion'  => Gate::allows('viewAny', Carga::class),
             'valida'          => Acceso::puede('Validar:Pedido'),
@@ -698,6 +695,61 @@ class ListPedidos extends ListRecords
     private function esPorManifiesto(): bool
     {
         return $this->tieneVistaPorManifiesto() && $this->vista !== 'lista';
+    }
+
+    /**
+     * Pendiente o Validado: las hojas salen de esos pedidos (todavía sin
+     * factura). Impreso y Liquidado: null (de las facturas).
+     */
+    private function sinFacturar(): ?EstadoPedido
+    {
+        return ManifiestoController::sinFacturar((string) $this->activeTab);
+    }
+
+    /**
+     * Si los cuadros llevan "Hojas": las sublistas y el resumen son de quien
+     * ve las facturas; en Pendiente, la hoja de alisto es de quien valida.
+     */
+    private function veHojas(): bool
+    {
+        return Gate::allows('viewAny', Factura::class)
+            || ($this->activeTab === EstadoPedido::Pendiente->value && Acceso::puede('Validar:Pedido'));
+    }
+
+    /**
+     * Las hojas del modal de un manifiesto, en orden: en Pendiente la hoja de
+     * alisto (de todos sus pendientes; "Sacar de" la filtra), y las
+     * sublistas y el resumen (de las facturas o, en Pendiente y Validado, de
+     * esos pedidos).
+     *
+     * @return list<array{clave: string, nombre: string, url: string, filtra: bool}>
+     */
+    private function hojasDe(User $usuario, Manifiesto $manifiesto): array
+    {
+        $de = $this->sinFacturar();
+        $hojas = [];
+
+        if ($de === EstadoPedido::Pendiente && Acceso::puede('Validar:Pedido')) {
+            $hojas[] = [
+                'clave'  => 'alisto',
+                'nombre' => 'Hoja de alisto',
+                'url'    => route('pedidos.alisto', ['ids' => implode(',', DiasDeFacturacion::idsPendientes($usuario, $manifiesto->id)), 'embebido' => 1]),
+                'filtra' => true,
+            ];
+        }
+
+        if (Gate::allows('viewAny', Factura::class)) {
+            foreach (ManifiestoController::HOJAS as $clave => $nombre) {
+                $hojas[] = [
+                    'clave'  => $clave,
+                    'nombre' => $nombre,
+                    'url'    => route('manifiestos.hoja', ['manifiesto' => $manifiesto->id, 'hoja' => $clave, 'embebido' => 1] + ($de === null ? [] : ['de' => $de->value])),
+                    'filtra' => $clave !== 'resumen',
+                ];
+            }
+        }
+
+        return $hojas;
     }
 
     /**

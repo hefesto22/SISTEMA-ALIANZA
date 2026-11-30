@@ -211,10 +211,11 @@ test('la hoja de alisto dice lo que se saca de cada producto y a qué pedido va;
         ->assertSee('Faltó')
         ->assertDontSee('En sistema');
 
+    // La hoja de alisto es la primera de las Hojas del cuadro.
     Livewire::test(ListPedidos::class)
         ->assertSee('Hoja de alisto')
-        ->mountAction('alistoManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee('Hoja de alisto de los 2 pedidos');
+        ->mountAction('hojasManifiesto', ['manifiesto' => $uno->manifiesto_id])
+        ->assertMountedActionModalSee(['pedidos por validar', 'Hoja de alisto', 'Sublista de productos']);
 
     Livewire::test(ListPedidos::class)
         ->set('vista', 'lista')

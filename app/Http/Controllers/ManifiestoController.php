@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Domain\Facturacion\ResumenDelDia;
 use App\Domain\Reportes\Membrete;
 use App\Domain\Reportes\Sublista;
+use App\Enums\EstadoPedido;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\User;
@@ -14,14 +15,18 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * Las hojas de un manifiesto (MAN-COP-00012: las facturas de un día de una
+ * Las hojas de un manifiesto (MAN-COP-00012: los pedidos de un día de una
  * bodega), para imprimir o guardar como PDF: la sublista de productos y la
  * de facturas (App\Domain\Reportes\Sublista; de todo, de una ruta o de un
  * vendedor) y el resumen para cuadrar (App\Domain\Facturacion\ResumenDelDia).
- * Con embebido=1 es la vista de impresión del modal (sin la barra).
+ * Salen de sus facturas; con ?de=pendiente o ?de=por_imprimir (Pendiente y
+ * Validado de Pedidos), de esos pedidos, que todavía no tienen factura: el
+ * título lo dice ("· Pedidos por validar"), van con su número de pedido y
+ * la ruta que van a llevar. Con embebido=1 es la vista de impresión del
+ * modal (sin la barra).
  *
  *   /manifiestos/12/productos?filtro=ruta:3
- *   /manifiestos/12/facturas?filtro=vendedor:7
+ *   /manifiestos/12/facturas?filtro=vendedor:7&de=por_imprimir
  *   /manifiestos/12/resumen
  *
  * @phpstan-import-type SublistaDatos from Sublista
@@ -43,69 +48,56 @@ class ManifiestoController extends Controller
 
         $filtro = $request->string('filtro')->toString();
 
-        return response()->view('reportes.sublista', self::datos($usuario, $manifiesto, $hoja, $filtro === '' ? null : $filtro) + [
+        return response()->view('reportes.sublista', self::datos($usuario, $manifiesto, $hoja, $filtro === '' ? null : $filtro, self::sinFacturar($request->string('de')->toString())) + [
             'embebido' => $request->boolean('embebido'),
         ]);
     }
 
     /**
-     * Lo que lleva la hoja (reportes.sublista), sin embebido.
+     * Pendiente o Validado ("pendiente", "por_imprimir"): las hojas salen de
+     * esos pedidos. Cualquier otra cosa: null (de las facturas).
+     */
+    public static function sinFacturar(string $estado): ?EstadoPedido
+    {
+        $estado = EstadoPedido::tryFrom($estado);
+
+        return in_array($estado, [EstadoPedido::Pendiente, EstadoPedido::PorImprimir], true) ? $estado : null;
+    }
+
+    /**
+     * Lo que lleva la hoja (reportes.sublista), sin embebido: de las facturas
+     * del manifiesto o, con $de (Pendiente o Validado), de esos pedidos.
      *
      * @return array<string, mixed>
      */
-    public static function datos(User $usuario, Manifiesto $manifiesto, string $hoja, ?string $filtro): array
+    public static function datos(User $usuario, Manifiesto $manifiesto, string $hoja, ?string $filtro, ?EstadoPedido $de = null): array
     {
         $manifiesto->loadMissing('bodega');
         $comunes = [
-            'titulo'    => self::HOJAS[$hoja] ?? self::HOJAS['productos'],
+            'titulo'    => (self::HOJAS[$hoja] ?? self::HOJAS['productos']).($de === null ? '' : ' · Pedidos '.Sublista::estado($de)),
             'membrete'  => Membrete::actual(),
             'documento' => ['etiqueta' => 'Manifiesto', 'numero' => $manifiesto->codigo],
             'usuario'   => $usuario->name,
         ];
 
         if ($hoja === 'resumen') {
-            $d = ResumenDelDia::delManifiesto($usuario, $manifiesto);
-
-            return $comunes + [
-                'ficha' => [
-                    ['Fecha', self::fecha($manifiesto)],
-                    ['Bodega', $d['bodega']],
-                    ['Números usados', $d['numeros'] ?? '—'],
-                    ['Vigentes', number_format($d['vigentes']).' de '.number_format(count($d['facturas']))],
-                ],
-                'kpis' => [
-                    ['etiqueta' => 'Vigentes', 'valor' => number_format($d['vigentes']), 'nota' => 'de '.number_format(count($d['facturas'])).' números usados'],
-                    ['etiqueta' => 'Anuladas', 'valor' => number_format($d['anuladas']), 'nota' => 'no suman al total', 'tono' => $d['anuladas'] > 0 ? 'alerta' : null],
-                    ['etiqueta' => 'Copias', 'valor' => number_format($d['copias']), 'nota' => 'reimpresiones'],
-                    ['etiqueta' => 'ISV 15 %', 'valor' => 'L '.number_format($d['isv'], 2), 'nota' => 'de las vigentes'],
-                    ['etiqueta' => 'Total facturado', 'valor' => 'L '.number_format($d['total'], 2), 'nota' => 'con ISV', 'tono' => 'total'],
-                ],
-                'parte'        => 'reportes.sublistas.resumen',
-                'd'            => $d,
-                'verificacion' => [
-                    'Los números van seguidos, sin saltos',
-                    'Las anuladas están marcadas y retiradas (original y copias)',
-                    'El total cuadra con lo cobrado y lo liquidado de las cargas',
-                    'Se reportaron diferencias al encargado (si aplica)',
-                ],
-                'firmas' => ['Elaboró · Nombre y firma', 'Revisó · Nombre y firma', 'Fecha de revisión'],
-            ];
+            return $comunes + ($de === null ? self::resumen($usuario, $manifiesto) : self::resumenDePedidos($usuario, $manifiesto, $de));
         }
 
-        $d = Sublista::delManifiesto($usuario, $manifiesto, $filtro);
+        $d = $de === null ? Sublista::delManifiesto($usuario, $manifiesto, $filtro) : Sublista::dePedidos($usuario, $manifiesto, $de, $filtro);
 
         return $comunes + [
             'ficha' => [
                 ['Fecha', self::fecha($manifiesto)],
                 ['Bodega', $d['bodega']],
                 ['Ruta o vendedor', $d['filtroNombre']],
-                ['Facturas', $d['numeros'] ?? '—'],
+                $de === null ? ['Facturas', $d['numeros'] ?? '—'] : ['Pedidos', Sublista::cuantos($d['facturas'], $de)],
             ],
             'kpis'         => self::kpis($hoja, $d),
             'parte'        => 'reportes.sublistas.'.($hoja === 'facturas' ? 'facturas' : 'productos'),
             'd'            => $d,
             'verificacion' => $hoja === 'facturas' ? [
-                'Todas las facturas de la lista van en el camión',
+                $de === null ? 'Todas las facturas de la lista van en el camión' : 'Todos los pedidos de la lista van en el camión',
                 'Los subtotales por ruta cuadran',
                 'El total general cuadra con el resumen del manifiesto',
                 'Se reportaron diferencias al encargado (si aplica)',
@@ -117,6 +109,78 @@ class ManifiestoController extends Controller
                 'Se reportaron faltantes o dañados al encargado (si aplica)',
             ],
             'firmas' => ['Entregado por · Nombre y firma', 'Recibido por · Nombre y firma', 'Fecha de verificación'],
+        ];
+    }
+
+    /**
+     * El resumen de las facturas del manifiesto.
+     *
+     * @return array<string, mixed>
+     */
+    private static function resumen(User $usuario, Manifiesto $manifiesto): array
+    {
+        $d = ResumenDelDia::delManifiesto($usuario, $manifiesto);
+
+        return [
+            'ficha' => [
+                ['Fecha', self::fecha($manifiesto)],
+                ['Bodega', $d['bodega']],
+                ['Números usados', $d['numeros'] ?? '—'],
+                ['Vigentes', number_format($d['vigentes']).' de '.number_format(count($d['facturas']))],
+            ],
+            'kpis' => [
+                ['etiqueta' => 'Vigentes', 'valor' => number_format($d['vigentes']), 'nota' => 'de '.number_format(count($d['facturas'])).' números usados'],
+                ['etiqueta' => 'Anuladas', 'valor' => number_format($d['anuladas']), 'nota' => 'no suman al total', 'tono' => $d['anuladas'] > 0 ? 'alerta' : null],
+                ['etiqueta' => 'Copias', 'valor' => number_format($d['copias']), 'nota' => 'reimpresiones'],
+                ['etiqueta' => 'ISV 15 %', 'valor' => 'L '.number_format($d['isv'], 2), 'nota' => 'de las vigentes'],
+                ['etiqueta' => 'Total facturado', 'valor' => 'L '.number_format($d['total'], 2), 'nota' => 'con ISV', 'tono' => 'total'],
+            ],
+            'parte'        => 'reportes.sublistas.resumen',
+            'd'            => $d,
+            'verificacion' => [
+                'Los números van seguidos, sin saltos',
+                'Las anuladas están marcadas y retiradas (original y copias)',
+                'El total cuadra con lo cobrado y lo liquidado de las cargas',
+                'Se reportaron diferencias al encargado (si aplica)',
+            ],
+            'firmas' => ['Elaboró · Nombre y firma', 'Revisó · Nombre y firma', 'Fecha de revisión'],
+        ];
+    }
+
+    /**
+     * El resumen de los pedidos del manifiesto que todavía no tienen factura
+     * (Pendiente o Validado): lo que va a llevar cada factura.
+     *
+     * @return array<string, mixed>
+     */
+    private static function resumenDePedidos(User $usuario, Manifiesto $manifiesto, EstadoPedido $de): array
+    {
+        $d = ResumenDelDia::dePedidos($usuario, $manifiesto, $de);
+        $cuantos = count($d['pedidos']);
+
+        return [
+            'ficha' => [
+                ['Fecha', self::fecha($manifiesto)],
+                ['Bodega', $d['bodega']],
+                ['Pedidos', Sublista::cuantos($cuantos, $de)],
+                ['Facturas', 'Todavía sin imprimir'],
+            ],
+            'kpis' => [
+                ['etiqueta' => 'Pedidos', 'valor' => number_format($cuantos), 'nota' => Sublista::estado($de, $cuantos)],
+                ['etiqueta' => 'A crédito', 'valor' => number_format($d['credito']), 'nota' => $d['credito'] === 1 ? 'pedido' : 'pedidos'],
+                ['etiqueta' => 'Exento', 'valor' => 'L '.number_format($d['exento'], 2), 'nota' => 'sin ISV'],
+                ['etiqueta' => 'ISV 15 %', 'valor' => 'L '.number_format($d['isv'], 2), 'nota' => 'de lo gravado'],
+                ['etiqueta' => 'Total por facturar', 'valor' => 'L '.number_format($d['total'], 2), 'nota' => 'con ISV', 'tono' => 'total'],
+            ],
+            'parte'        => 'reportes.sublistas.resumen-pedidos',
+            'd'            => $d,
+            'verificacion' => [
+                'Están todos los pedidos del manifiesto',
+                'Los pedidos a crédito están autorizados',
+                'El total cuadra con la sublista de facturas',
+                'Se reportaron diferencias al encargado (si aplica)',
+            ],
+            'firmas' => ['Elaboró · Nombre y firma', 'Revisó · Nombre y firma', 'Fecha de revisión'],
         ];
     }
 
@@ -137,11 +201,18 @@ class ManifiestoController extends Controller
      */
     private static function kpis(string $hoja, array $d): array
     {
+        $estado = $d['estado'];
         $total = ['etiqueta' => 'Total general', 'valor' => 'L '.number_format($d['total'], 2), 'nota' => 'con ISV, sin bonificaciones', 'tono' => 'total'];
 
         if ($hoja === 'facturas') {
+            $cuales = match (true) {
+                $d['conRegalo'] > 0 => number_format($d['conRegalo']).' con bonificación',
+                $estado === null    => 'vigentes',
+                default             => Sublista::estado($estado, $d['facturas']),
+            };
+
             return [
-                ['etiqueta' => 'Facturas', 'valor' => number_format($d['facturas']), 'nota' => $d['conRegalo'] > 0 ? number_format($d['conRegalo']).' con bonificación' : 'vigentes'],
+                ['etiqueta' => $estado === null ? 'Facturas' : 'Pedidos', 'valor' => number_format($d['facturas']), 'nota' => $cuales],
                 ['etiqueta' => 'Rutas', 'valor' => number_format(count($d['rutas'])), 'nota' => number_format($d['vendedores']).' '.($d['vendedores'] === 1 ? 'vendedor' : 'vendedores')],
                 ['etiqueta' => 'Clientes', 'valor' => number_format($d['clientes']), 'nota' => 'a entregar'],
                 $total,
@@ -149,7 +220,7 @@ class ManifiestoController extends Controller
         }
 
         $kpis = [
-            ['etiqueta' => 'Productos', 'valor' => number_format(count($d['productos'])), 'nota' => 'en '.number_format($d['facturas']).' '.($d['facturas'] === 1 ? 'factura' : 'facturas')],
+            ['etiqueta' => 'Productos', 'valor' => number_format(count($d['productos'])), 'nota' => 'en '.number_format($d['facturas']).' '.($estado === null ? 'factura' : 'pedido').($d['facturas'] === 1 ? '' : 's')],
             ['etiqueta' => 'Total cajas', 'valor' => number_format($d['cajas']), 'nota' => 'cerradas'],
             ['etiqueta' => 'Total unidades', 'valor' => number_format($d['unidades']), 'nota' => 'sueltas'],
         ];

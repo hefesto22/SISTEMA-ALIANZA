@@ -52,8 +52,9 @@ Route::middleware(['panel:admin', Authenticate::class, AuthenticateSession::clas
     Route::get('alisto/pedidos', HojaDeAlistoController::class)
         ->name('pedidos.alisto');
 
-    // Hojas de un manifiesto (las facturas de un día de una bodega): sublista de
-    // productos o de facturas (&filtro=ruta:3|vendedor:7) y el resumen para cuadrar.
+    // Hojas de un manifiesto (los pedidos de un día de una bodega): sublista de
+    // productos o de facturas (&filtro=ruta:3|vendedor:7) y el resumen para cuadrar;
+    // de sus facturas o, con &de=pendiente|por_imprimir, de esos pedidos.
     Route::get('manifiestos/{manifiesto}/{hoja}', ManifiestoController::class)
         ->whereIn('hoja', array_keys(ManifiestoController::HOJAS))
         ->name('manifiestos.hoja');

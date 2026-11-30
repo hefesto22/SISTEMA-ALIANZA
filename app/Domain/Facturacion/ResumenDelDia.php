@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Domain\Facturacion;
 
+use App\Domain\Reportes\Sublista;
+use App\Enums\EstadoPedido;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
 
 /**
  * Resumen de las facturas de un manifiesto (los pedidos de un día de una
@@ -18,7 +21,12 @@ use Carbon\CarbonImmutable;
  * manifiesto, si es de otro). Solo lo que el usuario ve
  * (Factura::visiblesPara).
  *
+ * En Pendiente y Validado, que todavía no tienen factura, el resumen es de
+ * esos pedidos (dePedidos): cada uno con lo que va a llevar su factura.
+ *
  * Hoja: App\Http\Controllers\ManifiestoController (?hoja=resumen).
+ *
+ * @phpstan-type ResumenPedido array{numero: string, cliente: string, ruta: string|null, vendedor: string, vendedorNombre: string, exento: float, gravado: float, isv: float, total: float, notas: list<string>}
  */
 final class ResumenDelDia
 {
@@ -77,6 +85,77 @@ final class ResumenDelDia
             'isv'           => $suma('isv'),
             'total'         => $suma('total'),
             'numeros'       => self::numeros($facturas->first()?->numero, $facturas->last()?->numero),
+        ];
+    }
+
+    /**
+     * Los pedidos del manifiesto que todavía no tienen factura (Pendiente o
+     * Validado), del más viejo al más nuevo, cada uno con lo exento, lo
+     * gravado, el ISV y el total que va a llevar su factura
+     * (EmitirFactura::importes) y la ruta que va a llevar; y la suma.
+     *
+     * @return array{
+     *     manifiesto: string,
+     *     dia: string,
+     *     fecha: string,
+     *     fechaCorta: string,
+     *     bodega: string,
+     *     estado: EstadoPedido,
+     *     pedidos: list<ResumenPedido>,
+     *     credito: int,
+     *     enBodega: int,
+     *     exento: float,
+     *     gravado: float,
+     *     isv: float,
+     *     total: float,
+     * }
+     */
+    public static function dePedidos(User $usuario, Manifiesto $manifiesto, EstadoPedido $estado): array
+    {
+        $pedidos = [];
+        $credito = 0;
+        $enBodega = 0;
+
+        foreach (Sublista::pedidosDe($usuario, $manifiesto, $estado, ['items']) as $pedido) {
+            [$exento, $gravado] = EmitirFactura::importes($pedido);
+            $credito += $pedido->a_credito ? 1 : 0;
+            $enBodega += $pedido->se_lo_lleva ? 1 : 0;
+            $vendedor = $pedido->vendedor;
+            $pedidos[] = [
+                'numero'         => (string) $pedido->numero,
+                'cliente'        => $pedido->cliente->nombre,
+                'ruta'           => $pedido->ruta?->codigo(),
+                'vendedor'       => filled($vendedor->codigo) ? (string) $vendedor->codigo : Str::limit($vendedor->name, 14, '…'),
+                'vendedorNombre' => $vendedor->name,
+                'exento'         => $exento,
+                'gravado'        => $gravado,
+                'isv'            => $pedido->isv,
+                'total'          => $pedido->total,
+                'notas'          => array_values(array_filter([
+                    $pedido->a_credito ? 'A crédito' : null,
+                    $pedido->se_lo_lleva ? 'Venta en bodega: se lo llevó' : null,
+                    $pedido->fuera_de_ruta ? 'Fuera de ruta' : null,
+                ])),
+            ];
+        }
+
+        $suma = fn (string $campo): float => round((float) array_sum(array_column($pedidos, $campo)), 2);
+        $dia = $manifiesto->fecha->toDateString();
+
+        return [
+            'manifiesto' => $manifiesto->codigo,
+            'dia'        => $dia,
+            'fecha'      => self::fechaLarga($dia),
+            'fechaCorta' => $manifiesto->fecha->format('d/m/Y'),
+            'bodega'     => $manifiesto->bodega->nombre,
+            'estado'     => $estado,
+            'pedidos'    => $pedidos,
+            'credito'    => $credito,
+            'enBodega'   => $enBodega,
+            'exento'     => $suma('exento'),
+            'gravado'    => $suma('gravado'),
+            'isv'        => $suma('isv'),
+            'total'      => $suma('total'),
         ];
     }
 

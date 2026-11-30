@@ -6,6 +6,7 @@ namespace App\Domain\Reportes;
 
 use App\Domain\Facturacion\DiaDeFacturacion;
 use App\Domain\Facturacion\ResumenDelDia;
+use App\Enums\EstadoPedido;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
@@ -17,20 +18,24 @@ use Illuminate\Support\Collection;
 
 /**
  * Sublistas de un manifiesto (los pedidos de un día de una bodega: "Hojas"
- * de los cuadros de Pedidos > Impreso y Liquidado), para tabular, cargar el
- * camión y verificar la entrega:
+ * de los cuadros de Pedidos), para tabular, cargar el camión y verificar la
+ * entrega:
  *  - de productos: un renglón por producto con lo que se cobra, en cajas y en
  *    unidades sueltas (cada una en su columna), y su total con ISV;
  *  - de facturas: por ruta, con el cliente, el vendedor y el total, y el
  *    subtotal de cada ruta.
+ * En Impreso y Liquidado salen de las facturas (delManifiesto): solo las
+ * vigentes del manifiesto que el usuario ve y que van en el camión; las
+ * anuladas no salen y las ventas en bodega que el cliente se llevó tampoco
+ * (se dice cuántas). En Pendiente y Validado, que todavía no tienen factura,
+ * salen de los pedidos de ese estado (dePedidos): el número es el del
+ * pedido y la ruta, la que va a llevar al facturar (pedidosDe).
  * Los regalos de las promociones no se suman: van aparte (bonificaciones),
- * con cuántas facturas los llevan. Solo las facturas vigentes del manifiesto
- * que el usuario ve y que van en el camión: las anuladas no salen y las
- * ventas en bodega que el cliente se llevó tampoco (se dice cuántas). Se
- * puede sacar de todo el manifiesto, de una ruta ("ruta:3") o de un vendedor
- * ("vendedor:7"); las opciones del filtro son los que tienen facturas en él.
- * Al final de las dos, las órdenes de cambio que van con el manifiesto (lo
- * que se le lleva a cada cliente por un cambio por cambio).
+ * con cuántas facturas (o pedidos) los llevan. Se puede sacar de todo el
+ * manifiesto, de una ruta ("ruta:3") o de un vendedor ("vendedor:7"); las
+ * opciones del filtro son los que tienen algo en él. Al final de las dos,
+ * las órdenes de cambio que van con el manifiesto (lo que se le lleva a cada
+ * cliente por un cambio por cambio).
  *
  * Hoja: App\Http\Controllers\ManifiestoController.
  *
@@ -40,6 +45,7 @@ use Illuminate\Support\Collection;
  * @phpstan-type SublistaRuta array{ruta: string, facturas: list<SublistaFactura>, total: float}
  * @phpstan-type SublistaCambio array{numero: string, cliente: string, ruta: string|null, lleva: string, devolucion: string}
  * @phpstan-type SublistaOpciones array{rutas: array<string, string>, vendedores: array<string, string>}
+ * @phpstan-type SublistaDocumento array{id: int, numero: string, cliente: string, total: float, pedido: Pedido, ruta: Ruta|null}
  * @phpstan-type SublistaDatos array{
  *     manifiesto: string,
  *     dia: string,
@@ -65,11 +71,20 @@ use Illuminate\Support\Collection;
  *     numeros: string|null,
  *     cambios: list<SublistaCambio>,
  *     opciones: SublistaOpciones,
+ *     dePedidos: bool,
+ *     estado: EstadoPedido|null,
  * }
+ *
+ * "facturas" es cuántas van (facturas o, de Pendiente y Validado, pedidos).
  */
 final class Sublista
 {
+    /** Lo que se carga de cada pedido para la sublista de productos. */
+    private const ITEMS = ['items.presentacion.unidadMedida', 'items.producto:id,codigo,descripcion'];
+
     /**
+     * De las facturas del manifiesto (Impreso y Liquidado).
+     *
      * @return SublistaDatos
      */
     public static function delManifiesto(User $usuario, Manifiesto $manifiesto, ?string $filtro): array
@@ -87,17 +102,123 @@ final class Sublista
             ->orderBy('facturas.numero')
             ->get();
 
-        $anuladas = $todas->filter(fn (Factura $factura): bool => $factura->estaAnulada())->count();
         $vigentes = $todas->reject(fn (Factura $factura): bool => $factura->estaAnulada())->values();
         $enBodega = $vigentes->filter(fn (Factura $factura): bool => $factura->pedido->se_lo_lleva)->count();
-        $vigentes = $vigentes->reject(fn (Factura $factura): bool => $factura->pedido->se_lo_lleva)->values();
-        $opciones = self::opciones($vigentes);
-        $filtro = self::filtroValido($filtro, $opciones);
-        $facturas = $vigentes->filter(fn (Factura $factura): bool => self::pasa($factura, $filtro))->values();
+        $documentos = $vigentes
+            ->reject(fn (Factura $factura): bool => $factura->pedido->se_lo_lleva)
+            ->map(fn (Factura $factura): array => self::deFactura($factura))
+            ->values();
 
-        [$productos, $regalos] = self::productos($facturas);
-        $primera = $facturas->first();
-        $ultima = $facturas->last();
+        return self::armar($manifiesto, $documentos, $filtro, $todas->count() - $vigentes->count(), $enBodega, null);
+    }
+
+    /**
+     * De los pedidos del manifiesto que todavía no tienen factura (Pendiente
+     * o Validado): lo que se va a facturar.
+     *
+     * @return SublistaDatos
+     */
+    public static function dePedidos(User $usuario, Manifiesto $manifiesto, EstadoPedido $estado, ?string $filtro): array
+    {
+        $pedidos = self::pedidosDe($usuario, $manifiesto, $estado, self::ITEMS);
+        $enBodega = $pedidos->filter(fn (Pedido $pedido): bool => $pedido->se_lo_lleva)->count();
+        $documentos = $pedidos
+            ->reject(fn (Pedido $pedido): bool => $pedido->se_lo_lleva)
+            ->map(fn (Pedido $pedido): array => self::dePedido($pedido))
+            ->values();
+
+        return self::armar($manifiesto, $documentos, $filtro, 0, $enBodega, $estado);
+    }
+
+    /**
+     * Los pedidos del manifiesto en ese estado que el usuario ve, del más
+     * viejo al más nuevo, cada uno con la ruta que lleva puesta en su
+     * relación ruta: la que quedó al facturar o, si todavía no se factura, la
+     * que va a llevar (Ruta::delPedidoEnSql, la regla de Ruta::delPedido).
+     *
+     * @param list<string> $con lo que se carga además del cliente y el vendedor
+     *
+     * @return Collection<int, Pedido>
+     */
+    public static function pedidosDe(User $usuario, Manifiesto $manifiesto, EstadoPedido $estado, array $con = []): Collection
+    {
+        $pedidos = Pedido::query()
+            ->visiblePara($usuario)
+            ->where('pedidos.manifiesto_id', $manifiesto->id)
+            ->where('pedidos.estado', $estado)
+            ->select('pedidos.*')
+            ->selectRaw(Ruta::delPedidoEnSql().' AS ruta_que_lleva')
+            ->with(['cliente:id,codigo,nombre', 'vendedor:id,name,codigo', ...$con])
+            ->orderBy('pedidos.id')
+            ->get();
+
+        $ids = $pedidos->map(fn (Pedido $pedido): int => (int) $pedido->getAttribute('ruta_que_lleva'))->filter()->unique()->values()->all();
+        $rutas = $ids === [] ? collect() : Ruta::query()->with('bodega')->findMany($ids)->keyBy('id');
+
+        foreach ($pedidos as $pedido) {
+            $pedido->setRelation('ruta', $rutas->get((int) $pedido->getAttribute('ruta_que_lleva')));
+        }
+
+        return $pedidos;
+    }
+
+    /**
+     * "41 por validar", "1 validado", "10 validados".
+     */
+    public static function cuantos(int $cuantos, EstadoPedido $estado): string
+    {
+        return number_format($cuantos).' '.self::estado($estado, $cuantos);
+    }
+
+    /**
+     * "por validar" o "validado(s)" (Pendiente o Validado).
+     */
+    public static function estado(EstadoPedido $estado, int $cuantos = 2): string
+    {
+        return $estado === EstadoPedido::Pendiente ? 'por validar' : ($cuantos === 1 ? 'validado' : 'validados');
+    }
+
+    /**
+     * Solo las opciones del filtro de un manifiesto (para el modal de sus
+     * hojas): de sus facturas o, con un estado (Pendiente o Validado), de
+     * esos pedidos.
+     *
+     * @return SublistaOpciones
+     */
+    public static function opcionesDelManifiesto(User $usuario, Manifiesto $manifiesto, ?EstadoPedido $estado = null): array
+    {
+        if ($estado !== null) {
+            return self::opciones(self::pedidosDe($usuario, $manifiesto, $estado)
+                ->reject(fn (Pedido $pedido): bool => $pedido->se_lo_lleva)
+                ->map(fn (Pedido $pedido): array => self::dePedido($pedido)));
+        }
+
+        $facturas = Factura::query()
+            ->visiblesPara($usuario)
+            ->where('facturas.manifiesto_id', $manifiesto->id)
+            ->with(['pedido.vendedor:id,name,codigo', 'pedido.ruta.bodega'])
+            ->get()
+            ->reject(fn (Factura $factura): bool => $factura->estaAnulada() || $factura->pedido->se_lo_lleva);
+
+        return self::opciones($facturas->map(fn (Factura $factura): array => self::deFactura($factura)));
+    }
+
+    /**
+     * Las sublistas de esas facturas o pedidos (los que van en el camión).
+     *
+     * @param Collection<int, SublistaDocumento> $todos
+     *
+     * @return SublistaDatos
+     */
+    private static function armar(Manifiesto $manifiesto, Collection $todos, ?string $filtro, int $anuladas, int $enBodega, ?EstadoPedido $estado): array
+    {
+        $opciones = self::opciones($todos);
+        $filtro = self::filtroValido($filtro, $opciones);
+        $documentos = $todos->filter(fn (array $documento): bool => self::pasa($documento, $filtro))->values();
+
+        [$productos, $regalos] = self::productos($documentos);
+        $primero = $documentos->first();
+        $ultimo = $documentos->last();
         $dia = $manifiesto->fecha->toDateString();
 
         return [
@@ -108,65 +229,80 @@ final class Sublista
             'bodega'         => $manifiesto->bodega->nombre,
             'filtro'         => $filtro,
             'filtroNombre'   => $filtro === null ? 'Todas las rutas' : ($opciones['rutas'][$filtro] ?? $opciones['vendedores'][$filtro] ?? ''),
-            'rutas'          => self::porRuta($facturas),
+            'rutas'          => self::porRuta($documentos),
             'productos'      => $productos,
             'regalos'        => $regalos,
-            'facturas'       => $facturas->count(),
-            'clientes'       => $facturas->pluck('pedido.cliente_id')->unique()->count(),
-            'vendedores'     => $facturas->pluck('pedido.vendedor_id')->unique()->count(),
-            'conRegalo'      => $facturas->filter(fn (Factura $factura): bool => self::llevaRegalo($factura->pedido))->count(),
+            'facturas'       => $documentos->count(),
+            'clientes'       => $documentos->map(fn (array $documento): int => $documento['pedido']->cliente_id)->unique()->count(),
+            'vendedores'     => $documentos->map(fn (array $documento): int => $documento['pedido']->vendedor_id)->unique()->count(),
+            'conRegalo'      => $documentos->filter(fn (array $documento): bool => self::llevaRegalo($documento['pedido']))->count(),
             'cajas'          => self::sumaCajas($productos),
             'unidades'       => (int) array_sum(array_column($productos, 'unidades')),
             'cajasRegalo'    => self::sumaCajas($regalos),
             'unidadesRegalo' => (int) array_sum(array_column($regalos, 'unidades')),
-            'total'          => round((float) $facturas->sum('total'), 2),
+            'total'          => round((float) $documentos->sum('total'), 2),
             'anuladas'       => $anuladas,
             'enBodega'       => $enBodega,
-            'numeros'        => $primera === null || $ultima === null ? null : DiaDeFacturacion::rango((string) $primera->numero, (string) $ultima->numero),
+            'numeros'        => $estado !== null || $primero === null || $ultimo === null ? null : DiaDeFacturacion::rango($primero['numero'], $ultimo['numero']),
             'cambios'        => self::cambios($manifiesto, $filtro),
             'opciones'       => $opciones,
+            'dePedidos'      => $estado !== null,
+            'estado'         => $estado,
         ];
     }
 
     /**
-     * Solo las opciones del filtro de un manifiesto (para el modal de sus hojas).
-     *
-     * @return SublistaOpciones
+     * @return SublistaDocumento
      */
-    public static function opcionesDelManifiesto(User $usuario, Manifiesto $manifiesto): array
+    private static function deFactura(Factura $factura): array
     {
-        $facturas = Factura::query()
-            ->visiblesPara($usuario)
-            ->where('facturas.manifiesto_id', $manifiesto->id)
-            ->with(['pedido.vendedor:id,name,codigo', 'pedido.ruta.bodega'])
-            ->get()
-            ->reject(fn (Factura $factura): bool => $factura->estaAnulada() || $factura->pedido->se_lo_lleva);
-
-        return self::opciones($facturas);
+        return [
+            'id'      => $factura->id,
+            'numero'  => $factura->numero,
+            'cliente' => $factura->cliente_nombre,
+            'total'   => $factura->total,
+            'pedido'  => $factura->pedido,
+            'ruta'    => $factura->pedido->ruta,
+        ];
     }
 
     /**
-     * Las rutas y vendedores que tienen facturas en el manifiesto, para
-     * escoger uno: ["ruta:3" => "Ruta CO2", "vendedor:7" => "HO46 · MARLON …"].
+     * @return SublistaDocumento
+     */
+    private static function dePedido(Pedido $pedido): array
+    {
+        return [
+            'id'      => $pedido->id,
+            'numero'  => (string) $pedido->numero,
+            'cliente' => $pedido->cliente->nombre,
+            'total'   => $pedido->total,
+            'pedido'  => $pedido,
+            'ruta'    => $pedido->ruta,
+        ];
+    }
+
+    /**
+     * Las rutas y vendedores que tienen facturas (o pedidos) en el
+     * manifiesto, para escoger uno: ["ruta:3" => "Ruta CO2", "vendedor:7" =>
+     * "HO46 · MARLON …"].
      *
-     * @param Collection<int, Factura> $facturas
+     * @param Collection<int, SublistaDocumento> $documentos
      *
      * @return SublistaOpciones
      */
-    private static function opciones(Collection $facturas): array
+    private static function opciones(Collection $documentos): array
     {
         $rutas = [];
         $vendedores = [];
 
-        foreach ($facturas as $factura) {
-            $pedido = $factura->pedido;
-            $ruta = $pedido->ruta;
+        foreach ($documentos as $documento) {
+            $ruta = $documento['ruta'];
 
             if ($ruta !== null) {
                 $rutas['ruta:'.$ruta->id] = self::nombreDeRuta($ruta);
             }
 
-            $vendedores['vendedor:'.$pedido->vendedor_id] = self::vendedor($pedido);
+            $vendedores['vendedor:'.$documento['pedido']->vendedor_id] = self::vendedor($documento['pedido']);
         }
 
         asort($rutas, SORT_NATURAL);
@@ -214,12 +350,15 @@ final class Sublista
         return $filtro !== null && (isset($opciones['rutas'][$filtro]) || isset($opciones['vendedores'][$filtro])) ? $filtro : null;
     }
 
-    private static function pasa(Factura $factura, ?string $filtro): bool
+    /**
+     * @param SublistaDocumento $documento
+     */
+    private static function pasa(array $documento, ?string $filtro): bool
     {
         return match (true) {
             $filtro === null                      => true,
-            str_starts_with($filtro, 'ruta:')     => 'ruta:'.$factura->pedido->ruta_id === $filtro,
-            str_starts_with($filtro, 'vendedor:') => 'vendedor:'.$factura->pedido->vendedor_id === $filtro,
+            str_starts_with($filtro, 'ruta:')     => $documento['ruta'] !== null && 'ruta:'.$documento['ruta']->id === $filtro,
+            str_starts_with($filtro, 'vendedor:') => 'vendedor:'.$documento['pedido']->vendedor_id === $filtro,
             default                               => true,
         };
     }
@@ -254,31 +393,31 @@ final class Sublista
     }
 
     /**
-     * Las facturas por ruta (las rutas por su código; sin ruta, al final),
-     * cada una con su subtotal.
+     * Las facturas (o pedidos) por ruta (las rutas por su código; sin ruta,
+     * al final), cada una con su subtotal.
      *
-     * @param Collection<int, Factura> $facturas
+     * @param Collection<int, SublistaDocumento> $documentos
      *
      * @return list<SublistaRuta>
      */
-    private static function porRuta(Collection $facturas): array
+    private static function porRuta(Collection $documentos): array
     {
         $grupos = [];
 
-        foreach ($facturas as $factura) {
-            $pedido = $factura->pedido;
-            $ruta = $pedido->ruta;
+        foreach ($documentos as $documento) {
+            $pedido = $documento['pedido'];
+            $ruta = $documento['ruta'];
             $clave = $ruta === null ? 'zzz' : $ruta->codigo();
             $grupos[$clave] ??= ['ruta' => $ruta === null ? 'Sin ruta' : self::nombreDeRuta($ruta), 'facturas' => [], 'total' => 0.0];
             $grupos[$clave]['facturas'][] = [
-                'numero'   => $factura->numero,
-                'cliente'  => $factura->cliente_nombre,
+                'numero'   => $documento['numero'],
+                'cliente'  => $documento['cliente'],
                 'codigo'   => (string) $pedido->cliente->codigo,
                 'vendedor' => self::vendedor($pedido),
-                'total'    => round($factura->total, 2),
+                'total'    => round($documento['total'], 2),
                 'regalo'   => self::llevaRegalo($pedido),
             ];
-            $grupos[$clave]['total'] = round($grupos[$clave]['total'] + $factura->total, 2);
+            $grupos[$clave]['total'] = round($grupos[$clave]['total'] + $documento['total'], 2);
         }
 
         ksort($grupos, SORT_NATURAL);
@@ -291,18 +430,18 @@ final class Sublista
      * descripción: las cajas de cada presentación ("CJ48") y las unidades
      * sueltas (la base), con el total con ISV de lo que se cobra.
      *
-     * @param Collection<int, Factura> $facturas
+     * @param Collection<int, SublistaDocumento> $documentos
      *
      * @return array{0: list<SublistaProducto>, 1: list<SublistaProducto>}
      */
-    private static function productos(Collection $facturas): array
+    private static function productos(Collection $documentos): array
     {
         /** @var array<int, array{codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}> $cobra */
         $cobra = [];
         $regalo = $cobra;
 
-        foreach ($facturas as $factura) {
-            foreach ($factura->pedido->items as $item) {
+        foreach ($documentos as $documento) {
+            foreach ($documento['pedido']->items as $item) {
                 $cantidad = $item->cantidadFacturable();
 
                 if ($cantidad <= 0) {
@@ -322,7 +461,7 @@ final class Sublista
                 }
 
                 $fila['total'] = round($fila['total'] + $item->total, 2);
-                $fila['facturas'][$factura->id] = true;
+                $fila['facturas'][$documento['id']] = true;
 
                 if ($item->bonificacion) {
                     $regalo[$id] = $fila;

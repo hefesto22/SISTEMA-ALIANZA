@@ -4,8 +4,9 @@
     qué sacarla (todo, una ruta o un vendedor); abajo la hoja como papel. Al
     cambiar algo se vuelve a cargar la hoja; "Imprimir o guardar PDF" del modal
     imprime este marco (App\Filament\Support\VistaImpresion::MARCO).
-    La usan ListPedidos::hojasManifiestoAction (Impreso y Liquidado) y
-    HojaDeAlistoAction (Pendiente).
+    La usan ListPedidos::hojasManifiestoAction (los cuadros de las cuatro
+    pestañas; en Pendiente, con la hoja de alisto primero) y
+    HojaDeAlistoAction (los marcados en Uno por uno).
     Datos: $hojas (list<array{clave, nombre, url, filtra: bool}>, la url ya con
     embebido=1), $hoja (la que abre), $filtro (con qué abre: "ruta:3", el de
     arriba de los cuadros, o ''), $opciones (['rutas' => [clave => nombre],

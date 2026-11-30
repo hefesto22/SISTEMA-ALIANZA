@@ -4,13 +4,22 @@
     columna, y el total con ISV; abajo el total general. En papel lleva una
     columna «Recib.» para anotar lo que se recibió y una casilla para ir
     marcando. Los regalos de las promociones van aparte (no están sumados).
+    En Pendiente y Validado (todavía sin factura) es lo que se va a cobrar
+    en esos pedidos ($d['dePedidos']).
     Hoja: resources/views/reportes/sublista.blade.php (ManifiestoController, hoja productos).
-    Datos: $d = App\Domain\Reportes\Sublista::delManifiesto().
+    Datos: $d = App\Domain\Reportes\Sublista::delManifiesto() o ::dePedidos().
 --}}
 @php
     /** @var array<string, mixed> $d */
     $productos = $d['productos'];
     $regalos = $d['regalos'];
+    $dePedidos = $d['dePedidos'] ?? false;
+    $cuantos = $d['facturas'];
+    // "las 3 facturas" o "los 3 pedidos por validar".
+    $en = $dePedidos
+        ? ($cuantos === 1 ? 'el pedido' : 'los '.number_format($cuantos).' pedidos').' '.\App\Domain\Reportes\Sublista::estado($d['estado'], $cuantos)
+        : ($cuantos === 1 ? 'la factura' : 'las '.number_format($cuantos).' facturas');
+    $vacio = ($dePedidos ? 'No hay pedidos '.\App\Domain\Reportes\Sublista::estado($d['estado']) : 'No hay facturas vigentes').' para el camión '.($d['filtro'] === null ? 'en este manifiesto' : 'de '.$d['filtroNombre'].' en este manifiesto').'.';
     $cajas = function (array $fila): string {
         if (count($fila['cajas']) === 1) {
             return number_format($fila['cajas'][0]['cantidad']);
@@ -23,11 +32,11 @@
 <section class="seccion">
     <h2>
         Productos
-        <small>Lo que se cobra en {{ $d['facturas'] === 1 ? 'la factura' : 'las '.number_format($d['facturas']).' facturas' }} del manifiesto{{ $regalos === [] ? '' : '; las bonificaciones van aparte, abajo' }}</small>
+        <small>Lo que se {{ $dePedidos ? 'va a cobrar' : 'cobra' }} en {{ $en }} del manifiesto{{ $regalos === [] ? '' : '; las bonificaciones van aparte, abajo' }}</small>
     </h2>
 
     @if ($productos === [])
-        <div class="vacio">No hay facturas vigentes para el camión {{ $d['filtro'] === null ? 'en este manifiesto' : 'de '.$d['filtroNombre'].' en este manifiesto' }}.</div>
+        <div class="vacio">{{ $vacio }}</div>
     @else
         <div class="sl-ancha">
             <table class="sl">
@@ -91,7 +100,7 @@
                     <th class="udc">UDC</th>
                     <th class="n">Cajas</th>
                     <th class="n">Unid.</th>
-                    <th class="n">Facturas</th>
+                    <th class="n">{{ $dePedidos ? 'Pedidos' : 'Facturas' }}</th>
                     <th class="c">&#10003;</th>
                 </tr>
             </thead>
@@ -110,7 +119,7 @@
                 @endforeach
             </tbody>
         </table>
-        <p class="nota"><b>Van sin costo (L 0.00) y no están sumadas arriba.</b> Se sacan aparte, cada una con su factura (en la sublista de facturas, las que dicen BONIF.).</p>
+        <p class="nota"><b>Van sin costo (L 0.00) y no están sumadas arriba.</b> Se sacan aparte, cada una con su {{ $dePedidos ? 'pedido (en la sublista de facturas, los' : 'factura (en la sublista de facturas, las' }} que dicen BONIF.).</p>
     </section>
 @endif
 

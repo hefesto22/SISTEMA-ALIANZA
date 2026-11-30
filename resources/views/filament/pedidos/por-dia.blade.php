@@ -4,14 +4,16 @@
     cuadro por manifiesto (los pedidos de un día de una bodega, de todos sus
     vendedores, MAN-COP-00012; App\Domain\Facturacion\DiaDeFacturacion), del
     día más reciente al más viejo.
-      - Pendiente: Ver (las tarjetas de ese manifiesto) · Hoja de alisto (lo que
-        se saca de la bodega para apartarlo; ListPedidos::alistoManifiestoAction) ·
-        Validar los N (todos de un solo, del más viejo al más nuevo;
-        ListPedidos::validarManifiestoAction).
-      - Validado: Ver · Imprimir las N (modal con la vista previa).
+      - Pendiente: Ver (las tarjetas de ese manifiesto) · Hojas (la hoja de
+        alisto, lo que se saca de la bodega para apartarlo, y la sublista de
+        productos, la de facturas y el resumen de esos pedidos;
+        ListPedidos::hojasManifiestoAction) · Validar los N (todos de un solo,
+        del más viejo al más nuevo; ListPedidos::validarManifiestoAction).
+      - Validado: Ver · Hojas (de esos pedidos) · Imprimir las N (modal con la
+        vista previa).
       - Impreso (los manifiestos con facturas por liquidar): Ver · Hojas (la
-        sublista de productos, la de facturas y el resumen para cuadrar;
-        ListPedidos::hojasManifiestoAction) · Liquidar (abre su liquidación, un
+        sublista de productos, la de facturas y el resumen para cuadrar, de
+        las facturas) · Liquidar (abre su liquidación, un
         solo cuadre; ListPedidos::liquidarManifiestoAction). Si le faltan pedidos
         por validar o imprimir, lo dice y Liquidar no se puede.
       - Liquidado: lo que se entregó, cómo cuadró · Ver · Hojas · Ver liquidación.
@@ -36,7 +38,7 @@
     $hayMas ??= false;
     $veTodo ??= false;
     $imprime ??= false;
-    $resumen ??= false;
+    $hojas ??= false;
     $liquida ??= false;
     $verLiquidacion ??= false;
     $filtros ??= null;
@@ -284,13 +286,9 @@
                                 <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-eye" wire:click="verManifiesto({{ $d->manifiestoId ?? 'null' }})">
                                     Ver
                                 </x-filament::button>
-                                @if ($impresos && $resumen && $d->manifiestoId !== null)
-                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasManifiesto', {{ $argumentos }})" title="Sublista de productos, sublista de facturas y resumen del manifiesto">
+                                @if ($hojas && $d->manifiestoId !== null)
+                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasManifiesto', {{ $argumentos }})" :title="($porValidar && $valida ? 'Hoja de alisto, sublista' : 'Sublista').' de productos, sublista de facturas y resumen del manifiesto'">
                                         Hojas
-                                    </x-filament::button>
-                                @elseif ($porValidar && $valida)
-                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-clipboard-document-list" wire:click="mountAction('alistoManifiesto', {{ $argumentos }})">
-                                        Hoja de alisto
                                     </x-filament::button>
                                 @endif
                             </div>

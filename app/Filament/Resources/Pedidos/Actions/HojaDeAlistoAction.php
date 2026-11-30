@@ -22,7 +22,8 @@ use Livewire\Component as Livewire;
  * esos pedidos (App\Domain\Pedidos\HojaDeAlisto), para apartarlo antes de
  * validar. Se abre en un modal como vista de impresión, con "Imprimir o
  * guardar PDF" abajo:
- *  - de un manifiesto (ListPedidos::alistoManifiestoAction);
+ *  - de un manifiesto (la primera de las Hojas de un cuadro de Pendiente,
+ *    ListPedidos::hojasManifiestoAction);
  *  - de los marcados en "Uno por uno" (seleccionados()); quedan marcados para
  *    darles "Validar seleccionados" después.
  * Lo que faltó se anota al validar ("¿Faltó algo al alistar?").

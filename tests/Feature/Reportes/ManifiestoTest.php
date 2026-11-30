@@ -333,6 +333,56 @@ test('Pendiente y Validado también se filtran por ruta: la que cada pedido va a
     expect($deMarlon->fresh()?->ruta_id)->toBe($this->r30->id);
 });
 
+test('en Pendiente y Validado las hojas salen de los pedidos (todavía sin factura), con la ruta que van a llevar', function (): void {
+    $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[caja($this->jabon)->id, 1], [presentacion($this->suave)->id, 2]]);
+    $deMarlon = pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->suave)->id, 4]]);
+    $manifiesto = Manifiesto::query()->sole();
+
+    $d = Sublista::dePedidos($this->encargado, $manifiesto, EstadoPedido::Pendiente, null);
+
+    expect([$d['facturas'], $d['dePedidos'], $d['numeros'], array_column($d['rutas'], 'ruta'), $d['total']])->toBe([2, true, null, ['Ruta CO22', 'Ruta CO30'], round($deAna->total + $deMarlon->total, 2)])
+        ->and(array_column($d['productos'], 'descripcion'))->toBe(['JABON DE PRUEBA', 'SUAVIZANTE DE PRUEBA'])
+        ->and(Sublista::dePedidos($this->encargado, $manifiesto, EstadoPedido::Pendiente, "ruta:{$this->r30->id}")['facturas'])->toBe(1)
+        ->and(Sublista::dePedidos($this->encargado, $manifiesto, EstadoPedido::PorImprimir, null)['facturas'])->toBe(0);
+
+    $this->actingAs($this->encargado);
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'productos', 'de' => 'pendiente']))
+        ->assertOk()
+        ->assertSeeInOrder(['Sublista de productos · Pedidos por validar', 'MAN-COP-00001', '2 por validar', 'JABON DE PRUEBA', 'SUAVIZANTE DE PRUEBA', 'Total general']);
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'facturas', 'de' => 'pendiente']))
+        ->assertOk()
+        ->assertSeeInOrder(['Pedido', 'Ruta CO22', (string) $deAna->numero, 'Ruta CO30', (string) $deMarlon->numero, 'Total general · 2 pedidos']);
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'resumen', 'de' => 'pendiente']))
+        ->assertOk()
+        ->assertSeeInOrder(['Resumen del manifiesto · Pedidos por validar', (string) $deAna->numero, (string) $deMarlon->numero, 'Lo que se va a facturar', 'Total por facturar'])
+        ->assertSee(number_format(round($deAna->total + $deMarlon->total, 2), 2));
+
+    // Validado: solo los validados.
+    app(ValidarDespacho::class)->ejecutar($deMarlon, [], $this->encargado);
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'facturas', 'de' => 'por_imprimir']))
+        ->assertOk()
+        ->assertSee('Pedidos validados')
+        ->assertSee((string) $deMarlon->numero)
+        ->assertDontSee((string) $deAna->numero);
+
+    // En los cuadros: Hojas en Pendiente (la hoja de alisto primero) y en Validado.
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Pendiente->value)
+        ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
+        ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001 · pedidos por validar', 'Hoja de alisto', 'Sublista de productos', 'Sublista de facturas', 'Resumen del manifiesto', 'Ruta CO22']);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::PorImprimir->value)
+        ->assertSee('Hojas')
+        ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
+        ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001 · pedidos validados', 'Sublista de productos', 'Ruta CO30'])
+        ->assertMountedActionModalDontSee('Hoja de alisto');
+});
+
 test('la hoja de alisto se puede sacar de una ruta (la que va a llevar al facturar) o de un vendedor', function (): void {
     $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($this->suave)->id, 2]]);
     $deMarlon = pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->jabon)->id, 3]]);
