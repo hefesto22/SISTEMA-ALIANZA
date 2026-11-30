@@ -25,7 +25,9 @@ use Illuminate\Support\Carbon;
  * reconoce el proveedor.
  *
  * Las fechas y las bodegas del plan pasan a sus promociones (ninguna =
- * todas). Se arma y se cambia con App\Domain\Promociones\GuardarPlanPromocion.
+ * todas). Lo arma y lo cambia administración (el plan es uno solo y el tope
+ * de cada línea se reparte entre las bodegas) con
+ * App\Domain\Promociones\GuardarPlanPromocion.
  *
  * @property int $id
  * @property int $proveedor_id
@@ -146,21 +148,6 @@ class PlanPromocion extends Model
         }
 
         return $user->bodega_id !== null && $this->bodegas->contains('id', $user->bodega_id);
-    }
-
-    /**
-     * Administración cambia todos; el encargado, solo los que son únicamente
-     * de su bodega.
-     */
-    public function esEditablePor(User $user): bool
-    {
-        if ($user->veTodasLasBodegas()) {
-            return true;
-        }
-
-        return $user->bodega_id !== null
-            && $this->bodegas->count() === 1
-            && $this->bodegas->first()?->id === $user->bodega_id;
     }
 
     /**

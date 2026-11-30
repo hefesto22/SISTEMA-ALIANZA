@@ -20,27 +20,37 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  *    mismas. Si el pedido se anula o se corrige, regresan.
  *  - Quedan: el tope menos las dos (nunca menos de 0).
  *
+ * Con el tope repartido por bodega (Promocion::topes), en una bodega cuenta
+ * lo suyo: su parte del tope y lo regalado en pedidos de esa bodega. Sin
+ * bodega (o sin reparto), el total.
+ *
  * Validado, cuenta lo que sale (cantidad_despachada); si no, lo pedido.
  */
 final class UsoDePromociones
 {
     /**
      * Unidades de regalo que ya tomó cada promoción, sin contar las de
-     * $sinPedido (el que se está calculando). [promocion_id => unidades]
+     * $sinPedido (el que se está calculando); con $bodegaId, solo en pedidos
+     * de esa bodega. [promocion_id => unidades]
      *
      * @param array<int> $promociones
      *
      * @return array<int, int>
      */
-    public static function usadas(array $promociones, ?int $sinPedido = null): array
+    public static function usadas(array $promociones, ?int $sinPedido = null, ?int $bodegaId = null): array
     {
         if ($promociones === []) {
             return [];
         }
 
         $usadas = [];
+        $filas = self::consulta($promociones, $sinPedido)
+            ->when($bodegaId !== null, fn (QueryBuilder $query): QueryBuilder => $query->where('pedidos.bodega_id', $bodegaId))
+            ->selectRaw('pedido_items.promocion_id, SUM(COALESCE(pedido_items.cantidad_despachada, pedido_items.cantidad)) AS unidades')
+            ->groupBy('pedido_items.promocion_id')
+            ->get();
 
-        foreach (self::consulta($promociones, $sinPedido)->selectRaw('pedido_items.promocion_id, SUM(COALESCE(pedido_items.cantidad_despachada, pedido_items.cantidad)) AS unidades')->groupBy('pedido_items.promocion_id')->get() as $fila) {
+        foreach ($filas as $fila) {
             $usadas[(int) $fila->promocion_id] = (int) $fila->unidades;
         }
 
@@ -48,13 +58,14 @@ final class UsoDePromociones
     }
 
     /**
-     * Entregadas y comprometidas de cada promoción.
+     * Entregadas y comprometidas de cada promoción en cada bodega.
+     * [promocion_id => [bodega_id => uso]]
      *
      * @param array<int> $promociones
      *
-     * @return array<int, array{entregadas: int, comprometidas: int}>
+     * @return array<int, array<int, array{entregadas: int, comprometidas: int}>>
      */
-    public static function detalle(array $promociones): array
+    public static function detallePorBodega(array $promociones): array
     {
         if ($promociones === []) {
             return [];
@@ -65,16 +76,16 @@ final class UsoDePromociones
 
         $filas = self::consulta($promociones)
             ->selectRaw(
-                'pedido_items.promocion_id, '
+                'pedido_items.promocion_id, pedidos.bodega_id, '
                 .'SUM(CASE WHEN pedidos.estado = ? THEN COALESCE(pedido_items.cantidad_despachada, pedido_items.cantidad) ELSE 0 END) AS entregadas, '
                 .'SUM(CASE WHEN pedidos.estado = ? THEN 0 ELSE COALESCE(pedido_items.cantidad_despachada, pedido_items.cantidad) END) AS comprometidas',
                 [$impreso, $impreso],
             )
-            ->groupBy('pedido_items.promocion_id')
+            ->groupBy('pedido_items.promocion_id', 'pedidos.bodega_id')
             ->get();
 
         foreach ($filas as $fila) {
-            $detalle[(int) $fila->promocion_id] = ['entregadas' => (int) $fila->entregadas, 'comprometidas' => (int) $fila->comprometidas];
+            $detalle[(int) $fila->promocion_id][(int) $fila->bodega_id] = ['entregadas' => (int) $fila->entregadas, 'comprometidas' => (int) $fila->comprometidas];
         }
 
         return $detalle;
@@ -82,26 +93,34 @@ final class UsoDePromociones
 
     /**
      * Lo que queda de regalo en cada promoción con tope, sin contar lo de
-     * $sinPedido. Las que no tienen tope no salen. [promocion_id => quedan]
+     * $sinPedido. Con $bodegaId y el tope repartido, lo que le queda a esa
+     * bodega. Las que no tienen tope no salen. [promocion_id => quedan]
      *
      * @param iterable<Promocion> $promociones
      *
      * @return array<int, int>
      */
-    public static function disponibles(iterable $promociones, ?int $sinPedido = null): array
+    public static function disponibles(iterable $promociones, ?int $sinPedido = null, ?int $bodegaId = null): array
     {
-        $topes = [];
+        $todas = [];
+        $deLaBodega = [];
 
         foreach ($promociones as $promocion) {
-            if ($promocion->tieneTope()) {
-                $topes[$promocion->id] = (int) $promocion->tope_unidades;
+            if (! $promocion->tieneTope()) {
+                continue;
+            }
+
+            if ($bodegaId !== null && $promocion->repartidoPorBodega()) {
+                $deLaBodega[$promocion->id] = $promocion->topeEn($bodegaId);
+            } else {
+                $todas[$promocion->id] = (int) $promocion->tope_unidades;
             }
         }
 
-        $usadas = self::usadas(array_keys($topes), $sinPedido);
+        $usadas = self::usadas(array_keys($todas), $sinPedido) + self::usadas(array_keys($deLaBodega), $sinPedido, $bodegaId);
         $disponibles = [];
 
-        foreach ($topes as $id => $tope) {
+        foreach ($todas + $deLaBodega as $id => $tope) {
             $disponibles[$id] = max(0, $tope - ($usadas[$id] ?? 0));
         }
 

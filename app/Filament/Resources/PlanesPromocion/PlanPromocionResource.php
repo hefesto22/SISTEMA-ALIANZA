@@ -35,8 +35,9 @@ use Illuminate\Support\Facades\Storage;
  *
  * En la lista y al verlo: cuánto se ha regalado de lo autorizado (entregado
  * y comprometido) y cuánto vale al costo. Administración los arma para una
- * o varias bodegas (ninguna = todas); el encargado, los de su bodega. El
- * vendedor no los ve (ve las promociones en la preventa).
+ * o varias bodegas (ninguna = todas) y reparte el tope de cada línea entre
+ * ellas; el encargado ve los que valen en su bodega, con lo que le toca a
+ * ella. El vendedor no los ve (ve las promociones en la preventa).
  *
  * @extends \Filament\Resources\Resource<PlanPromocion>
  */
@@ -81,7 +82,7 @@ class PlanPromocionResource extends Resource
                 View::make('filament.planes-promocion.avance')
                     ->viewData(fn (PlanPromocion $record): array => [
                         'plan'   => $record,
-                        'avance' => AvancePlan::de($record),
+                        'avance' => AvancePlan::de($record, self::bodegaDelEncargado()),
                         'hoja'   => $record->archivo !== null ? Storage::disk(PlanPromocion::DISCO)->url($record->archivo) : null,
                     ]),
             ]);
@@ -126,7 +127,7 @@ class PlanPromocionResource extends Resource
                 ViewColumn::make('avance')
                     ->label('Regalo autorizado')
                     ->view('filament.planes-promocion.columna-avance')
-                    ->state(fn (PlanPromocion $record): array => AvancePlan::de($record)['totales']),
+                    ->state(fn (PlanPromocion $record): array => AvancePlan::de($record, self::bodegaDelEncargado())['totales']),
             ])
             ->defaultSort('vigente_desde', 'desc')
             ->filters([
@@ -145,6 +146,14 @@ class PlanPromocionResource extends Resource
             ->emptyStateIcon(Heroicon::OutlinedClipboardDocumentList)
             ->emptyStateHeading('Todavía no hay planes de proveedores')
             ->emptyStateDescription('Registre el plan que manda el proveedor con "Nuevo plan": una línea por cada mecánica autorizada y su tope.');
+    }
+
+    /**
+     * El encargado ve lo de su bodega; administración, todo (null).
+     */
+    private static function bodegaDelEncargado(): ?int
+    {
+        return Acceso::veTodo() ? null : Acceso::usuario()?->bodega_id;
     }
 
     public static function getPages(): array

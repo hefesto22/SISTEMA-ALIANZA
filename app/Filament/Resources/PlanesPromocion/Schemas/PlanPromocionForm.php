@@ -5,51 +5,52 @@ declare(strict_types=1);
 namespace App\Filament\Resources\PlanesPromocion\Schemas;
 
 use App\Domain\Promociones\GuardarPlanPromocion;
-use App\Filament\Support\Acceso;
 use App\Models\Bodega;
 use App\Models\PlanPromocion;
 use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\Promocion;
 use App\Models\PromocionCondicion;
+use App\Models\PromocionTope;
 use App\Models\Proveedor;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\FontWeight;
+use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 
 /**
- * El plan del proveedor como viene en su hoja:
+ * El plan del proveedor como viene en su hoja (lo arma administración):
  *
  *   Proveedor · Nombre · Desde · Hasta
- *   Bodegas (ninguna = todas) · La hoja del proveedor (imagen o PDF) · Notas
- *   Líneas autorizadas, una tarjeta por línea de la hoja (se encogen y se copian):
- *     Productos que compra (del proveedor escogido arriba) · Se pueden mezclar
- *     Compra · Regala · Producto que se regala · Tope autorizado · % de la hoja
- *     Al costo: el % que da la mecánica y la inversión, o lo que falta para calcularlos
+ *   Bodegas donde vale (ninguna = todas) · La hoja (imagen o PDF) · Notas
+ *   Líneas autorizadas, una fila por línea de la hoja, como la hoja:
+ *     Productos (código · producto) · Mecánica (24+1) · Se mezclan ·
+ *     Producto a bonificar · Unidades para ejecución · Por bodega · Total
  *
- * "Compra + Regala" es la mecánica en UNIDADES de cada producto aparte: 24 +
- * 1 se cumple con 24 unidades de un mismo producto, sueltas o en caja (con
- * "Se pueden mezclar", de cualquiera de la línea juntos: suavizante de dos
- * aromas, 6 + 6 = 12), y se regala 1 unidad del "Producto a bonificar" de
- * la hoja (24 de néctar pera → 1 de néctar manzana) o, si se deja vacío, de
- * ese mismo producto (si se mezclan, el primero). El tope son las unidades de regalo que autorizó el
- * proveedor para toda la línea. "Al costo" calcula el % que da la mecánica
- * y la inversión autorizada (tope × costo de la unidad del regalo; si
- * regala del mismo, el promedio); si regala bastante más que el % de la
- * hoja, se marca.
+ * "24+1" se cumple con 24 unidades de un mismo producto, sueltas o en caja
+ * (con "Se mezclan", de cualquiera de la línea juntos: suavizante de dos
+ * aromas, 6 + 6 = 12), y se regala 1 unidad del producto a bonificar de la
+ * hoja o, si se deja vacío, de ese mismo producto (si se mezclan, el
+ * primero). Las unidades para ejecución son el tope de regalo de toda la
+ * línea; si vale en varias bodegas, se dice cuántas van a cada una (tienen
+ * que sumar las unidades). El total es lo que vale al costo (unidades ×
+ * costo de la unidad del regalo; si regala del mismo, el promedio).
  *
  * Al guardar, cada fila queda como una promoción del plan
  * (GuardarPlanPromocion). Los productos de las líneas son solo los del
@@ -57,9 +58,12 @@ use Illuminate\Support\Carbon;
  */
 final class PlanPromocionForm
 {
+    /** "24+1", "12 + 1", "48+2". */
+    private const MECANICA = '/^\s*([1-9]\d*)\s*\+\s*([1-9]\d*)\s*$/';
+
     public static function configure(Schema $schema): Schema
     {
-        $veTodo = Acceso::veTodo();
+        $bodegas = Bodega::query()->activas()->orderBy('id')->get(['id', 'codigo', 'nombre']);
 
         return $schema
             ->columns(1)
@@ -114,11 +118,11 @@ final class PlanPromocionForm
                             ->columnSpan(['xl' => 2]),
                         Select::make('bodegas')
                             ->label('Bodegas donde vale')
-                            ->options(fn (): array => Bodega::query()->activas()->orderBy('nombre')->pluck('nombre', 'id')->all())
+                            ->options($bodegas->pluck('nombre', 'id')->all())
                             ->multiple()
                             ->placeholder('Todas las bodegas')
-                            ->helperText('Sin escoger ninguna, vale en todas.')
-                            ->visible($veTodo)
+                            ->helperText('Sin escoger ninguna, vale en todas. Las unidades de cada línea se reparten entre estas.')
+                            ->live()
                             ->columnSpan(['xl' => 4]),
                         FileUpload::make('archivo')
                             ->label('Hoja del proveedor (imagen o PDF)')
@@ -133,93 +137,75 @@ final class PlanPromocionForm
                             ->label('Notas (opcional)')
                             ->placeholder('Ej. Autorizado por el supervisor de zona')
                             ->maxLength(500)
-                            ->columnSpan(['xl' => $veTodo ? 4 : 8]),
+                            ->columnSpan(['xl' => 4]),
                     ]),
 
                 Section::make('Líneas autorizadas')
-                    ->description('Una por cada línea de la hoja. Cada producto cuenta aparte: 24 + 1 se cumple con 24 unidades de un mismo producto, sueltas o en caja, salvo que la línea diga "Se pueden mezclar". Se regala el producto que dice la hoja (vacío = de ese mismo producto). El tope son las unidades de regalo autorizadas para toda la línea: no se regala más.')
+                    ->description('Una fila por cada línea de la hoja. 24+1 se cumple con 24 unidades de un mismo producto, sueltas o en caja, salvo que diga "Se mezclan". Producto a bonificar vacío: regala de ese mismo producto. Las unidades para ejecución son el tope de regalo de toda la línea; si vale en varias bodegas, ponga cuántas van a cada una.')
                     ->icon(Heroicon::OutlinedGift)
                     ->compact()
                     ->schema([
                         Repeater::make('lineas')
                             ->hiddenLabel()
-                            ->columns(['default' => 2, 'lg' => 12])
-                            ->itemLabel(fn (array $state): string => self::tituloLinea($state))
+                            ->table([
+                                TableColumn::make('Productos (código · producto)')->markAsRequired()->width('24%'),
+                                TableColumn::make('Mecánica')->markAsRequired()->width('6%'),
+                                TableColumn::make('Se mezclan')->alignment(Alignment::Center)->width('6%'),
+                                TableColumn::make('Producto a bonificar')->width('17%'),
+                                TableColumn::make('Unidades para ejecución')->markAsRequired()->width('7%'),
+                                TableColumn::make('Por bodega')->width('25%'),
+                                TableColumn::make('Total al costo')->alignment(Alignment::End)->width('8%'),
+                            ])
                             ->schema([
                                 Hidden::make('id'),
                                 Select::make('productos')
-                                    ->label('Productos que compra el cliente (cada uno cuenta aparte)')
+                                    ->label('Productos')
+                                    ->hiddenLabel()
                                     ->multiple()
                                     ->searchable()
                                     // Solo los del proveedor escogido arriba.
                                     ->options(fn (Get $get): array => self::productosDe($get('../../proveedor_id')))
-                                    ->placeholder(fn (Get $get): string => filled($get('../../proveedor_id')) ? 'Escoja uno o varios productos…' : 'Primero escoja el proveedor arriba')
+                                    ->placeholder(fn (Get $get): string => filled($get('../../proveedor_id')) ? 'Escoja uno o varios…' : 'Primero escoja el proveedor')
                                     ->disabled(fn (Get $get): bool => blank($get('../../proveedor_id')))
                                     ->required()
-                                    ->live()
-                                    ->columnSpan(['default' => 2, 'lg' => 12]),
+                                    ->live(),
+                                TextInput::make('mecanica')
+                                    ->label('Mecánica')
+                                    ->hiddenLabel()
+                                    ->placeholder('24+1')
+                                    ->required()
+                                    ->regex(self::MECANICA)
+                                    ->validationMessages(['regex' => 'Como en la hoja: 24+1.'])
+                                    ->live(debounce: 500),
                                 Toggle::make('mezclar')
-                                    ->label('Se pueden mezclar')
-                                    ->helperText('Ej. suavizante de dos aromas: 6 de uno y 6 de otro completan 12. Apagado, cada producto cuenta aparte.')
-                                    ->live()
-                                    ->columnSpan(['default' => 2, 'lg' => 12]),
-                                TextInput::make('compra')
-                                    ->label('Compra (unidades)')
-                                    ->numeric()
-                                    ->integer()
-                                    ->minValue(1)
-                                    ->placeholder('Ej. 24')
-                                    ->required()
-                                    ->live(debounce: 500)
-                                    ->columnSpan(['default' => 1, 'lg' => 2]),
-                                TextInput::make('regala')
-                                    ->label('Regala (unidades)')
-                                    ->numeric()
-                                    ->integer()
-                                    ->minValue(1)
-                                    ->default(1)
-                                    ->required()
-                                    ->live(debounce: 500)
-                                    ->columnSpan(['default' => 1, 'lg' => 2]),
+                                    ->label('Se mezclan')
+                                    ->hiddenLabel()
+                                    ->live(),
                                 Select::make('regalo_id')
-                                    ->label('Producto que se regala')
+                                    ->label('Producto a bonificar')
+                                    ->hiddenLabel()
                                     ->searchable()
                                     ->options(fn (Get $get): array => self::productosDe($get('../../proveedor_id')))
                                     ->placeholder(fn (Get $get): string => $get('mezclar') ? 'El primero de la lista' : 'El mismo que compra')
-                                    ->helperText(fn (Get $get): string => $get('mezclar')
-                                        ? 'El "Producto a bonificar" de la hoja. Vacío: el primero de la lista.'
-                                        : 'El "Producto a bonificar" de la hoja. Vacío: cada producto regala de sí mismo.')
                                     ->disabled(fn (Get $get): bool => blank($get('../../proveedor_id')))
-                                    ->live()
-                                    ->columnSpan(['default' => 2, 'lg' => 4]),
+                                    ->live(),
                                 TextInput::make('tope')
-                                    ->label('Tope autorizado (UN)')
+                                    ->label('Unidades para ejecución')
+                                    ->hiddenLabel()
                                     ->numeric()
                                     ->integer()
                                     ->minValue(0)
-                                    ->placeholder('Ej. 500')
+                                    ->placeholder('500')
                                     ->required()
-                                    ->live(debounce: 500)
-                                    ->columnSpan(['default' => 1, 'lg' => 2]),
-                                TextInput::make('porcentaje')
-                                    ->label('% de la hoja')
-                                    ->numeric()
-                                    ->minValue(0)
-                                    ->maxValue(100)
-                                    ->placeholder('Ej. 4.17')
-                                    ->live(debounce: 500)
-                                    ->columnSpan(['default' => 1, 'lg' => 2]),
-                                TextEntry::make('al_costo')
-                                    ->label('Al costo')
-                                    ->state(fn (Get $get): string => self::alCosto($get))
-                                    ->color(fn (Get $get): string => self::excede($get) ? 'danger' : 'gray')
-                                    ->weight(fn (Get $get): ?FontWeight => self::excede($get) ? FontWeight::Bold : null)
-                                    ->size(TextSize::Small)
-                                    ->columnSpan(['default' => 2, 'lg' => 12]),
+                                    ->live(debounce: 500),
+                                self::porBodega($bodegas),
+                                TextEntry::make('total')
+                                    ->hiddenLabel()
+                                    ->state(fn (Get $get): string => self::total($get))
+                                    ->alignEnd(),
                             ])
                             ->defaultItems(1)
                             ->minItems(1)
-                            ->collapsible()
                             ->cloneable()
                             ->addActionLabel('Agregar otra línea')
                             ->reorderable(false),
@@ -229,7 +215,7 @@ final class PlanPromocionForm
 
     /**
      * Los datos del plan para el formulario de cambiar: sus bodegas y una
-     * fila por cada línea (promoción).
+     * fila por cada línea (promoción), con su reparto por bodega.
      *
      * @param array<string, mixed> $data
      *
@@ -237,18 +223,17 @@ final class PlanPromocionForm
      */
     public static function llenar(PlanPromocion $plan, array $data): array
     {
-        $plan->loadMissing(['bodegas', 'promociones.condiciones']);
+        $plan->loadMissing(['bodegas', 'promociones.condiciones', 'promociones.topes']);
 
         $data['bodegas'] = $plan->bodegas->modelKeys();
         $data['lineas'] = $plan->promociones->map(fn (Promocion $p): array => [
-            'id'         => $p->id,
-            'productos'  => $p->condiciones->map(fn (PromocionCondicion $c): int => $c->producto_id)->values()->all(),
-            'compra'     => $p->compra_unidades,
-            'regala'     => $p->cantidad_beneficio,
-            'mezclar'    => $p->se_mezclan,
-            'regalo_id'  => $p->regala_el_mismo ? null : $p->producto_beneficio_id,
-            'tope'       => $p->tope_unidades,
-            'porcentaje' => $p->porcentaje_autorizado,
+            'id'        => $p->id,
+            'productos' => $p->condiciones->map(fn (PromocionCondicion $c): int => $c->producto_id)->values()->all(),
+            'mecanica'  => $p->mecanica(),
+            'mezclar'   => $p->se_mezclan,
+            'regalo_id' => $p->regala_el_mismo ? null : $p->producto_beneficio_id,
+            'tope'      => $p->tope_unidades,
+            'topes'     => $p->topes->mapWithKeys(fn (PromocionTope $t): array => ['b'.$t->bodega_id => $t->unidades])->all(),
         ])->values()->all();
 
         return $data;
@@ -259,7 +244,7 @@ final class PlanPromocionForm
      *
      * @param array<string, mixed> $data
      *
-     * @return array{proveedor_id: int, nombre: string, vigente_desde: string, vigente_hasta: string, archivo: string|null, notas: string|null, bodegas: list<int>, lineas: list<array{id: int|null, productos: list<int>, compra: int, regala: int, mezclar: bool, regalo_id: int|null, tope: int, porcentaje: float|null}>}
+     * @return array{proveedor_id: int, nombre: string, vigente_desde: string, vigente_hasta: string, archivo: string|null, notas: string|null, bodegas: list<int>, lineas: list<array{id: int|null, productos: list<int>, compra: int, regala: int, mezclar: bool, regalo_id: int|null, tope: int, topes: array<int, int>}>}
      */
     public static function datos(array $data): array
     {
@@ -270,15 +255,17 @@ final class PlanPromocionForm
                 continue;
             }
 
+            [$compra, $regala] = self::mecanica($fila['mecanica'] ?? null);
+
             $lineas[] = [
-                'id'         => is_numeric($fila['id'] ?? null) ? (int) $fila['id'] : null,
-                'productos'  => self::enteros($fila['productos'] ?? []),
-                'compra'     => self::entero($fila['compra'] ?? null),
-                'regala'     => self::entero($fila['regala'] ?? null),
-                'mezclar'    => (bool) ($fila['mezclar'] ?? false),
-                'regalo_id'  => is_numeric($fila['regalo_id'] ?? null) && (int) $fila['regalo_id'] > 0 ? (int) $fila['regalo_id'] : null,
-                'tope'       => self::entero($fila['tope'] ?? null),
-                'porcentaje' => is_numeric($fila['porcentaje'] ?? null) ? round((float) $fila['porcentaje'], 2) : null,
+                'id'        => is_numeric($fila['id'] ?? null) ? (int) $fila['id'] : null,
+                'productos' => self::enteros($fila['productos'] ?? []),
+                'compra'    => $compra,
+                'regala'    => $regala,
+                'mezclar'   => (bool) ($fila['mezclar'] ?? false),
+                'regalo_id' => is_numeric($fila['regalo_id'] ?? null) && (int) $fila['regalo_id'] > 0 ? (int) $fila['regalo_id'] : null,
+                'tope'      => self::entero($fila['tope'] ?? null),
+                'topes'     => self::topes($fila['topes'] ?? null),
             ];
         }
 
@@ -298,6 +285,122 @@ final class PlanPromocionForm
             'bodegas'       => self::enteros($data['bodegas'] ?? []),
             'lineas'        => $lineas,
         ];
+    }
+
+    /**
+     * "Por bodega": cuántas de las unidades van a cada bodega donde vale el
+     * plan (una casilla por bodega) y cuánto falta por repartir. Si vale en
+     * una sola, van todas ahí.
+     *
+     * @param Collection<int, Bodega> $bodegas las activas
+     */
+    private static function porBodega(Collection $bodegas): Group
+    {
+        $casillas = [];
+
+        foreach ($bodegas as $bodega) {
+            // En la tabla las etiquetas no se ven: el código de la bodega va adelante.
+            $casillas[] = TextInput::make('b'.$bodega->id)
+                ->label($bodega->codigo)
+                ->prefix($bodega->codigo)
+                ->numeric()
+                ->integer()
+                ->minValue(0)
+                ->placeholder('0')
+                ->required(fn (Get $get): bool => count(self::dondeVale($get, $bodegas)) > 1)
+                ->visible(fn (Get $get): bool => count(self::dondeVale($get, $bodegas)) > 1 && in_array($bodega->id, self::dondeVale($get, $bodegas), true))
+                ->live(debounce: 500);
+        }
+
+        return Group::make([
+            ...$casillas,
+            Text::make(fn (Get $get): string => self::repartido($get, $bodegas))
+                ->size(TextSize::Small)
+                ->color(fn (Get $get): string => preg_match('/^(Faltan|Sobran)/', self::repartido($get, $bodegas)) === 1 ? 'danger' : 'gray')
+                ->columnSpanFull(),
+        ])
+            ->statePath('topes')
+            ->columns(2)
+            ->dense();
+    }
+
+    /**
+     * Las bodegas donde vale el plan (las escogidas; ninguna = todas las activas).
+     * Desde una casilla de "Por bodega" (dentro de topes, dentro de la línea).
+     *
+     * @param Collection<int, Bodega> $bodegas
+     *
+     * @return list<int>
+     */
+    private static function dondeVale(Get $get, Collection $bodegas): array
+    {
+        $escogidas = self::enteros($get('../../../bodegas') ?? []);
+
+        return $escogidas !== [] ? $escogidas : array_values(array_map(intval(...), $bodegas->modelKeys()));
+    }
+
+    /**
+     * "Todas en COPÁN", "Repartidas las 500", "Faltan 50 de 500" o "Sobran 20"
+     * (nada mientras no se ponen las unidades).
+     *
+     * @param Collection<int, Bodega> $bodegas
+     */
+    private static function repartido(Get $get, Collection $bodegas): string
+    {
+        $donde = self::dondeVale($get, $bodegas);
+        $total = self::entero($get('../tope'));
+
+        if (! is_numeric($get('../tope'))) {
+            return '';
+        }
+
+        if (count($donde) === 1) {
+            return 'Todas en '.($bodegas->find($donde[0])?->nombre ?? 'la bodega');
+        }
+
+        $repartido = 0;
+
+        foreach ($donde as $id) {
+            $repartido += self::entero($get('b'.$id));
+        }
+
+        return match (true) {
+            $repartido === $total => 'Repartidas las '.number_format($total),
+            $repartido < $total   => 'Faltan '.number_format($total - $repartido).' de '.number_format($total),
+            default               => 'Sobran '.number_format($repartido - $total),
+        };
+    }
+
+    /**
+     * "24+1" → [24, 1]; si no está bien escrita, [0, 0] (GuardarPlanPromocion lo dice).
+     *
+     * @return array{0: int, 1: int}
+     */
+    private static function mecanica(mixed $texto): array
+    {
+        if (is_string($texto) && preg_match(self::MECANICA, $texto, $partes) === 1) {
+            return [(int) $partes[1], (int) $partes[2]];
+        }
+
+        return [0, 0];
+    }
+
+    /**
+     * Las casillas de "Por bodega" ("b4" => "150") como [bodega_id => unidades].
+     *
+     * @return array<int, int>
+     */
+    private static function topes(mixed $casillas): array
+    {
+        $topes = [];
+
+        foreach (is_array($casillas) ? $casillas : [] as $clave => $unidades) {
+            if (is_string($clave) && preg_match('/^b(\d+)$/', $clave, $id) === 1 && is_numeric($unidades)) {
+                $topes[(int) $id[1]] = (int) $unidades;
+            }
+        }
+
+        return $topes;
     }
 
     /**
@@ -343,92 +446,19 @@ final class PlanPromocionForm
     }
 
     /**
-     * "Línea 24+1 · 3 productos · tope 500" (lo que lleva la línea, para cuando se encoge).
-     *
-     * @param array<string, mixed> $state
+     * Lo que vale al costo lo autorizado de la línea (como el "Total" de la
+     * hoja): unidades × costo de la unidad del regalo (si regala del mismo,
+     * el promedio de los de la línea). "—" si falta algo o no hay costo.
      */
-    private static function tituloLinea(array $state): string
-    {
-        $compra = is_numeric($state['compra'] ?? null) ? (int) $state['compra'] : null;
-        $regala = is_numeric($state['regala'] ?? null) ? (int) $state['regala'] : null;
-        $productos = count(self::enteros($state['productos'] ?? []));
-        $partes = [$compra !== null && $regala !== null ? "Línea {$compra}+{$regala}" : 'Línea nueva'];
-
-        if ($productos > 0) {
-            $partes[] = $productos === 1 ? '1 producto' : "{$productos} productos";
-        }
-
-        if ($productos > 1 && ($state['mezclar'] ?? false)) {
-            $partes[] = 'se mezclan';
-        }
-
-        if (is_numeric($state['tope'] ?? null)) {
-            $partes[] = 'tope '.number_format((int) $state['tope']);
-        }
-
-        return implode(' · ', $partes);
-    }
-
-    /**
-     * "Regala 4.17 % al costo (la hoja dice 4.17 %) · Inversión autorizada
-     * L 3,435.00 (500 × L 6.87 la unidad)". Si falta algo, lo dice.
-     */
-    private static function alCosto(Get $get): string
-    {
-        $faltan = [];
-
-        if (self::enteros($get('productos') ?? []) === []) {
-            $faltan[] = 'los productos';
-        }
-
-        if (self::entero($get('compra')) < 1) {
-            $faltan[] = 'cuántas compra';
-        }
-
-        if (! is_numeric($get('tope'))) {
-            $faltan[] = 'el tope';
-        }
-
-        if ($faltan !== []) {
-            return 'Para calcular el % y la inversión falta: '.implode(', ', $faltan).'.';
-        }
-
-        [$porcentaje, $inversion, $costo] = self::calculo($get);
-        $autorizado = $get('porcentaje');
-
-        $texto = $porcentaje !== null
-            ? 'Regala '.Promocion::porcentajeTexto($porcentaje).' al costo'.(is_numeric($autorizado) ? ' (la hoja dice '.Promocion::porcentajeTexto((float) $autorizado).')' : '')
-            : 'Sin costo registrado para calcular el %';
-
-        if ($inversion !== null && $costo !== null) {
-            $promedio = ! is_numeric($get('regalo_id')) && ! $get('mezclar') && count(self::enteros($get('productos') ?? [])) > 1;
-            $texto .= ' · Inversión autorizada '.lempiras($inversion).' ('.number_format(self::entero($get('tope'))).' × '.lempiras($costo).' la unidad del regalo'.($promedio ? ', en promedio' : '').')';
-        }
-
-        return self::excede($get) ? $texto.' · Regala más que la hoja: revise la mecánica.' : $texto;
-    }
-
-    /**
-     * Regala bastante más (al costo) que el % de la hoja.
-     */
-    private static function excede(Get $get): bool
-    {
-        [$porcentaje] = self::calculo($get);
-        $autorizado = $get('porcentaje');
-
-        return $porcentaje !== null && is_numeric($autorizado) && $porcentaje > (float) $autorizado + 0.25;
-    }
-
-    /**
-     * El % sale del primer producto y el regalo; la inversión, del costo de
-     * la unidad del regalo (si regala del mismo, el promedio de los de la
-     * línea).
-     *
-     * @return array{0: float|null, 1: float|null, 2: float|null} [% al costo, inversión autorizada, costo de la unidad del regalo]
-     */
-    private static function calculo(Get $get): array
+    private static function total(Get $get): string
     {
         $productos = self::enteros($get('productos') ?? []);
+        $tope = $get('tope');
+
+        if ($productos === [] || ! is_numeric($tope)) {
+            return '—';
+        }
+
         $regaloId = is_numeric($get('regalo_id')) ? (int) $get('regalo_id') : null;
         $bases = Presentacion::query()
             ->whereIn('producto_id', [...$productos, ...($regaloId !== null ? [$regaloId] : [])])
@@ -436,14 +466,10 @@ final class PlanPromocionForm
             ->get()
             ->keyBy('producto_id');
 
-        $primera = $productos !== [] ? $bases->get($productos[0]) : null;
-        $baseRegalo = $regaloId !== null ? $bases->get($regaloId) : $primera;
-        $porcentaje = GuardarPlanPromocion::porcentaje(self::entero($get('compra')), self::entero($get('regala')), $primera, $baseRegalo);
+        $baseRegalo = $regaloId !== null ? $bases->get($regaloId) : $bases->get($productos[0]);
         $costo = GuardarPlanPromocion::costoDelRegalo($regaloId !== null || $get('mezclar') ? [$baseRegalo] : $bases->only($productos)->all());
-        $tope = $get('tope');
-        $inversion = $costo !== null && is_numeric($tope) ? round((int) $tope * $costo, 2) : null;
 
-        return [$porcentaje, $inversion, $costo !== null ? round($costo, 2) : null];
+        return $costo !== null ? lempiras(round((int) $tope * $costo, 2)) : '—';
     }
 
     private static function entero(mixed $valor): int

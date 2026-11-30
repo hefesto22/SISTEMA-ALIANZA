@@ -713,7 +713,7 @@ class PedidoForm
         }
 
         $vigentes = Promocion::query()->vigentes()->paraBodega($bodegaId)->with([...Promocion::PARA_CALCULAR, 'condiciones.producto'])->orderBy('id')->get();
-        $disponibles = UsoDePromociones::disponibles($vigentes, $sinPedido);
+        $disponibles = UsoDePromociones::disponibles($vigentes, $sinPedido, $bodegaId);
 
         return [$conProducto, app(MotorPromociones::class)->calcular($paraMotor, $vigentes, $disponibles), $disponibles];
     }

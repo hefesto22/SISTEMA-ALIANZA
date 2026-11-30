@@ -4,8 +4,8 @@
       - Entregado: en pedidos ya impresos (facturados).
       - Comprometido: en pedidos sin imprimir (se libera si se anula o se corrige).
       - Queda: lo que todavía se puede regalar.
-    "Al costo" compara el % que da la mecánica con el de la hoja; si regala
-    bastante más, se marca para revisar la hoja.
+    Con el tope repartido por bodega, debajo del tope va cómo va cada bodega
+    (administración); el encargado ve solo lo de su bodega.
     Datos: App\Domain\Promociones\AvancePlan::de().
 --}}
 @php
@@ -54,8 +54,8 @@
     .ap-pill-agotada { color: var(--danger-700); background: color-mix(in oklab, var(--danger-500) 14%, transparent); }
     .dark .ap-pill-agotada { color: var(--danger-400); }
     .ap-pill-inactiva { color: var(--ap-tenue); background: var(--ap-pista); }
-    .ap-pill-revisar { color: var(--warning-700); background: color-mix(in oklab, var(--warning-500) 14%, transparent); }
-    .dark .ap-pill-revisar { color: var(--warning-400); }
+    .ap-reparto { display: grid; gap: 0.1rem; margin-top: 0.35rem; font-size: 0.75rem; color: var(--ap-tenue); white-space: nowrap; }
+    .ap-reparto b { color: inherit; font-weight: 700; }
     .ap-avance { display: grid; gap: 0.3rem; min-width: 9rem; }
     .ap-nota { margin: 0; font-size: 0.78rem; color: var(--ap-tenue); }
 </style>
@@ -147,7 +147,16 @@
                                 <div><span class="ap-pill ap-pill-inactiva">Sin unidades autorizadas</span></div>
                             @endif
                         </td>
-                        <td class="ap-num">{{ number_format($l['tope']) }} {{ $l['sigla'] }}</td>
+                        <td class="ap-num">
+                            {{ number_format($l['tope']) }} {{ $l['sigla'] }}
+                            @if ($l['bodegas'] !== [])
+                                <div class="ap-reparto">
+                                    @foreach ($l['bodegas'] as $b)
+                                        <span title="{{ $b['nombre'] }}"><b>{{ $b['codigo'] }}</b> {{ number_format($b['tope']) }} · quedan {{ number_format($b['quedan']) }}</span>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </td>
                         <td class="ap-num">{{ number_format($l['entregadas']) }}</td>
                         <td class="ap-num">{{ number_format($l['comprometidas']) }}</td>
                         <td class="ap-num"><b>{{ number_format($l['quedan']) }}</b></td>
@@ -161,11 +170,8 @@
                             </div>
                         </td>
                         <td class="ap-num">
-                            <div>{{ $l['porcentaje'] !== null ? \App\Models\Promocion::porcentajeTexto($l['porcentaje']) : '—' }}@if ($l['porcentaje_autorizado'] !== null)<span class="ap-tenue"> · hoja {{ \App\Models\Promocion::porcentajeTexto($l['porcentaje_autorizado']) }}</span>@endif</div>
-                            <div class="ap-tenue">{{ lempiras($l['invertido']) }} de {{ lempiras($l['autorizado']) }}</div>
-                            @if ($l['excede'])
-                                <div><span class="ap-pill ap-pill-revisar">{{ svg('heroicon-m-exclamation-triangle') }} Regala más que la hoja</span></div>
-                            @endif
+                            <div>{{ lempiras($l['invertido']) }}</div>
+                            <div class="ap-tenue">de {{ lempiras($l['autorizado']) }}</div>
                         </td>
                     </tr>
                 @endforeach

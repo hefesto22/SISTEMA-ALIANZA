@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Promociones;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Models\Bodega;
 use App\Models\PedidoItem;
 use App\Models\PlanPromocion;
 use App\Models\Presentacion;
@@ -29,7 +30,10 @@ use Illuminate\Support\Str;
  * borran; una que ya se dio en pedidos no se quita (para cerrarla se le baja
  * el tope a lo que ya se regaló).
  *
- * El encargado solo arma planes de su bodega.
+ * El plan es uno solo y lo arma administración. De las unidades autorizadas
+ * de cada línea (tope: 500) dice cuántas van a cada bodega donde vale
+ * (topes: 150, 150 y 200), y tienen que sumar el total; cada bodega regala
+ * hasta lo suyo (PromocionTope). Sin reparto, un tope para todas juntas.
  */
 final class GuardarPlanPromocion
 {
@@ -42,11 +46,15 @@ final class GuardarPlanPromocion
      *     archivo?: string|null,
      *     notas?: string|null,
      *     bodegas?: list<int>,
-     *     lineas: list<array{id?: int|null, productos: list<int>, compra: int, regala: int, mezclar?: bool, regalo_id?: int|null, tope: int, porcentaje?: float|null, activa?: bool}>
+     *     lineas: list<array{id?: int|null, productos: list<int>, compra: int, regala: int, mezclar?: bool, regalo_id?: int|null, tope: int, topes?: array<int, int>, activa?: bool}>
      * } $datos
      */
     public function ejecutar(?PlanPromocion $plan, array $datos, User $usuario): PlanPromocion
     {
+        if (! $usuario->veTodasLasBodegas()) {
+            throw new ReglaNegocioException('Los planes del proveedor los arma administración: el plan es uno solo y ahí se reparte el tope entre las bodegas.');
+        }
+
         $desde = Carbon::parse($datos['vigente_desde'])->startOfDay();
         $hasta = Carbon::parse($datos['vigente_hasta'])->startOfDay();
 
@@ -58,11 +66,11 @@ final class GuardarPlanPromocion
             throw new ReglaNegocioException('El plan necesita al menos una línea autorizada.');
         }
 
-        $bodegas = $usuario->veTodasLasBodegas()
-            ? array_values(array_unique($datos['bodegas'] ?? []))
-            : ($usuario->bodega_id !== null ? [$usuario->bodega_id] : throw new ReglaNegocioException('Para armar un plan necesita tener una bodega asignada.'));
+        $bodegas = array_values(array_unique($datos['bodegas'] ?? []));
+        // Donde vale (ninguna escogida = todas): entre esas se reparte el tope.
+        $dondeVale = $bodegas !== [] ? $bodegas : array_values(array_map(intval(...), Bodega::query()->activas()->orderBy('id')->pluck('id')->all()));
 
-        return DB::transaction(function () use ($plan, $datos, $usuario, $desde, $hasta, $bodegas): PlanPromocion {
+        return DB::transaction(function () use ($plan, $datos, $usuario, $desde, $hasta, $bodegas, $dondeVale): PlanPromocion {
             $plan ??= new PlanPromocion(['created_by' => $usuario->id]);
             $plan->fill([
                 'proveedor_id'  => $datos['proveedor_id'],
@@ -82,6 +90,7 @@ final class GuardarPlanPromocion
                 $promocion = $id !== null ? $actuales->get($id) : null;
                 $promocion = $this->guardarLinea($plan, $promocion instanceof Promocion ? $promocion : null, $linea, $numero + 1, $usuario);
                 $promocion->bodegas()->sync($bodegas);
+                $this->repartir($promocion, $linea['topes'] ?? [], $dondeVale, $numero + 1);
                 $siguen[$promocion->id] = true;
             }
 
@@ -107,7 +116,7 @@ final class GuardarPlanPromocion
      * compró: queda guardado el primero (para el nombre y la sigla); si se
      * mezclan, regala el primero.
      *
-     * @param array{id?: int|null, productos: list<int>, compra: int, regala: int, mezclar?: bool, regalo_id?: int|null, tope: int, porcentaje?: float|null, activa?: bool} $linea
+     * @param array{id?: int|null, productos: list<int>, compra: int, regala: int, mezclar?: bool, regalo_id?: int|null, tope: int, topes?: array<int, int>, activa?: bool} $linea
      */
     private function guardarLinea(PlanPromocion $plan, ?Promocion $promocion, array $linea, int $numero, User $usuario): Promocion
     {
@@ -154,7 +163,6 @@ final class GuardarPlanPromocion
             'se_mezclan'                => $mezclar,
             'regala_el_mismo'           => $sinRegalo && ! $mezclar,
             'tope_unidades'             => $linea['tope'],
-            'porcentaje_autorizado'     => $linea['porcentaje'] ?? null,
             'vigente_desde'             => $plan->vigente_desde->toDateString(),
             'vigente_hasta'             => $plan->vigente_hasta->toDateString(),
         ]);
@@ -183,6 +191,48 @@ final class GuardarPlanPromocion
         }
 
         return $promocion;
+    }
+
+    /**
+     * El tope de la línea repartido entre las bodegas donde vale: lo de cada
+     * una (la que no se puso, 0) y tienen que sumar el total. Sin reparto (o
+     * si vale en una sola), un tope para todas juntas.
+     *
+     * @param array<int, int> $topes [bodega_id => unidades]
+     * @param list<int> $dondeVale
+     */
+    private function repartir(Promocion $promocion, array $topes, array $dondeVale, int $numero): void
+    {
+        $promocion->topes()->delete();
+
+        if ($topes === [] || count($dondeVale) < 2) {
+            return;
+        }
+
+        $reparto = [];
+
+        foreach ($dondeVale as $bodegaId) {
+            $unidades = (int) ($topes[$bodegaId] ?? 0);
+
+            if ($unidades < 0) {
+                throw new ReglaNegocioException("Línea {$numero}: lo de cada bodega es 0 o más unidades.");
+            }
+
+            $reparto[$bodegaId] = $unidades;
+        }
+
+        $total = (int) $promocion->tope_unidades;
+        $repartido = array_sum($reparto);
+
+        if ($repartido !== $total) {
+            throw new ReglaNegocioException("Línea {$numero}: repartió ".number_format($repartido).' de '.number_format($total).' unidades entre las bodegas; tienen que sumar '.number_format($total).'.');
+        }
+
+        foreach ($reparto as $bodegaId => $unidades) {
+            $promocion->topes()->create(['bodega_id' => $bodegaId, 'unidades' => $unidades]);
+        }
+
+        $promocion->unsetRelation('topes');
     }
 
     /**

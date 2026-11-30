@@ -47,15 +47,16 @@ use Illuminate\Support\Carbon;
  * producto de la hoja (producto_beneficio_id) o, con regala_el_mismo, de
  * ese mismo producto. Con tope_unidades (de toda
  * la línea), no se regala más de lo autorizado: lo que queda lo dice
- * App\Domain\Promociones\UsoDePromociones.
+ * App\Domain\Promociones\UsoDePromociones. Si el tope está repartido por
+ * bodega (topes: 150 a una, 200 a otra), cada bodega regala hasta lo suyo.
  *
  * @property int $id
  * @property int|null $plan_id
  * @property int|null $compra_unidades N de "N+M" contando unidades de cada producto de la condición (null = presentación exacta)
  * @property bool $se_mezclan en las que cuentan unidades: sus productos se juntan para completar N
  * @property bool $regala_el_mismo en las que cuentan unidades: cada producto regala de sí mismo (si no, el producto del beneficio)
- * @property int|null $tope_unidades unidades de regalo autorizadas (null = sin tope)
- * @property float|null $porcentaje_autorizado
+ * @property int|null $tope_unidades unidades de regalo autorizadas en total (null = sin tope)
+ * @property float|null $porcentaje_autorizado ya no se pide (el % de la hoja); queda el de las líneas de antes
  * @property string|null $codigo
  * @property string $nombre
  * @property string|null $descripcion
@@ -71,6 +72,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Collection<int, PromocionCondicion> $condiciones
  * @property-read Collection<int, Bodega> $bodegas
+ * @property-read Collection<int, PromocionTope> $topes
  * @property-read Producto $productoBeneficio
  * @property-read Presentacion $beneficioPresentacion
  * @property-read User|null $creador
@@ -84,7 +86,7 @@ class Promocion extends Model
     use HasFactory;
 
     /** Lo que el motor de promociones necesita cargado. */
-    public const PARA_CALCULAR = ['condiciones.presentacion.producto', 'condiciones.presentacion.unidadMedida', 'beneficioPresentacion.unidadMedida', 'productoBeneficio'];
+    public const PARA_CALCULAR = ['condiciones.presentacion.producto', 'condiciones.presentacion.unidadMedida', 'beneficioPresentacion.unidadMedida', 'productoBeneficio', 'topes'];
 
     protected $table = 'promociones';
 
@@ -203,6 +205,16 @@ class Promocion extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(PlanPromocion::class, 'plan_id');
+    }
+
+    /**
+     * El tope repartido por bodega (sin filas: un tope para todas juntas).
+     *
+     * @return HasMany<PromocionTope, $this>
+     */
+    public function topes(): HasMany
+    {
+        return $this->hasMany(PromocionTope::class)->orderBy('bodega_id');
     }
 
     /**
@@ -383,12 +395,33 @@ class Promocion extends Model
     }
 
     /**
-     * Línea del plan que este mes no tiene unidades autorizadas (tope 0): no
-     * se ofrece en la preventa ni da regalo.
+     * Línea del plan que este mes no tiene unidades autorizadas (tope 0; con
+     * $bodegaId, las de esa bodega): no se ofrece en la preventa ni da regalo.
      */
-    public function sinAutorizadas(): bool
+    public function sinAutorizadas(?int $bodegaId = null): bool
     {
-        return $this->tieneTope() && (int) $this->tope_unidades === 0;
+        return $this->tieneTope() && $this->topeEn($bodegaId) === 0;
+    }
+
+    /**
+     * El tope repartido por bodega.
+     */
+    public function repartidoPorBodega(): bool
+    {
+        return $this->topes->isNotEmpty();
+    }
+
+    /**
+     * Las unidades de regalo que le tocan a la bodega: si el tope está
+     * repartido, lo suyo (0 si no le tocó); si no, o sin bodega, el total.
+     */
+    public function topeEn(?int $bodegaId): int
+    {
+        if ($bodegaId !== null && $this->repartidoPorBodega()) {
+            return (int) ($this->topes->firstWhere('bodega_id', $bodegaId)?->unidades ?? 0);
+        }
+
+        return (int) $this->tope_unidades;
     }
 
     /**

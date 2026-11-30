@@ -16,6 +16,7 @@ use App\Filament\Resources\PlanesPromocion\Pages\CreatePlanPromocion;
 use App\Filament\Resources\PlanesPromocion\Pages\ListPlanesPromocion;
 use App\Filament\Resources\PlanesPromocion\Pages\ViewPlanPromocion;
 use App\Filament\Resources\PlanesPromocion\PlanPromocionResource;
+use App\Filament\Resources\PlanesPromocion\Schemas\PlanPromocionForm;
 use App\Filament\Resources\Promociones\Pages\ManagePromociones;
 use App\Models\Bodega;
 use App\Models\Cliente;
@@ -28,6 +29,7 @@ use App\Models\Promocion;
 use App\Models\Proveedor;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Repeater;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -60,7 +62,7 @@ function planNectar(object $prueba, int $tope, ?User $usuario = null): PlanPromo
         'vigente_hasta' => today()->endOfMonth()->toDateString(),
         'bodegas'       => [],
         'lineas'        => [
-            ['id' => null, 'productos' => [$prueba->manzana->id, $prueba->pera->id], 'compra' => 24, 'regala' => 1, 'tope' => $tope, 'porcentaje' => 4.17],
+            ['id' => null, 'productos' => [$prueba->manzana->id, $prueba->pera->id], 'compra' => 24, 'regala' => 1, 'tope' => $tope],
         ],
     ], $usuario ?? $prueba->admin);
 }
@@ -70,11 +72,12 @@ function planNectar(object $prueba, int $tope, ?User $usuario = null): PlanPromo
  *
  * @param list<array{0: Presentacion, 1: int}> $lineas
  */
-function preventaNectar(object $prueba, array $lineas): Pedido
+function preventaNectar(object $prueba, array $lineas, ?Bodega $bodega = null): Pedido
 {
+    $bodega ??= $prueba->bodega;
     $pedido = Pedido::query()->create([
-        'bodega_id'   => $prueba->bodega->id,
-        'cliente_id'  => Cliente::factory()->create(['bodega_id' => $prueba->bodega->id])->id,
+        'bodega_id'   => $bodega->id,
+        'cliente_id'  => Cliente::factory()->create(['bodega_id' => $bodega->id])->id,
         'vendedor_id' => $prueba->vendedor->id,
         'fecha'       => now(),
     ]);
@@ -310,7 +313,7 @@ test('el avance separa lo entregado (impreso) de lo comprometido y lo valora al 
         ->and($avance['totales']['autorizado'])->toBe(79.0)
         ->and($avance['totales']['invertido'])->toBe(15.8)
         ->and($avance['lineas'][0]['porcentaje'])->toBe(4.17)
-        ->and($avance['lineas'][0]['excede'])->toBeFalse();
+        ->and($avance['lineas'][0]['bodegas'])->toBe([]);
 });
 
 test('al cambiar el plan, la línea usada sigue con lo ya regalado y no se puede quitar', function (): void {
@@ -324,7 +327,7 @@ test('al cambiar el plan, la línea usada sigue con lo ya regalado y no se puede
         'vigente_desde' => today()->startOfMonth()->toDateString(),
         'vigente_hasta' => today()->endOfMonth()->toDateString(),
         'bodegas'       => [],
-        'lineas'        => [['id' => $linea->id, 'productos' => [$this->manzana->id], 'compra' => 24, 'regala' => 1, 'tope' => 5, 'porcentaje' => null]],
+        'lineas'        => [['id' => $linea->id, 'productos' => [$this->manzana->id], 'compra' => 24, 'regala' => 1, 'tope' => 5]],
     ];
 
     $plan = app(GuardarPlanPromocion::class)->ejecutar($plan, $datos, $this->admin);
@@ -334,31 +337,118 @@ test('al cambiar el plan, la línea usada sigue con lo ya regalado y no se puede
         ->and($plan->seUso())->toBeTrue();
 
     $otro = Producto::factory()->create(['proveedor_id' => $this->proveedor->id]);
-    $datos['lineas'] = [['id' => null, 'productos' => [$otro->id], 'compra' => 12, 'regala' => 1, 'tope' => 5, 'porcentaje' => null]];
+    $datos['lineas'] = [['id' => null, 'productos' => [$otro->id], 'compra' => 12, 'regala' => 1, 'tope' => 5]];
 
     expect(fn () => app(GuardarPlanPromocion::class)->ejecutar($plan, $datos, $this->admin))
         ->toThrow(ReglaNegocioException::class, 'ya se dio en pedidos');
 });
 
-test('el encargado arma planes solo de su bodega y el vendedor no los ve', function (): void {
+test('solo administración arma y cambia los planes; el encargado los ve y el vendedor no', function (): void {
     $encargado = User::factory()->create(['bodega_id' => $this->bodega->id]);
     $encargado->assignRole(Rol::Bodega->value);
-    $otra = Bodega::factory()->create(['codigo' => 'OCO']);
+    $plan = planNectar($this, 5);
 
-    $plan = app(GuardarPlanPromocion::class)->ejecutar(null, [
-        'proveedor_id'  => $this->proveedor->id,
-        'nombre'        => 'Plan de Copán',
-        'vigente_desde' => today()->toDateString(),
-        'vigente_hasta' => today()->toDateString(),
-        'bodegas'       => [$otra->id],
-        'lineas'        => [['id' => null, 'productos' => [$this->pera->id], 'compra' => 24, 'regala' => 1, 'tope' => 5]],
-    ], $encargado);
-
-    expect($plan->bodegas->pluck('id')->all())->toBe([$this->bodega->id])
-        ->and($plan->promociones()->sole()->bodegas->pluck('id')->all())->toBe([$this->bodega->id])
-        ->and($encargado->can('update', $plan))->toBeTrue()
+    expect(fn () => planNectar($this, 5, $encargado))->toThrow(ReglaNegocioException::class, 'los arma administración')
+        ->and($encargado->can('create', PlanPromocion::class))->toBeFalse()
+        ->and($encargado->can('update', $plan))->toBeFalse()
+        ->and($encargado->can('delete', $plan))->toBeFalse()
+        ->and($encargado->can('view', $plan))->toBeTrue()
+        ->and($this->admin->can('create', PlanPromocion::class))->toBeTrue()
+        ->and($this->admin->can('update', $plan))->toBeTrue()
         ->and($this->vendedor->can('viewAny', PlanPromocion::class))->toBeFalse()
         ->and($this->admin->can('viewAny', PlanPromocion::class))->toBeTrue();
+});
+
+test('el tope se reparte por bodega: tiene que sumar las unidades y cada bodega regala hasta lo suyo', function (): void {
+    $oco = Bodega::factory()->create(['codigo' => 'OCO']);
+    $datos = [
+        'proveedor_id'  => $this->proveedor->id,
+        'nombre'        => 'Plan OPL noviembre 2026',
+        'vigente_desde' => today()->startOfMonth()->toDateString(),
+        'vigente_hasta' => today()->endOfMonth()->toDateString(),
+        'bodegas'       => [],
+        'lineas'        => [['id' => null, 'productos' => [$this->manzana->id, $this->pera->id], 'compra' => 24, 'regala' => 1, 'tope' => 3, 'topes' => [$this->bodega->id => 2, $oco->id => 0]]],
+    ];
+
+    expect(fn () => app(GuardarPlanPromocion::class)->ejecutar(null, $datos, $this->admin))
+        ->toThrow(ReglaNegocioException::class, 'Línea 1: repartió 2 de 3 unidades entre las bodegas');
+
+    $datos['lineas'][0]['topes'] = [$this->bodega->id => 2, $oco->id => 1];
+    $plan = app(GuardarPlanPromocion::class)->ejecutar(null, $datos, $this->admin);
+    $linea = $plan->promociones()->with('topes')->sole();
+
+    expect($linea->topes->pluck('unidades', 'bodega_id')->all())->toBe([$this->bodega->id => 2, $oco->id => 1])
+        ->and([$linea->topeEn($this->bodega->id), $linea->topeEn($oco->id), $linea->topeEn(null)])->toBe([2, 1, 3]);
+
+    // Copán gana 3 regalos pero solo tiene 2; Ocotepeque, su 1.
+    $copan = preventaNectar($this, [[caja($this->manzana), 3]]);
+    $deOco = preventaNectar($this, [[caja($this->pera), 2]], $oco);
+
+    expect([regaloDe($copan), regaloDe($deOco)])->toBe([2, 1])
+        ->and(UsoDePromociones::disponibles([$linea], bodegaId: $this->bodega->id))->toBe([$linea->id => 0])
+        ->and(UsoDePromociones::disponibles([$linea], bodegaId: $oco->id))->toBe([$linea->id => 0])
+        ->and(UsoDePromociones::disponibles([$linea]))->toBe([$linea->id => 0]);
+
+    // Al anular el de Ocotepeque, le regresa su 1 (a Copán no).
+    $deOco->forceFill(['estado' => EstadoPedido::Anulado])->save();
+
+    expect(UsoDePromociones::disponibles([$linea], bodegaId: $oco->id))->toBe([$linea->id => 1])
+        ->and(UsoDePromociones::disponibles([$linea], bodegaId: $this->bodega->id))->toBe([$linea->id => 0]);
+
+    // Administración ve el total y cada bodega; el encargado de Ocotepeque, lo suyo.
+    $avance = AvancePlan::de($plan);
+
+    expect($avance['totales']['tope'])->toBe(3)
+        ->and(array_map(fn (array $b): array => [$b['codigo'], $b['tope'], $b['comprometidas'], $b['quedan']], $avance['lineas'][0]['bodegas']))->toBe([['COP', 2, 2, 0], ['OCO', 1, 0, 1]])
+        ->and(AvancePlan::de($plan, $oco->id)['totales']['tope'])->toBe(1)
+        ->and(AvancePlan::de($plan, $oco->id)['lineas'][0]['quedan'])->toBe(1);
+
+    // Al cambiar el plan, el formulario trae la mecánica como en la hoja y lo de cada bodega.
+    expect(PlanPromocionForm::llenar($plan, [])['lineas'][0])->toMatchArray([
+        'mecanica' => '24+1',
+        'tope'     => 3,
+        'topes'    => ['b'.$this->bodega->id => 2, 'b'.$oco->id => 1],
+    ]);
+});
+
+test('el formulario es como la hoja: mecánica 24+1, unidades y lo de cada bodega', function (): void {
+    $oco = Bodega::factory()->create(['codigo' => 'OCO']);
+    $this->actingAs($this->admin);
+    $undoRepeaterFake = Repeater::fake();
+    $plan = [
+        'proveedor_id'  => $this->proveedor->id,
+        'nombre'        => 'Plan OPL diciembre',
+        'vigente_desde' => today()->startOfMonth()->toDateString(),
+        'vigente_hasta' => today()->endOfMonth()->toDateString(),
+    ];
+    $linea = ['productos' => [$this->manzana->id, $this->pera->id], 'mecanica' => '24-1', 'tope' => 10, 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => 3]];
+
+    Livewire::test(CreatePlanPromocion::class)
+        ->assertSee(['Mecánica', 'Producto a bonificar', 'Unidades para ejecución', 'Por bodega'])
+        ->assertDontSee('% de la hoja')
+        ->fillForm([...$plan, 'lineas' => [$linea]])
+        ->call('create')
+        ->assertHasFormErrors(['lineas.0.mecanica' => 'regex']);
+
+    // Bien escrita pero repartida de menos: lo dice y no se guarda.
+    Livewire::test(CreatePlanPromocion::class)
+        ->fillForm([...$plan, 'lineas' => [[...$linea, 'mecanica' => '24+1']]])
+        ->call('create')
+        ->assertNotified('Línea 1: repartió 9 de 10 unidades entre las bodegas; tienen que sumar 10.');
+
+    expect(PlanPromocion::query()->count())->toBe(0);
+
+    Livewire::test(CreatePlanPromocion::class)
+        ->fillForm([...$plan, 'lineas' => [[...$linea, 'mecanica' => '24+1', 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => 4]]]])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $guardada = Promocion::query()->with('topes')->sole();
+
+    expect([$guardada->compra_unidades, $guardada->cantidad_beneficio, $guardada->tope_unidades])->toBe([24, 1, 10])
+        ->and($guardada->topes->pluck('unidades', 'bodega_id')->all())->toBe([$this->bodega->id => 6, $oco->id => 4]);
+
+    $undoRepeaterFake();
 });
 
 test('administración ve la lista, el formulario y el avance del plan', function (): void {
@@ -372,7 +462,8 @@ test('administración ve la lista, el formulario y el avance del plan', function
 
     Livewire::test(CreatePlanPromocion::class)
         ->assertOk()
-        ->assertSee('Líneas autorizadas');
+        ->assertSee('Líneas autorizadas')
+        ->assertSee('Unidades para ejecución');
 
     Livewire::test(ViewPlanPromocion::class, ['record' => $plan->getRouteKey()])
         ->assertOk()

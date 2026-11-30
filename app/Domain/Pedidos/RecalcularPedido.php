@@ -249,7 +249,8 @@ final class RecalcularPedido
             $promocion->tope_unidades = is_numeric($tope) ? (int) $tope : null;
         }
 
-        return UsoDePromociones::disponibles($conTope, $pedido->id);
+        // Con el tope repartido, lo que le queda a la bodega del pedido.
+        return UsoDePromociones::disponibles($conTope, $pedido->id, $pedido->bodega_id);
     }
 
     /**

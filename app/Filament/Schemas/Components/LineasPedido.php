@@ -246,8 +246,8 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
             ->with(['condiciones.producto.presentaciones.unidadMedida', 'productoBeneficio.presentaciones.unidadMedida', ...Promocion::PARA_CALCULAR])
             ->orderBy('id')
             ->get()
-            // Las líneas del plan con 0 autorizadas este mes no se ofrecen.
-            ->reject(fn (Promocion $promocion): bool => $promocion->sinAutorizadas())
+            // Las líneas del plan con 0 autorizadas este mes (en esta bodega) no se ofrecen.
+            ->reject(fn (Promocion $promocion): bool => $promocion->sinAutorizadas($bodega))
             ->values();
 
         if ($promociones->isEmpty()) {
@@ -275,7 +275,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
         }
 
         $promos = [];
-        $disponibles = UsoDePromociones::disponibles($promociones, $this->pedidoQueSeEdita());
+        $disponibles = UsoDePromociones::disponibles($promociones, $this->pedidoQueSeEdita(), $bodega);
 
         foreach ($promociones as $promocion) {
             $lineas = [];
@@ -308,8 +308,8 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
                 'mezcla'   => $promocion->cuentaUnidades() && $promocion->se_mezclan,
                 'cada'     => $promocion->compra_unidades,
                 'regala'   => $promocion->cantidad_beneficio,
-                // Con tope: cuánto regalo queda de lo autorizado (0 = agotada); null = sin tope.
-                'tope'   => $promocion->tieneTope() ? (int) $promocion->tope_unidades : null,
+                // Con tope: cuánto regalo queda de lo autorizado (a esta bodega, si se repartió; 0 = agotada); null = sin tope.
+                'tope'   => $promocion->tieneTope() ? $promocion->topeEn($bodega) : null,
                 'quedan' => $disponibles[$promocion->id] ?? null,
                 'sigla'  => $promocion->beneficioPresentacion->sigla(),
             ];

@@ -229,9 +229,12 @@ class PromocionResource extends Resource
         $texto = $promocion->plan !== null ? ' · '.$promocion->plan->nombre : '';
 
         if ($promocion->tieneTope()) {
-            $quedan = UsoDePromociones::disponibles([$promocion])[$promocion->id] ?? 0;
+            // El encargado ve lo de su bodega (si el tope se repartió); administración, el total.
+            $bodega = Acceso::veTodo() ? null : Acceso::usuario()?->bodega_id;
+            $tope = $promocion->topeEn($bodega);
+            $quedan = UsoDePromociones::disponibles([$promocion], bodegaId: $bodega)[$promocion->id] ?? 0;
             $sigla = $promocion->beneficioPresentacion->sigla();
-            $texto .= $quedan > 0 ? " · quedan {$quedan} de {$promocion->tope_unidades} {$sigla} de regalo" : " · agotada ({$promocion->tope_unidades} {$sigla} autorizadas)";
+            $texto .= $quedan > 0 ? " · quedan {$quedan} de {$tope} {$sigla} de regalo" : " · agotada ({$tope} {$sigla} autorizadas)";
         }
 
         return $texto;
