@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Domain\Promociones\GuardarPlanPromocion;
-use App\Models\Bodega;
 use App\Models\PlanPromocion;
 use App\Models\Producto;
 use App\Models\Proveedor;
@@ -28,8 +27,8 @@ use Illuminate\Support\Carbon;
  *  - una que deja mezclar (Terso 850 ml: 6 de un aroma + 6 del otro = 12);
  *  - una línea con 0 autorizadas (no da regalo).
  * Vale del primer día de este mes al último del siguiente, en todas las
- * bodegas, con el tope de cada línea repartido entre ellas (parejo; lo que
- * sobra, a la primera). Necesita CatalogoSeeder y un administrador. No
+ * bodegas, con el tope de cada línea repartido entre ellas en partes
+ * iguales. Necesita CatalogoSeeder y un administrador. No
  * corre en producción ni está en DatabaseSeeder.
  *
  * Si el plan ya existe y no se ha usado, lo vuelve a armar con estas
@@ -109,7 +108,6 @@ class PlanesProveedorPruebaSeeder extends Seeder
             ->map(fn (mixed $id): int => (int) $id)
             ->all();
         $lineas = [];
-        $bodegas = array_values(array_map(intval(...), Bodega::query()->activas()->orderBy('id')->pluck('id')->all()));
 
         foreach (self::LINEAS as $linea) {
             $compra = array_values(array_filter(array_map(fn (string $codigo): ?int => $productos[$codigo] ?? null, $linea['productos'])));
@@ -121,6 +119,7 @@ class PlanesProveedorPruebaSeeder extends Seeder
                 continue;
             }
 
+            // Sin decir cuántas a cada bodega: el tope, en partes iguales entre todas.
             $lineas[] = [
                 'productos' => $compra,
                 'compra'    => $linea['compra'],
@@ -128,7 +127,7 @@ class PlanesProveedorPruebaSeeder extends Seeder
                 'mezclar'   => $linea['mezclar'],
                 'regalo_id' => $regalo,
                 'tope'      => $linea['tope'],
-                'topes'     => self::reparto($linea['tope'], $bodegas),
+                'topes'     => [],
             ];
         }
 
@@ -147,26 +146,5 @@ class PlanesProveedorPruebaSeeder extends Seeder
         ], $usuario);
 
         $this->command?->info("✓ {$plan->nombre}: ".count($lineas).' líneas, del '.$plan->vigente_desde->format('d/m/Y').' al '.$plan->vigente_hasta->format('d/m/Y').'.');
-    }
-
-    /**
-     * El tope repartido parejo entre las bodegas (lo que sobra, a la
-     * primera): 500 en 3 → 168, 166 y 166. Con una sola, sin reparto.
-     *
-     * @param list<int> $bodegas
-     *
-     * @return array<int, int>
-     */
-    public static function reparto(int $tope, array $bodegas): array
-    {
-        if (count($bodegas) < 2) {
-            return [];
-        }
-
-        $cada = intdiv($tope, count($bodegas));
-        $reparto = array_fill_keys($bodegas, $cada);
-        $reparto[$bodegas[0]] += $tope - $cada * count($bodegas);
-
-        return $reparto;
     }
 }

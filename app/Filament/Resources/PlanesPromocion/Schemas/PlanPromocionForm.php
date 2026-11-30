@@ -52,7 +52,8 @@ use Illuminate\Support\Carbon;
  * hoja o, si se deja vacío, de ese mismo producto (si se mezclan, el
  * primero). Las unidades para ejecución son el tope de regalo de toda la
  * línea; si vale en varias bodegas, se dice cuántas van a cada una (tienen
- * que sumar las unidades). El total es lo que vale al costo (unidades ×
+ * que sumar las unidades; las que se dejan vacías se reparten lo que falta
+ * en partes iguales). El total es lo que vale al costo (unidades ×
  * costo de la unidad del regalo; si regala del mismo, el promedio).
  *
  * Al guardar, cada fila queda como una promoción del plan
@@ -141,7 +142,7 @@ final class PlanPromocionForm
                     ]),
 
                 Section::make('Líneas autorizadas')
-                    ->description('Una fila por cada línea de la hoja. 24+1 se cumple con 24 unidades de un mismo producto, sueltas o en caja, salvo que diga "Se mezclan". Producto a bonificar vacío: regala de ese mismo producto. Las unidades para ejecución son el tope de regalo de toda la línea; si vale en varias bodegas, ponga cuántas van a cada una.')
+                    ->description('Una fila por cada línea de la hoja. 24+1 se cumple con 24 unidades de un mismo producto, sueltas o en caja, salvo que diga "Se mezclan". Producto a bonificar vacío: regala de ese mismo producto. Las unidades para ejecución son el tope de regalo de toda la línea; si vale en varias bodegas, ponga cuántas van a cada una (las que deje vacías se reparten lo que falta en partes iguales).')
                     ->icon(Heroicon::OutlinedGift)
                     ->compact()
                     ->schema([
@@ -317,8 +318,9 @@ final class PlanPromocionForm
 
     /**
      * "Por bodega": cuántas de las unidades van a cada bodega donde vale el
-     * plan (una casilla por bodega, con su código adelante) y cuánto falta
-     * por repartir. Si vale en una sola, van todas ahí.
+     * plan (una casilla por bodega, con su código adelante) y cómo va el
+     * reparto. La que se deja vacía lleva su parte igual de lo que falta, y
+     * en gris dice cuánto. Si vale en una sola, van todas ahí.
      *
      * @param Collection<int, Bodega> $bodegas las activas
      */
@@ -335,8 +337,7 @@ final class PlanPromocionForm
                 ->numeric()
                 ->integer()
                 ->minValue(0)
-                ->placeholder('0')
-                ->required(fn (Get $get): bool => count(self::dondeVale($get, $bodegas)) > 1)
+                ->placeholder(fn (Get $get): string => self::parteIgual($get, $bodegas, $bodega->id))
                 ->visible(fn (Get $get): bool => count(self::dondeVale($get, $bodegas)) > 1 && in_array($bodega->id, self::dondeVale($get, $bodegas), true))
                 ->live(debounce: 500);
         }
@@ -369,8 +370,9 @@ final class PlanPromocionForm
     }
 
     /**
-     * "Todas en COPÁN", "Repartidas las 500", "Faltan 50 de 500" o "Sobran 20"
-     * (nada mientras no se ponen las unidades).
+     * "Todas en COPÁN", "En partes iguales", "Las 300 que faltan, en partes
+     * iguales" (entre las vacías), "Repartidas las 500", "Faltan 50 de 500"
+     * (todas puestas) o "Sobran 20" (nada mientras no se ponen las unidades).
      *
      * @param Collection<int, Bodega> $bodegas
      */
@@ -387,17 +389,54 @@ final class PlanPromocionForm
             return 'Todas en '.($bodegas->find($donde[0])->nombre ?? 'la bodega');
         }
 
-        $repartido = 0;
-
-        foreach ($donde as $id) {
-            $repartido += self::entero($get('b'.$id));
-        }
+        [$puestas, $vacias] = self::puestas($get, $donde);
+        $repartido = array_sum($puestas);
 
         return match (true) {
+            $repartido > $total   => 'Sobran '.number_format($repartido - $total),
             $repartido === $total => 'Repartidas las '.number_format($total),
-            $repartido < $total   => 'Faltan '.number_format($total - $repartido).' de '.number_format($total),
-            default               => 'Sobran '.number_format($repartido - $total),
+            $vacias === []        => 'Faltan '.number_format($total - $repartido).' de '.number_format($total),
+            $puestas === []       => 'En partes iguales',
+            default               => 'Las '.number_format($total - $repartido).' que faltan, en partes iguales',
         };
+    }
+
+    /**
+     * Lo que le toca a esa bodega si su casilla se deja vacía: su parte igual
+     * de lo que falta entre las vacías (lo que sale en gris en la casilla).
+     *
+     * @param Collection<int, Bodega> $bodegas
+     */
+    private static function parteIgual(Get $get, Collection $bodegas, int $bodegaId): string
+    {
+        [$puestas, $vacias] = self::puestas($get, self::dondeVale($get, $bodegas));
+        $falta = self::entero($get('../tope')) - array_sum($puestas);
+
+        return number_format(GuardarPlanPromocion::parejo(max(0, $falta), $vacias)[$bodegaId] ?? 0);
+    }
+
+    /**
+     * Lo que se ha puesto en "Por bodega" [bodega_id => unidades] y las
+     * bodegas que se dejaron vacías.
+     *
+     * @param list<int> $donde
+     *
+     * @return array{0: array<int, int>, 1: list<int>}
+     */
+    private static function puestas(Get $get, array $donde): array
+    {
+        $puestas = [];
+        $vacias = [];
+
+        foreach ($donde as $id) {
+            if (is_numeric($get('b'.$id))) {
+                $puestas[$id] = self::entero($get('b'.$id));
+            } else {
+                $vacias[] = $id;
+            }
+        }
+
+        return [$puestas, $vacias];
     }
 
     /**

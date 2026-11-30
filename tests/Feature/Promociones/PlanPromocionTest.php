@@ -414,6 +414,29 @@ test('el tope se reparte por bodega: tiene que sumar las unidades y cada bodega 
     ]);
 });
 
+test('lo que se deja vacío en "Por bodega" se reparte lo que falta en partes iguales', function (): void {
+    $oco = Bodega::factory()->create(['codigo' => 'OCO']);
+    $luc = Bodega::factory()->create(['codigo' => 'LUC']);
+    $guardar = fn (array $topes): array => app(GuardarPlanPromocion::class)->ejecutar(null, [
+        'proveedor_id'  => $this->proveedor->id,
+        'nombre'        => 'Plan OPL noviembre 2026',
+        'vigente_desde' => today()->startOfMonth()->toDateString(),
+        'vigente_hasta' => today()->endOfMonth()->toDateString(),
+        'bodegas'       => [],
+        'lineas'        => [['id' => null, 'productos' => [$this->manzana->id], 'compra' => 24, 'regala' => 1, 'tope' => 500, 'topes' => $topes]],
+    ], $this->admin)->promociones()->sole()->topes()->pluck('unidades', 'bodega_id')->all();
+
+    // Todas vacías: 500 entre 3 = 167, 167 y 166. Copán con 200: las otras dos, 150 cada una.
+    expect($guardar([]))->toBe([$this->bodega->id => 167, $oco->id => 167, $luc->id => 166])
+        ->and($guardar([$this->bodega->id => 200]))->toBe([$this->bodega->id => 200, $oco->id => 150, $luc->id => 150])
+        ->and($guardar([$this->bodega->id => 500]))->toBe([$this->bodega->id => 500, $oco->id => 0, $luc->id => 0])
+        ->and(GuardarPlanPromocion::parejo(10, [7, 8, 9]))->toBe([7 => 4, 8 => 3, 9 => 3]);
+
+    // Lo puesto no puede pasar de las unidades.
+    expect(fn () => $guardar([$this->bodega->id => 600]))
+        ->toThrow(ReglaNegocioException::class, 'Línea 1: repartió 600 de 500 unidades entre las bodegas');
+});
+
 test('el formulario es como la hoja: mecánica 24 + 1, producto a bonificar, unidades y lo de cada bodega', function (): void {
     $oco = Bodega::factory()->create(['codigo' => 'OCO']);
     $this->actingAs($this->admin);
@@ -442,13 +465,14 @@ test('el formulario es como la hoja: mecánica 24 + 1, producto a bonificar, uni
     expect(PlanPromocion::query()->count())->toBe(0);
 
     Livewire::test(CreatePlanPromocion::class)
-        ->fillForm([...$plan, 'lineas' => [[...$linea, 'compra' => 24, 'regalo_id' => [$this->pera->id], 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => 4]]]])
+        ->fillForm([...$plan, 'lineas' => [[...$linea, 'compra' => 24, 'regalo_id' => [$this->pera->id], 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => null]]]])
         ->call('create')
         ->assertHasNoFormErrors();
 
     $guardada = Promocion::query()->with('topes')->sole();
 
-    // El producto a bonificar se escoge como los productos (una etiqueta).
+    // El producto a bonificar se escoge como los productos (una etiqueta);
+    // Ocotepeque se dejó vacía: lleva lo que falta (4).
     expect([$guardada->compra_unidades, $guardada->cantidad_beneficio, $guardada->tope_unidades])->toBe([24, 1, 10])
         ->and([$guardada->producto_beneficio_id, $guardada->regala_el_mismo])->toBe([$this->pera->id, false])
         ->and($guardada->topes->pluck('unidades', 'bodega_id')->all())->toBe([$this->bodega->id => 6, $oco->id => 4])

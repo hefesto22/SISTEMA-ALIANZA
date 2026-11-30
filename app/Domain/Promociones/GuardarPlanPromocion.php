@@ -32,8 +32,10 @@ use Illuminate\Support\Str;
  *
  * El plan es uno solo y lo arma administración. De las unidades autorizadas
  * de cada línea (tope: 500) dice cuántas van a cada bodega donde vale
- * (topes: 150, 150 y 200), y tienen que sumar el total; cada bodega regala
- * hasta lo suyo (PromocionTope). Sin reparto, un tope para todas juntas.
+ * (topes: 150, 150 y 200), y tienen que sumar el total; las que deja
+ * vacías se reparten lo que falta en partes iguales (todas vacías: 167, 167
+ * y 166). Cada bodega regala hasta lo suyo (PromocionTope). Sin topes (las
+ * líneas de antes), un tope para todas juntas.
  */
 final class GuardarPlanPromocion
 {
@@ -90,7 +92,7 @@ final class GuardarPlanPromocion
                 $promocion = $id !== null ? $actuales->get($id) : null;
                 $promocion = $this->guardarLinea($plan, $promocion instanceof Promocion ? $promocion : null, $linea, $numero + 1, $usuario);
                 $promocion->bodegas()->sync($bodegas);
-                $this->repartir($promocion, $linea['topes'] ?? [], $dondeVale, $numero + 1);
+                $this->repartir($promocion, $linea['topes'] ?? null, $dondeVale, $numero + 1);
                 $siguen[$promocion->id] = true;
             }
 
@@ -194,45 +196,80 @@ final class GuardarPlanPromocion
     }
 
     /**
-     * El tope de la línea repartido entre las bodegas donde vale: lo de cada
-     * una (la que no se puso, 0) y tienen que sumar el total. Sin reparto (o
-     * si vale en una sola), un tope para todas juntas.
+     * El tope de la línea repartido entre las bodegas donde vale: lo que se
+     * puso a cada una y, entre las que se dejaron vacías, lo que falta en
+     * partes iguales. Lo puesto no puede pasar del total y, si no quedó
+     * ninguna vacía, tiene que sumarlo. Sin topes (null) o si vale en una
+     * sola, un tope para todas juntas.
      *
-     * @param array<int, int> $topes [bodega_id => unidades]
+     * @param array<int, int>|null $topes [bodega_id => unidades]
      * @param list<int> $dondeVale
      */
-    private function repartir(Promocion $promocion, array $topes, array $dondeVale, int $numero): void
+    private function repartir(Promocion $promocion, ?array $topes, array $dondeVale, int $numero): void
     {
         $promocion->topes()->delete();
 
-        if ($topes === [] || count($dondeVale) < 2) {
+        if ($topes === null || count($dondeVale) < 2) {
             return;
         }
 
-        $reparto = [];
+        $puestas = [];
+        $vacias = [];
 
         foreach ($dondeVale as $bodegaId) {
-            $unidades = (int) ($topes[$bodegaId] ?? 0);
+            if (! array_key_exists($bodegaId, $topes)) {
+                $vacias[] = $bodegaId;
 
-            if ($unidades < 0) {
+                continue;
+            }
+
+            if ($topes[$bodegaId] < 0) {
                 throw new ReglaNegocioException("Línea {$numero}: lo de cada bodega es 0 o más unidades.");
             }
 
-            $reparto[$bodegaId] = $unidades;
+            $puestas[$bodegaId] = $topes[$bodegaId];
         }
 
         $total = (int) $promocion->tope_unidades;
-        $repartido = array_sum($reparto);
+        $repartido = array_sum($puestas);
 
-        if ($repartido !== $total) {
+        if ($repartido > $total || ($vacias === [] && $repartido !== $total)) {
             throw new ReglaNegocioException("Línea {$numero}: repartió ".number_format($repartido).' de '.number_format($total).' unidades entre las bodegas; tienen que sumar '.number_format($total).'.');
         }
 
-        foreach ($reparto as $bodegaId => $unidades) {
-            $promocion->topes()->create(['bodega_id' => $bodegaId, 'unidades' => $unidades]);
+        $reparto = $puestas + self::parejo($total - $repartido, $vacias);
+
+        foreach ($dondeVale as $bodegaId) {
+            $promocion->topes()->create(['bodega_id' => $bodegaId, 'unidades' => $reparto[$bodegaId]]);
         }
 
         $promocion->unsetRelation('topes');
+    }
+
+    /**
+     * Unidades en partes iguales entre esas bodegas; lo que no se puede
+     * partir, una más a cada una de las primeras: 500 entre 3 = 167, 167 y
+     * 166.
+     *
+     * @param list<int> $bodegas
+     *
+     * @return array<int, int> [bodega_id => unidades]
+     */
+    public static function parejo(int $unidades, array $bodegas): array
+    {
+        if ($bodegas === []) {
+            return [];
+        }
+
+        $cada = intdiv($unidades, count($bodegas));
+        $sobran = $unidades - $cada * count($bodegas);
+        $reparto = [];
+
+        foreach (array_values($bodegas) as $orden => $bodegaId) {
+            $reparto[$bodegaId] = $cada + ($orden < $sobran ? 1 : 0);
+        }
+
+        return $reparto;
     }
 
     /**

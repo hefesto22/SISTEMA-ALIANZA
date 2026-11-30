@@ -39,8 +39,6 @@ test('el plan de prueba de MERHONSA se arma como la hoja OPL: once líneas con s
         ->and($plan->promociones->sum('tope_unidades'))->toBe(1480)
         // Cada línea repartida entre todas las bodegas, y suma su tope.
         ->and($plan->promociones->every(fn (Promocion $p): bool => $p->topes->count() === $bodegas && $p->topes->sum('unidades') === $p->tope_unidades))->toBeTrue()
-        ->and(PlanesProveedorPruebaSeeder::reparto(500, [1, 2, 3]))->toBe([1 => 168, 2 => 166, 3 => 166])
-        ->and(PlanesProveedorPruebaSeeder::reparto(500, [1]))->toBe([])
         ->and($plan->promociones->where('regala_el_mismo', true))->toHaveCount(3)
         ->and($plan->promociones->where('se_mezclan', true))->toHaveCount(1)
         ->and($ideal)->not->toBeNull()
