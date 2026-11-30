@@ -13,7 +13,6 @@ use Maatwebsite\Excel\Concerns\WithFreezePane;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use PhpOffice\PhpSpreadsheet\Cell\Cell;
-use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Cell\DefaultValueBinder;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -24,15 +23,16 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
  * La plantilla de conteo de una bodega (Inventario → Kárdex → Descargar
- * plantilla; ConteoDeInventario::plantilla()): un renglón por producto con
- * lo que dice el sistema, la caja en que viene y, para llenar, «Cajas»
- * (las cerradas) y «Unidades» (las sueltas). Lo que se llena va en
- * amarillo; si un producto no trae esa caja, la celda va en gris.
+ * plantilla; ConteoDeInventario::plantilla()): un renglón por caja de cada
+ * producto (A ID, B Código, C Producto, D Proveedor, E Caja, F Sistema
+ * (cajas), G Cajas, H Sistema (UN), I Unidades). Lo que se llena (G e I)
+ * va en amarillo; lo que no aplica (las cajas de un producto que no viene
+ * en caja, las unidades del segundo renglón de uno con dos cajas), en gris.
  *
  * Al bajar quedan fijos los títulos, y al ir a la derecha el ID, el código
- * y el producto. El código se queda como texto (sin perder ceros). Impresa
- * (para contar a mano) sale acostada, a lo ancho de la hoja, con las
- * líneas de la tabla y los títulos en cada página.
+ * y el producto. El código y la caja se quedan como texto. Impresa (para
+ * contar a mano) sale acostada, a lo ancho, con las líneas de la tabla y
+ * los títulos en cada página.
  */
 final class PlantillaConteo extends DefaultValueBinder implements FromArray, WithColumnFormatting, WithColumnWidths, WithCustomValueBinder, WithFreezePane, WithStyles, WithTitle
 {
@@ -42,19 +42,14 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
 
     private const LINEA = 'FFD1D5DB';
 
-    /** @var list<string> */
-    private readonly array $titulos;
-
     /**
      * @param list<string> $encabezado líneas de arriba (la primera es el título; la segunda, la bodega)
-     * @param array{cajas: int, filas: list<list<string|int|null>>} $plantilla
+     * @param list<array{0: int, 1: string, 2: string, 3: string, 4: string|null, 5: int|null, 6: null, 7: int|null, 8: null}> $filas
      */
     public function __construct(
         private readonly array $encabezado,
-        private readonly array $plantilla,
-    ) {
-        $this->titulos = ConteoDeInventario::titulos($plantilla['cajas']);
-    }
+        private readonly array $filas,
+    ) {}
 
     /**
      * @return list<list<string|int|null>>
@@ -65,8 +60,8 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
             ...array_map(fn (string $linea): array => [$linea], $this->encabezado),
             // Fila en blanco: [null] y no [] (una fila vacía se la salta el paquete).
             [null],
-            $this->titulos,
-            ...$this->plantilla['filas'],
+            ConteoDeInventario::titulos(),
+            ...array_map(array_values(...), $this->filas),
         ];
     }
 
@@ -88,9 +83,8 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
     public function columnFormats(): array
     {
         $desde = $this->filaTitulos() + 1;
-        $hasta = max($desde, $this->filaTitulos() + count($this->plantilla['filas']));
 
-        return ["A{$desde}:A{$hasta}" => '0'];
+        return ["A{$desde}:A".max($desde, $this->ultimaFila()) => '0'];
     }
 
     /**
@@ -98,21 +92,12 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
      */
     public function columnWidths(): array
     {
-        $anchos = ['A' => 8, 'B' => 16, 'C' => 42, 'D' => 14, 'E' => 20];
-
-        for ($k = 0; $k < $this->plantilla['cajas']; $k++) {
-            $anchos[Coordinate::stringFromColumnIndex(6 + 2 * $k)] = 9;
-            $anchos[Coordinate::stringFromColumnIndex(7 + 2 * $k)] = 10;
-        }
-
-        $anchos[Coordinate::stringFromColumnIndex(count($this->titulos))] = 11;
-
-        return $anchos;
+        return ['A' => 8, 'B' => 16, 'C' => 42, 'D' => 14, 'E' => 8, 'F' => 15, 'G' => 10, 'H' => 13, 'I' => 11];
     }
 
     /**
-     * Títulos marcados; lo que se llena en amarillo y, si el producto no
-     * trae esa caja, en gris. Para imprimir: acostada, a lo ancho.
+     * Títulos marcados; lo que se llena en amarillo y lo que no aplica en
+     * gris. Para imprimir: acostada, a lo ancho.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -120,36 +105,30 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
     {
         $titulos = $this->filaTitulos();
         $desde = $titulos + 1;
-        $hasta = $titulos + count($this->plantilla['filas']);
-        $ultima = Coordinate::stringFromColumnIndex(count($this->titulos));
+        $hasta = $this->ultimaFila();
 
         $sheet->getPageSetup()
             ->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)
             ->setFitToWidth(1)
             ->setFitToHeight(0)
             ->setRowsToRepeatAtTopByStartAndEnd($titulos, $titulos);
-        $sheet->getStyle("A{$titulos}:{$ultima}".max($titulos, $hasta))->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB(self::LINEA);
-        $sheet->getStyle("F{$titulos}:{$ultima}".max($titulos, $hasta))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle("A{$titulos}:I{$hasta}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB(self::LINEA);
+        $sheet->getStyle("E{$titulos}:I{$hasta}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
-        if ($hasta >= $desde) {
-            $columnas = [count($this->titulos)];
-
-            for ($k = 0; $k < $this->plantilla['cajas']; $k++) {
-                $columnas[] = 7 + 2 * $k;
+        if ($this->filas !== []) {
+            foreach (["G{$desde}:G{$hasta}", "I{$desde}:I{$hasta}"] as $rango) {
+                $this->pintar($sheet, $rango, self::AMARILLO);
             }
 
-            foreach ($columnas as $columna) {
-                $letra = Coordinate::stringFromColumnIndex($columna);
-                $sheet->getStyle("{$letra}{$desde}:{$letra}{$hasta}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB(self::AMARILLO);
-            }
+            foreach ($this->filas as $i => $fila) {
+                $numero = $desde + $i;
 
-            foreach ($this->plantilla['filas'] as $i => $fila) {
-                for ($k = 0; $k < $this->plantilla['cajas']; $k++) {
-                    // Sin caja: «Caja k» y «Cajas k» en gris.
-                    if (($fila[5 + 2 * $k] ?? null) === null) {
-                        $rango = Coordinate::stringFromColumnIndex(6 + 2 * $k).($desde + $i).':'.Coordinate::stringFromColumnIndex(7 + 2 * $k).($desde + $i);
-                        $sheet->getStyle($rango)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB(self::GRIS);
-                    }
+                if ($fila[4] === null) {
+                    $this->pintar($sheet, "E{$numero}:G{$numero}", self::GRIS);
+                }
+
+                if ($fila[7] === null) {
+                    $this->pintar($sheet, "H{$numero}:I{$numero}", self::GRIS);
                 }
             }
         }
@@ -165,14 +144,11 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
     }
 
     /**
-     * El código, lo del sistema y la caja quedan como texto aunque parezcan número.
+     * El código y la caja quedan como texto aunque parezcan número.
      */
     public function bindValue(Cell $cell, mixed $value): bool
     {
-        $columna = Coordinate::columnIndexFromString($cell->getColumn());
-        $esTexto = $columna === 2 || $columna === 5 || ($columna >= 6 && $columna < count($this->titulos) && $columna % 2 === 0);
-
-        if ($esTexto && is_string($value) && $cell->getRow() > $this->filaTitulos()) {
+        if (in_array($cell->getColumn(), ['B', 'E'], true) && is_string($value) && $cell->getRow() > $this->filaTitulos()) {
             $cell->setValueExplicit($value, DataType::TYPE_STRING);
 
             return true;
@@ -181,11 +157,24 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
         return parent::bindValue($cell, $value);
     }
 
+    private function pintar(Worksheet $sheet, string $rango, string $color): void
+    {
+        $sheet->getStyle($rango)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB($color);
+    }
+
     /**
      * Fila de los títulos de la tabla: después del encabezado y una en blanco.
      */
     private function filaTitulos(): int
     {
         return count($this->encabezado) + 2;
+    }
+
+    /**
+     * La última fila de la tabla (la de los títulos si no hay productos).
+     */
+    private function ultimaFila(): int
+    {
+        return $this->filaTitulos() + count($this->filas);
     }
 }

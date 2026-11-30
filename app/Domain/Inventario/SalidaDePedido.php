@@ -53,7 +53,7 @@ final class SalidaDePedido
         $pedido->loadMissing(['items.presentacion.unidadMedida', 'items.producto']);
 
         // Los productos con stock infinito no se mueven.
-        $infinitos = $pedido->items->filter(fn (PedidoItem $item): bool => $item->producto->stock_infinito)->pluck('producto_id')->map(fn (mixed $id): int => (int) $id)->values()->all();
+        $infinitos = array_values(array_map(intval(...), $pedido->items->filter(fn (PedidoItem $item): bool => $item->producto->stock_infinito)->pluck('producto_id')->all()));
 
         $this->abrir($pedido, $abrir, $usuario, $infinitos);
         $this->abrirSiNoAlcanzan($pedido, $usuario, $antes, $infinitos);

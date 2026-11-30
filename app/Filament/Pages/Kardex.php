@@ -49,10 +49,10 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * Para cargar el inventario la primera vez y para cuadrar (pedido del
  * cliente, 2026-11-30), el conteo de cada bodega se sube de un solo
  * (ConteoDeInventario):
- *  - "Descargar plantilla": el Excel de la bodega, un renglón por
- *    producto con lo que dice el sistema, la caja en que viene y vacías
- *    «Cajas» y «Unidades» (las sueltas). Solo cantidades: los precios y
- *    costos ya están en el catálogo.
+ *  - "Descargar plantilla": el Excel de la bodega, un renglón por caja de
+ *    cada producto con lo que dice el sistema y vacías «Cajas» y
+ *    «Unidades» (las sueltas, en el primer renglón del producto). Solo
+ *    cantidades: los precios y costos ya están en el catálogo.
  *  - "Subir conteo": el archivo lleno; antes de guardar se ve qué cambia
  *    (confirmarConteo) y al guardar cada presentación queda en lo contado
  *    ("Ajuste por conteo" en el kárdex).
@@ -201,7 +201,7 @@ class Kardex extends Page implements HasTable
                 ->icon(Heroicon::OutlinedArrowDownTray)
                 ->color('gray')
                 ->modalHeading('Plantilla de conteo')
-                ->modalDescription('Un Excel con un renglón por producto de la bodega: lo que dice el sistema, la caja en que viene y, para llenar (a mano o en el Excel), «Cajas» (las cerradas) y «Unidades» (las sueltas). Súbalo con «Subir conteo». Solo cantidades: los precios y los costos ya están en el catálogo.')
+                ->modalDescription('Un Excel con los productos de la bodega: la caja en que viene cada uno, lo que dice el sistema y, para llenar (a mano o en el Excel), «Cajas» (las cerradas) y «Unidades» (las sueltas). Si un producto viene en dos cajas, sale un renglón por caja. Súbalo con «Subir conteo». Solo cantidades: los precios y los costos ya están en el catálogo.')
                 ->modalSubmitActionLabel('Descargar')
                 ->modalWidth(Width::Large)
                 ->schema(fn (): array => self::campoBodega())

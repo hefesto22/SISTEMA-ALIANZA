@@ -22,16 +22,17 @@ use Throwable;
  * los precios y los costos ya están en el catálogo.
  *
  *  1. plantilla(): el Excel de la bodega, un renglón por producto activo
- *     (o que tenga algo), con lo que dice el sistema, la caja en que viene
- *     («Caja»: CJ18) y vacías «Cajas» (las cerradas) y «Unidades» (las
+ *     (o que tenga algo), con la caja en que viene («Caja»: CJ18), lo que
+ *     dice el sistema y vacías «Cajas» (las cerradas) y «Unidades» (las
  *     sueltas, de las cajas abiertas) para llenarlas a mano o en el Excel.
- *     Si un producto viene en dos cajas (CJ48 y CJ32), salen «Caja 2» y
- *     «Cajas 2».
+ *     Si un producto viene en dos cajas (CJ32 y CJ24), sale un renglón por
+ *     caja y las unidades van en el primero (son las sueltas de las dos).
  *  2. leer(): lo que se llenó. Lo que se deje vacío no se toca. Se reconoce
  *     el producto por su ID o, si no viene (un Excel hecho aparte), por su
- *     código; sin «Caja», «Cajas» es la caja más grande. También lee el
- *     formato de una fila por presentación («Contado», con el ID de la
- *     presentación o el código y la presentación: CJ12, UN).
+ *     código; sin «Caja», «Cajas» es la caja más grande (y «Cajas 2», la
+ *     que sigue). También lee el formato de una fila por presentación
+ *     («Contado», con el ID de la presentación o el código y la
+ *     presentación: CJ12, UN).
  *  3. revisar(): qué cambia (lo del sistema → lo contado), para verlo antes.
  *  4. aplicar(): deja cada una en lo contado (AjustarExistencia: un
  *     "Ajuste por conteo" en el kárdex con la nota). Todo o nada.
@@ -66,12 +67,14 @@ final class ConteoDeInventario
     public function __construct(private readonly AjustarExistencia $ajustar) {}
 
     /**
-     * La plantilla: por proveedor y producto, una fila [ID del producto,
-     * Código, Producto, Proveedor, En el sistema ("5 CJ18 · 16 UN"), Caja
-     * (CJ18), Cajas (vacío), Caja 2, Cajas 2…, Unidades (vacío)], y cuántas
-     * cajas trae el producto que más trae (cuántas parejas Caja/Cajas van).
+     * La plantilla: por proveedor y producto, un renglón por caja (la más
+     * grande primero; uno solo si no viene en caja): [ID del producto,
+     * Código, Producto, Proveedor, Caja (CJ18), Sistema (cajas), Cajas
+     * (vacío), Sistema (UN), Unidades (vacío)]. Las unidades van solo en
+     * el primer renglón del producto; en los demás, y en las cajas de un
+     * producto que no viene en caja, lo del sistema va en null (no aplica).
      *
-     * @return array{cajas: int, filas: list<list<string|int|null>>}
+     * @return list<array{0: int, 1: string, 2: string, 3: string, 4: string|null, 5: int|null, 6: null, 7: int|null, 8: null}>
      */
     public static function plantilla(Bodega $bodega): array
     {
@@ -84,56 +87,39 @@ final class ConteoDeInventario
             ->get()
             ->sort(fn (Producto $a, Producto $b): int => [$a->proveedor->nombre, $a->descripcion] <=> [$b->proveedor->nombre, $b->descripcion]);
 
-        $datos = [];
-        $cajas = 1;
-
-        foreach ($productos as $producto) {
-            $siglas = array_map(fn (Presentacion $caja): string => $caja->sigla(), self::cajasDe($producto, $hay));
-            $sistema = [];
-
-            foreach ($producto->presentaciones->sortByDesc('contenido') as $presentacion) {
-                if (($hay[$presentacion->id] ?? 0) !== 0) {
-                    $sistema[] = $hay[$presentacion->id].' '.$presentacion->sigla();
-                }
-            }
-
-            $cajas = max($cajas, count($siglas));
-            $datos[] = [$producto, $siglas, $sistema === [] ? '0' : implode(' · ', $sistema)];
-        }
-
         $filas = [];
 
-        foreach ($datos as [$producto, $siglas, $sistema]) {
-            $fila = [$producto->id, (string) $producto->codigo, $producto->descripcion, $producto->proveedor->nombre, $sistema];
+        foreach ($productos as $producto) {
+            $base = $producto->presentaciones->first(fn (Presentacion $presentacion): bool => $presentacion->es_base);
+            $sueltas = $base === null ? 0 : ($hay[$base->id] ?? 0);
+            $cajas = self::cajasDe($producto, $hay);
 
-            for ($k = 0; $k < $cajas; $k++) {
-                array_push($fila, $siglas[$k] ?? null, null);
+            foreach ($cajas === [] ? [null] : $cajas as $i => $caja) {
+                $filas[] = [
+                    $producto->id,
+                    (string) $producto->codigo,
+                    $producto->descripcion,
+                    $producto->proveedor->nombre,
+                    $caja?->sigla(),
+                    $caja === null ? null : ($hay[$caja->id] ?? 0),
+                    null,
+                    $i === 0 ? $sueltas : null,
+                    null,
+                ];
             }
-
-            $fila[] = null;
-            $filas[] = $fila;
         }
 
-        return ['cajas' => $cajas, 'filas' => $filas];
+        return $filas;
     }
 
     /**
-     * Los títulos de las columnas de la plantilla con esas cajas.
+     * Los títulos de las columnas de la plantilla.
      *
      * @return list<string>
      */
-    public static function titulos(int $cajas): array
+    public static function titulos(): array
     {
-        $titulos = [self::ID, self::CODIGO, 'Producto', 'Proveedor', 'En el sistema'];
-
-        for ($k = 1; $k <= $cajas; $k++) {
-            $titulos[] = $k === 1 ? self::CAJA : self::CAJA." {$k}";
-            $titulos[] = $k === 1 ? self::CAJAS : self::CAJAS." {$k}";
-        }
-
-        $titulos[] = self::UNIDADES;
-
-        return $titulos;
+        return [self::ID, self::CODIGO, 'Producto', 'Proveedor', self::CAJA, 'Sistema (cajas)', self::CAJAS, 'Sistema (UN)', self::UNIDADES];
     }
 
     /**
@@ -147,8 +133,8 @@ final class ConteoDeInventario
         return [
             'Conteo de inventario',
             self::BODEGA." {$bodega->codigo} · {$bodega->nombre}",
-            'Sacado el '.now()->format('d/m/Y h:i a').' por '.$usuario->name.'. En el sistema: lo que había al sacarla.',
-            'Escriba en «Cajas» las cajas cerradas (de la que dice «Caja») y en «Unidades» las sueltas, de las cajas abiertas. Deje vacío lo que no contó: no se toca. No cambie las columnas ID, Código ni Caja.',
+            'Sacado el '.now()->format('d/m/Y h:i a').' por '.$usuario->name.'. «Sistema»: lo que había al sacarla.',
+            'Escriba en «Cajas» las cajas cerradas y en «Unidades» las sueltas (si viene en dos cajas, las unidades van en el primer renglón). Lo vacío no se toca. No cambie ID, Código ni Caja.',
         ];
     }
 
@@ -536,7 +522,9 @@ final class ConteoDeInventario
             }
         }
 
-        if (! isset($columnas[self::ID]) && ! isset($columnas[self::CODIGO], $columnas[self::PRESENTACION])) {
+        $columnaContado = $columnas[self::CONTADO] ?? null;
+
+        if ($columnaContado === null || (! isset($columnas[self::ID]) && ! isset($columnas[self::CODIGO], $columnas[self::PRESENTACION]))) {
             return [[], ['El archivo trae «Contado» pero no «ID» (o «Código» y «Presentación»): use la plantilla.']];
         }
 
@@ -552,7 +540,7 @@ final class ConteoDeInventario
             }
 
             $numero = $i + 1;
-            $contado = $fila[$columnas[self::CONTADO]] ?? null;
+            $contado = $fila[$columnaContado] ?? null;
             $escrito = trim((string) $contado);
 
             if ($escrito === '') {
