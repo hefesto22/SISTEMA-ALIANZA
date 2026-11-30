@@ -11,9 +11,9 @@ use Illuminate\Auth\Access\HandlesAuthorization;
 /**
  * Los planes del proveedor usan los permisos de promociones (Shield
  * "Accion:Promocion"), sin el vendedor:
- *  - administración los arma y los cambia: el plan es uno solo y ahí
- *    reparte el tope de cada línea entre las bodegas;
- *  - el encargado ve los que valen en su bodega, con lo que le toca a ella;
+ *  - administración los arma y los cambia: el plan es uno solo, vale en
+ *    todas las bodegas y ahí reparte el tope de cada línea entre ellas;
+ *  - el encargado los ve, con lo que le toca a su bodega;
  *  - el vendedor no los ve: en la preventa ve las promociones del plan.
  * Un plan que ya se dio en pedidos no se borra.
  */
@@ -28,7 +28,7 @@ class PlanPromocionPolicy
 
     public function view(User $user, PlanPromocion $plan): bool
     {
-        return $user->can('View:Promocion') && ! $user->esVendedor() && $plan->esVisiblePara($user);
+        return $user->can('View:Promocion') && ! $user->esVendedor();
     }
 
     public function create(User $user): bool

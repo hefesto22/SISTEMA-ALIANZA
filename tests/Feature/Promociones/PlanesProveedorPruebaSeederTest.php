@@ -27,14 +27,13 @@ test('el plan de prueba de MERHONSA se arma como la hoja OPL: once líneas con s
     $this->seed(PlanesProveedorPruebaSeeder::class);
     $this->seed(PlanesProveedorPruebaSeeder::class);
 
-    $plan = PlanPromocion::query()->with(['promociones.productoBeneficio', 'promociones.topes', 'bodegas'])->sole();
+    $plan = PlanPromocion::query()->with(['promociones.productoBeneficio', 'promociones.topes'])->sole();
     $bodegas = Bodega::query()->activas()->count();
     $ideal = $plan->promociones->first(fn (Promocion $p): bool => $p->compra_unidades === 12 && $p->productoBeneficio->codigo === '40520');
 
     expect($plan->nombre)->toBe(PlanesProveedorPruebaSeeder::NOMBRE)
         ->and($plan->vigente_desde->toDateString())->toBe(today()->startOfMonth()->toDateString())
         ->and($plan->vigente_hasta->toDateString())->toBe(today()->addMonthNoOverflow()->endOfMonth()->toDateString())
-        ->and($plan->bodegas)->toBeEmpty()
         ->and($plan->promociones)->toHaveCount(11)
         ->and($plan->promociones->sum('tope_unidades'))->toBe(1480)
         // Cada línea repartida entre todas las bodegas, y suma su tope.

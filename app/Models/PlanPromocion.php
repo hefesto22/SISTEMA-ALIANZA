@@ -7,12 +7,10 @@ namespace App\Models;
 use App\Models\Concerns\GuardaEnMayusculas;
 use Carbon\CarbonInterface;
 use Database\Factories\PlanPromocionFactory;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
@@ -24,9 +22,9 @@ use Illuminate\Support\Carbon;
  * tiene su tope: no se regala más de lo autorizado, porque eso no lo
  * reconoce el proveedor.
  *
- * Las fechas y las bodegas del plan pasan a sus promociones (ninguna =
- * todas). Lo arma y lo cambia administración (el plan es uno solo y el tope
- * de cada línea se reparte entre las bodegas) con
+ * Las fechas del plan pasan a sus promociones. Vale en todas las bodegas:
+ * lo que cambia por bodega es cuánto se le autoriza (el tope de cada línea
+ * repartido, PromocionTope). Lo arma y lo cambia administración con
  * App\Domain\Promociones\GuardarPlanPromocion.
  *
  * @property int $id
@@ -41,7 +39,6 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Proveedor $proveedor
  * @property-read Collection<int, Promocion> $promociones
- * @property-read Collection<int, Bodega> $bodegas
  * @property-read User|null $creador
  */
 class PlanPromocion extends Model
@@ -100,16 +97,6 @@ class PlanPromocion extends Model
     }
 
     /**
-     * Bodegas donde vale; sin ninguna, vale en todas.
-     *
-     * @return BelongsToMany<Bodega, $this>
-     */
-    public function bodegas(): BelongsToMany
-    {
-        return $this->belongsToMany(Bodega::class, 'plan_promocion_bodega');
-    }
-
-    /**
      * @return BelongsTo<User, $this>
      */
     public function creador(): BelongsTo
@@ -118,52 +105,11 @@ class PlanPromocion extends Model
     }
 
     /**
-     * Administración ve todos; los demás, los que valen en su bodega.
-     *
-     * @param Builder<PlanPromocion> $query
-     *
-     * @return Builder<PlanPromocion>
-     */
-    public function scopeVisiblesPara(Builder $query, User $user): Builder
-    {
-        if ($user->veTodasLasBodegas()) {
-            return $query;
-        }
-
-        $bodega = $user->bodega_id;
-
-        return $query->where(function (Builder $q) use ($bodega): void {
-            $q->whereDoesntHave('bodegas');
-
-            if ($bodega !== null) {
-                $q->orWhereHas('bodegas', fn (Builder $b): Builder => $b->where('bodegas.id', $bodega));
-            }
-        });
-    }
-
-    public function esVisiblePara(User $user): bool
-    {
-        if ($user->veTodasLasBodegas() || $this->bodegas->isEmpty()) {
-            return true;
-        }
-
-        return $user->bodega_id !== null && $this->bodegas->contains('id', $user->bodega_id);
-    }
-
-    /**
      * Alguna de sus promociones ya se usó en un pedido: el plan no se borra.
      */
     public function seUso(): bool
     {
         return PedidoItem::query()->whereIn('promocion_id', Promocion::query()->where('plan_id', $this->id)->select('id'))->exists();
-    }
-
-    /**
-     * "Todas las bodegas" o "COPÁN, OCOTEPEQUE".
-     */
-    public function bodegasTexto(): string
-    {
-        return $this->bodegas->isEmpty() ? 'Todas las bodegas' : $this->bodegas->pluck('nombre')->sort()->implode(', ');
     }
 
     /**

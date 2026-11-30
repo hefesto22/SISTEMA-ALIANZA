@@ -34,6 +34,6 @@ class ViewPlanPromocion extends ViewRecord
     {
         $plan = $this->getRecord();
 
-        return $plan instanceof PlanPromocion ? $plan->proveedor->nombre.' · '.$plan->vigenciaTexto().' · '.$plan->bodegasTexto() : null;
+        return $plan instanceof PlanPromocion ? $plan->proveedor->nombre.' · '.$plan->vigenciaTexto() : null;
     }
 }

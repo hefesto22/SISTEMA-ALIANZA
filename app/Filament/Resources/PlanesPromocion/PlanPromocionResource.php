@@ -34,10 +34,10 @@ use Illuminate\Support\Facades\Storage;
  * promoción del plan que la preventa aplica sola, sin pasar del tope.
  *
  * En la lista y al verlo: cuánto se ha regalado de lo autorizado (entregado
- * y comprometido) y cuánto vale al costo. Administración los arma para una
- * o varias bodegas (ninguna = todas) y reparte el tope de cada línea entre
- * ellas; el encargado ve los que valen en su bodega, con lo que le toca a
- * ella. El vendedor no los ve (ve las promociones en la preventa).
+ * y comprometido) y cuánto vale al costo. El plan vale en todas las
+ * bodegas: administración lo arma y reparte el tope de cada línea entre
+ * ellas; el encargado lo ve con lo que le toca a su bodega. El vendedor no
+ * los ve (ve las promociones en la preventa).
  *
  * @extends \Filament\Resources\Resource<PlanPromocion>
  */
@@ -89,14 +89,11 @@ class PlanPromocionResource extends Resource
     }
 
     /**
-     * Administración ve todos; el encargado, los que valen en su bodega.
+     * Todos: el plan vale en todas las bodegas.
      */
     public static function getEloquentQuery(): Builder
     {
-        $usuario = Acceso::usuario();
-        $query = PlanPromocion::query()->with(['proveedor', 'bodegas'])->withCount('promociones');
-
-        return $usuario === null ? $query->whereRaw('1 = 0') : $query->visiblesPara($usuario);
+        return PlanPromocion::query()->with('proveedor')->withCount('promociones');
     }
 
     public static function table(Table $table): Table
@@ -113,7 +110,7 @@ class PlanPromocionResource extends Resource
                     ->label('Plan')
                     ->searchable()
                     ->wrap()
-                    ->description(fn (PlanPromocion $record): string => ((int) $record->getAttribute('promociones_count') === 1 ? '1 línea' : ((int) $record->getAttribute('promociones_count')).' líneas').' · '.$record->bodegasTexto()),
+                    ->description(fn (PlanPromocion $record): string => (int) $record->getAttribute('promociones_count') === 1 ? '1 línea' : ((int) $record->getAttribute('promociones_count')).' líneas'),
                 TextColumn::make('estado')
                     ->label('Estado')
                     ->state(fn (PlanPromocion $record): string => $record->estado())

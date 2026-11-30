@@ -60,7 +60,6 @@ function planNectar(object $prueba, int $tope, ?User $usuario = null): PlanPromo
         'nombre'        => 'Plan OPL noviembre 2026',
         'vigente_desde' => today()->startOfMonth()->toDateString(),
         'vigente_hasta' => today()->endOfMonth()->toDateString(),
-        'bodegas'       => [],
         'lineas'        => [
             ['id' => null, 'productos' => [$prueba->manzana->id, $prueba->pera->id], 'compra' => 24, 'regala' => 1, 'tope' => $tope],
         ],
@@ -154,7 +153,6 @@ test('el regalo es el que dice la hoja: cada producto cuenta aparte y lo del mis
         'nombre'        => 'Plan OPL noviembre 2026',
         'vigente_desde' => today()->startOfMonth()->toDateString(),
         'vigente_hasta' => today()->endOfMonth()->toDateString(),
-        'bodegas'       => [],
         'lineas'        => [
             // Los sabores de 200 regalan manzana 200; la de 330 también (otra presentación).
             ['id' => null, 'productos' => [$this->manzana->id, $this->pera->id], 'compra' => 24, 'regala' => 1, 'regalo_id' => $this->manzana->id, 'tope' => 5],
@@ -190,7 +188,6 @@ test('una línea que deja mezclar junta las unidades de sus productos y regala e
         'nombre'        => 'Plan OPL noviembre 2026',
         'vigente_desde' => today()->startOfMonth()->toDateString(),
         'vigente_hasta' => today()->endOfMonth()->toDateString(),
-        'bodegas'       => [],
         'lineas'        => [
             ['id' => null, 'productos' => [$this->manzana->id, $this->pera->id], 'compra' => 24, 'regala' => 1, 'mezclar' => true, 'regalo_id' => $this->pera->id, 'tope' => 10],
         ],
@@ -326,7 +323,6 @@ test('al cambiar el plan, la línea usada sigue con lo ya regalado y no se puede
         'nombre'        => 'Plan OPL noviembre 2026',
         'vigente_desde' => today()->startOfMonth()->toDateString(),
         'vigente_hasta' => today()->endOfMonth()->toDateString(),
-        'bodegas'       => [],
         'lineas'        => [['id' => $linea->id, 'productos' => [$this->manzana->id], 'compra' => 24, 'regala' => 1, 'tope' => 5]],
     ];
 
@@ -366,7 +362,6 @@ test('el tope se reparte por bodega: tiene que sumar las unidades y cada bodega 
         'nombre'        => 'Plan OPL noviembre 2026',
         'vigente_desde' => today()->startOfMonth()->toDateString(),
         'vigente_hasta' => today()->endOfMonth()->toDateString(),
-        'bodegas'       => [],
         'lineas'        => [['id' => null, 'productos' => [$this->manzana->id, $this->pera->id], 'compra' => 24, 'regala' => 1, 'tope' => 3, 'topes' => [$this->bodega->id => 2, $oco->id => 0]]],
     ];
 
@@ -422,7 +417,6 @@ test('lo que se deja vacío en "Por bodega" se reparte lo que falta en partes ig
         'nombre'        => 'Plan OPL noviembre 2026',
         'vigente_desde' => today()->startOfMonth()->toDateString(),
         'vigente_hasta' => today()->endOfMonth()->toDateString(),
-        'bodegas'       => [],
         'lineas'        => [['id' => null, 'productos' => [$this->manzana->id], 'compra' => 24, 'regala' => 1, 'tope' => 500, 'topes' => $topes]],
     ], $this->admin)->promociones()->sole()->topes()->pluck('unidades', 'bodega_id')->all();
 
@@ -435,6 +429,25 @@ test('lo que se deja vacío en "Por bodega" se reparte lo que falta en partes ig
     // Lo puesto no puede pasar de las unidades.
     expect(fn () => $guardar([$this->bodega->id => 600]))
         ->toThrow(ReglaNegocioException::class, 'Línea 1: repartió 600 de 500 unidades entre las bodegas');
+});
+
+test('el plan vale en todas las bodegas y la que queda en 0 no tiene la promoción', function (): void {
+    $oco = Bodega::factory()->create(['codigo' => 'OCO']);
+    $plan = app(GuardarPlanPromocion::class)->ejecutar(null, [
+        'proveedor_id'  => $this->proveedor->id,
+        'nombre'        => 'Plan OPL noviembre 2026',
+        'vigente_desde' => today()->startOfMonth()->toDateString(),
+        'vigente_hasta' => today()->endOfMonth()->toDateString(),
+        'lineas'        => [['id' => null, 'productos' => [$this->manzana->id, $this->pera->id], 'compra' => 24, 'regala' => 1, 'tope' => 5, 'topes' => [$this->bodega->id => 5, $oco->id => 0]]],
+    ], $this->admin);
+    $linea = $plan->promociones()->sole();
+
+    expect($linea->bodegas()->exists())->toBeFalse()
+        ->and(Promocion::query()->paraBodega($this->bodega->id)->whereKey($linea->id)->exists())->toBeTrue()
+        ->and(Promocion::query()->paraBodega($oco->id)->whereKey($linea->id)->exists())->toBeFalse()
+        // En Ocotepeque no hay regalo (ni aviso de "agotada"); en Copán sí.
+        ->and(regaloDe(preventaNectar($this, [[caja($this->manzana), 1]], $oco)))->toBe(0)
+        ->and(regaloDe(preventaNectar($this, [[caja($this->manzana), 1]])))->toBe(1);
 });
 
 test('el formulario es como la hoja: mecánica 24 + 1, producto a bonificar, unidades y lo de cada bodega', function (): void {
@@ -451,7 +464,7 @@ test('el formulario es como la hoja: mecánica 24 + 1, producto a bonificar, uni
 
     Livewire::test(CreatePlanPromocion::class)
         ->assertSee(['Mecánica', 'Producto a bonificar', 'Unidades para ejecución', 'Por bodega'])
-        ->assertDontSee('% de la hoja')
+        ->assertDontSee(['% de la hoja', 'Bodegas donde vale'])
         ->fillForm([...$plan, 'lineas' => [$linea]])
         ->call('create')
         ->assertHasFormErrors(['lineas.0.compra' => 'min']);

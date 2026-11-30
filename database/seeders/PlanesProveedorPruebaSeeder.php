@@ -141,7 +141,6 @@ class PlanesProveedorPruebaSeeder extends Seeder
             'vigente_desde' => Carbon::today()->startOfMonth()->toDateString(),
             'vigente_hasta' => Carbon::today()->addMonthNoOverflow()->endOfMonth()->toDateString(),
             'notas'         => 'Plan ficticio, armado como la hoja OPL del proveedor, para probar la preventa con regalos y el tope autorizado.',
-            'bodegas'       => [],
             'lineas'        => $lineas,
         ], $usuario);
 

@@ -42,7 +42,7 @@ use Illuminate\Support\Carbon;
  * El plan del proveedor como viene en su hoja (lo arma administración):
  *
  *   Proveedor · Nombre · Vigencia (del … al …)
- *   Bodegas donde vale (ninguna = todas) · Notas · La hoja (imagen o PDF)
+ *   Notas · La hoja (imagen o PDF)
  *   Líneas autorizadas, una fila por línea de la hoja, como la hoja:
  *     Productos (código · producto) · Mecánica ([24] + [1]) · Se mezclan ·
  *     Producto a bonificar · Unidades para ejecución · Por bodega · Total
@@ -52,9 +52,10 @@ use Illuminate\Support\Carbon;
  * aromas, 6 + 6 = 12), y se regala 1 unidad del producto a bonificar de la
  * hoja o, si se deja vacío, de ese mismo producto (si se mezclan, el
  * primero). Las unidades para ejecución son el tope de regalo de toda la
- * línea; si vale en varias bodegas, se dice cuántas van a cada una (tienen
- * que sumar las unidades; las que se dejan vacías se reparten lo que falta
- * en partes iguales). El total es lo que vale al costo (unidades ×
+ * línea. El plan vale en todas las bodegas; en "Por bodega" se dice cuántas
+ * van a cada una (tienen que sumar las unidades; las que se dejan vacías se
+ * reparten lo que falta en partes iguales; la que queda en 0 no tiene la
+ * promoción). El total es lo que vale al costo (unidades ×
  * costo de la unidad del regalo; si regala del mismo, el promedio).
  *
  * Al guardar, cada fila queda como una promoción del plan
@@ -125,19 +126,11 @@ final class PlanPromocionForm
                             ->label('Vigencia')
                             ->columns(2)
                             ->columnSpan(['md' => 2, 'xl' => 4]),
-                        Select::make('bodegas')
-                            ->label('Bodegas donde vale')
-                            ->options($bodegas->pluck('nombre', 'id')->all())
-                            ->multiple()
-                            ->placeholder('Todas las bodegas')
-                            ->hintIcon(Heroicon::OutlinedInformationCircle, tooltip: 'Sin escoger ninguna, vale en todas. Las unidades de cada línea se reparten entre estas.')
-                            ->live()
-                            ->columnSpan(['xl' => 4]),
                         TextInput::make('notas')
                             ->label('Notas (opcional)')
                             ->placeholder('Ej. Autorizado por el supervisor de zona')
                             ->maxLength(500)
-                            ->columnSpan(['xl' => 4]),
+                            ->columnSpan(['xl' => 8]),
                         // Del alto de una casilla (AdminPanelProvider::ESTILO_PLANES), sin
                         // vista previa: la hoja se abre o se descarga con sus botones.
                         FileUpload::make('archivo')
@@ -155,7 +148,7 @@ final class PlanPromocionForm
                     ]),
 
                 Section::make('Líneas autorizadas')
-                    ->description('Una fila por cada línea de la hoja. 24+1 se cumple con 24 unidades de un mismo producto, sueltas o en caja, salvo que diga "Se mezclan". Producto a bonificar vacío: regala de ese mismo producto. Las unidades para ejecución son el tope de regalo de toda la línea; si vale en varias bodegas, ponga cuántas van a cada una (las que deje vacías se reparten lo que falta en partes iguales).')
+                    ->description('Una fila por cada línea de la hoja. 24+1 se cumple con 24 unidades de un mismo producto, sueltas o en caja, salvo que diga "Se mezclan". Producto a bonificar vacío: regala de ese mismo producto. Las unidades para ejecución son el tope de regalo de toda la línea; en "Por bodega", cuántas van a cada bodega (las que deje vacías se reparten lo que falta en partes iguales; la que quede en 0 no tiene la promoción).')
                     ->icon(Heroicon::OutlinedGift)
                     ->compact()
                     ->schema([
@@ -266,9 +259,8 @@ final class PlanPromocionForm
      */
     public static function llenar(PlanPromocion $plan, array $data): array
     {
-        $plan->loadMissing(['bodegas', 'promociones.condiciones', 'promociones.topes']);
+        $plan->loadMissing(['promociones.condiciones', 'promociones.topes']);
 
-        $data['bodegas'] = $plan->bodegas->modelKeys();
         $data['lineas'] = $plan->promociones->map(fn (Promocion $p): array => [
             'id'        => $p->id,
             'productos' => $p->condiciones->map(fn (PromocionCondicion $c): int => $c->producto_id)->values()->all(),
@@ -288,7 +280,7 @@ final class PlanPromocionForm
      *
      * @param array<string, mixed> $data
      *
-     * @return array{proveedor_id: int, nombre: string, vigente_desde: string, vigente_hasta: string, archivo: string|null, notas: string|null, bodegas: list<int>, lineas: list<array{id: int|null, productos: list<int>, compra: int, regala: int, mezclar: bool, regalo_id: int|null, tope: int, topes: array<int, int>}>}
+     * @return array{proveedor_id: int, nombre: string, vigente_desde: string, vigente_hasta: string, archivo: string|null, notas: string|null, lineas: list<array{id: int|null, productos: list<int>, compra: int, regala: int, mezclar: bool, regalo_id: int|null, tope: int, topes: array<int, int>}>}
      */
     public static function datos(array $data): array
     {
@@ -324,7 +316,6 @@ final class PlanPromocionForm
             'vigente_hasta' => Carbon::parse(is_string($data['vigente_hasta'] ?? null) ? $data['vigente_hasta'] : 'today')->toDateString(),
             'archivo'       => is_string($archivo) && $archivo !== '' ? $archivo : null,
             'notas'         => is_string($data['notas'] ?? null) && $data['notas'] !== '' ? $data['notas'] : null,
-            'bodegas'       => self::enteros($data['bodegas'] ?? []),
             'lineas'        => $lineas,
         ];
     }
@@ -351,7 +342,7 @@ final class PlanPromocionForm
                 ->integer()
                 ->minValue(0)
                 ->placeholder(fn (Get $get): string => self::parteIgual($get, $bodegas, $bodega->id))
-                ->visible(fn (Get $get): bool => count(self::dondeVale($get, $bodegas)) > 1 && in_array($bodega->id, self::dondeVale($get, $bodegas), true))
+                ->visible($bodegas->count() > 1)
                 ->live(debounce: 500);
         }
 
@@ -368,18 +359,16 @@ final class PlanPromocionForm
     }
 
     /**
-     * Las bodegas donde vale el plan (las escogidas; ninguna = todas las activas).
-     * Desde una casilla de "Por bodega" (dentro de topes, dentro de la línea).
+     * Las bodegas entre las que se reparte el tope: todas las activas (el plan
+     * vale en todas).
      *
      * @param Collection<int, Bodega> $bodegas
      *
      * @return list<int>
      */
-    private static function dondeVale(Get $get, Collection $bodegas): array
+    private static function dondeVale(Collection $bodegas): array
     {
-        $escogidas = self::enteros($get('../../../bodegas') ?? []);
-
-        return $escogidas !== [] ? $escogidas : array_values(array_map(intval(...), $bodegas->modelKeys()));
+        return array_values(array_map(intval(...), $bodegas->modelKeys()));
     }
 
     /**
@@ -391,7 +380,7 @@ final class PlanPromocionForm
      */
     private static function repartido(Get $get, Collection $bodegas): string
     {
-        $donde = self::dondeVale($get, $bodegas);
+        $donde = self::dondeVale($bodegas);
         $total = self::entero($get('../tope'));
 
         if (! is_numeric($get('../tope'))) {
@@ -422,7 +411,7 @@ final class PlanPromocionForm
      */
     private static function parteIgual(Get $get, Collection $bodegas, int $bodegaId): string
     {
-        [$puestas, $vacias] = self::puestas($get, self::dondeVale($get, $bodegas));
+        [$puestas, $vacias] = self::puestas($get, self::dondeVale($bodegas));
         $falta = self::entero($get('../tope')) - array_sum($puestas);
 
         return number_format(GuardarPlanPromocion::parejo(max(0, $falta), $vacias)[$bodegaId] ?? 0);

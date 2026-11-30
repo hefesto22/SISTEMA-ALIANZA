@@ -261,7 +261,8 @@ class Promocion extends Model
     /**
      * Las que valen en esa bodega: las de todas las bodegas y las que la
      * tienen marcada. Sin bodega (administración sin escoger), solo las de
-     * todas.
+     * todas. La línea del plan del proveedor que tiene 0 autorizadas para
+     * esa bodega, ahí no está.
      *
      * @param Builder<Promocion> $query
      *
@@ -269,13 +270,19 @@ class Promocion extends Model
      */
     public function scopeParaBodega(Builder $query, ?int $bodegaId): Builder
     {
-        return $query->where(function (Builder $q) use ($bodegaId): void {
+        $query->where(function (Builder $q) use ($bodegaId): void {
             $q->whereDoesntHave('bodegas');
 
             if ($bodegaId !== null) {
                 $q->orWhereHas('bodegas', fn (Builder $bodega): Builder => $bodega->where('bodegas.id', $bodegaId));
             }
         });
+
+        if ($bodegaId !== null) {
+            $query->whereDoesntHave('topes', fn (Builder $tope): Builder => $tope->where('bodega_id', $bodegaId)->where('unidades', 0));
+        }
+
+        return $query;
     }
 
     /**

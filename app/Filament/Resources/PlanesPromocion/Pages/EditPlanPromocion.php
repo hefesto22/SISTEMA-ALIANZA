@@ -32,7 +32,7 @@ class EditPlanPromocion extends EditRecord
     }
 
     /**
-     * Sus bodegas y una fila por cada línea (promoción) del plan.
+     * Una fila por cada línea (promoción) del plan, con su reparto por bodega.
      *
      * @param array<string, mixed> $data
      *

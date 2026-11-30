@@ -23,7 +23,8 @@ use Illuminate\Support\Str;
  * unidades". Cada producto cuenta aparte (salvo que la línea deje mezclar:
  * "mezclar") y se regala, en su unidad, el producto de la hoja (regalo_id)
  * o, sin él, de ese mismo producto (si se mezclan, el primero de la línea).
- * Las fechas y las bodegas del plan pasan a sus promociones.
+ * Las fechas del plan pasan a sus promociones; el plan vale en todas las
+ * bodegas (lo que cambia es cuánto se le autoriza a cada una).
  *
  * Al cambiarlo: las líneas que siguen se actualizan (lo ya regalado sigue
  * contando para su tope), las nuevas se crean y las que se quitan se
@@ -47,7 +48,6 @@ final class GuardarPlanPromocion
      *     vigente_hasta: string,
      *     archivo?: string|null,
      *     notas?: string|null,
-     *     bodegas?: list<int>,
      *     lineas: list<array{id?: int|null, productos: list<int>, compra: int, regala: int, mezclar?: bool, regalo_id?: int|null, tope: int, topes?: array<int, int>, activa?: bool}>
      * } $datos
      */
@@ -68,11 +68,10 @@ final class GuardarPlanPromocion
             throw new ReglaNegocioException('El plan necesita al menos una línea autorizada.');
         }
 
-        $bodegas = array_values(array_unique($datos['bodegas'] ?? []));
-        // Donde vale (ninguna escogida = todas): entre esas se reparte el tope.
-        $dondeVale = $bodegas !== [] ? $bodegas : array_values(array_map(intval(...), Bodega::query()->activas()->orderBy('id')->pluck('id')->all()));
+        // Vale en todas las bodegas: entre ellas se reparte el tope.
+        $dondeVale = array_values(array_map(intval(...), Bodega::query()->activas()->orderBy('id')->pluck('id')->all()));
 
-        return DB::transaction(function () use ($plan, $datos, $usuario, $desde, $hasta, $bodegas, $dondeVale): PlanPromocion {
+        return DB::transaction(function () use ($plan, $datos, $usuario, $desde, $hasta, $dondeVale): PlanPromocion {
             $plan ??= new PlanPromocion(['created_by' => $usuario->id]);
             $plan->fill([
                 'proveedor_id'  => $datos['proveedor_id'],
@@ -82,7 +81,6 @@ final class GuardarPlanPromocion
                 'archivo'       => $datos['archivo'] ?? null,
                 'notas'         => $datos['notas'] ?? null,
             ])->save();
-            $plan->bodegas()->sync($bodegas);
 
             $actuales = $plan->promociones()->get()->keyBy('id');
             $siguen = [];
@@ -91,7 +89,6 @@ final class GuardarPlanPromocion
                 $id = $linea['id'] ?? null;
                 $promocion = $id !== null ? $actuales->get($id) : null;
                 $promocion = $this->guardarLinea($plan, $promocion instanceof Promocion ? $promocion : null, $linea, $numero + 1, $usuario);
-                $promocion->bodegas()->sync($bodegas);
                 $this->repartir($promocion, $linea['topes'] ?? null, $dondeVale, $numero + 1);
                 $siguen[$promocion->id] = true;
             }
@@ -196,11 +193,12 @@ final class GuardarPlanPromocion
     }
 
     /**
-     * El tope de la línea repartido entre las bodegas donde vale: lo que se
+     * El tope de la línea repartido entre las bodegas (las activas): lo que se
      * puso a cada una y, entre las que se dejaron vacías, lo que falta en
      * partes iguales. Lo puesto no puede pasar del total y, si no quedó
-     * ninguna vacía, tiene que sumarlo. Sin topes (null) o si vale en una
-     * sola, un tope para todas juntas.
+     * ninguna vacía, tiene que sumarlo. La que queda en 0 no tiene la
+     * promoción (Promocion::scopeParaBodega). Sin topes (null) o con una sola
+     * bodega, un tope para todas juntas.
      *
      * @param array<int, int>|null $topes [bodega_id => unidades]
      * @param list<int> $dondeVale
