@@ -403,16 +403,18 @@ test('el tope se reparte por bodega: tiene que sumar las unidades y cada bodega 
         ->and(AvancePlan::de($plan, $oco->id)['totales']['tope'])->toBe(1)
         ->and(AvancePlan::de($plan, $oco->id)['lineas'][0]['quedan'])->toBe(1);
 
-    // Al cambiar el plan, el formulario trae la mecánica (24 + 1) y lo de cada bodega.
+    // Al cambiar el plan, el formulario trae la mecánica (24 + 1), el regalo
+    // (ninguno: regala del mismo) y lo de cada bodega.
     expect(PlanPromocionForm::llenar($plan, [])['lineas'][0])->toMatchArray([
-        'compra' => 24,
-        'regala' => 1,
-        'tope'   => 3,
-        'topes'  => ['b'.$this->bodega->id => 2, 'b'.$oco->id => 1],
+        'compra'    => 24,
+        'regala'    => 1,
+        'regalo_id' => [],
+        'tope'      => 3,
+        'topes'     => ['b'.$this->bodega->id => 2, 'b'.$oco->id => 1],
     ]);
 });
 
-test('el formulario es como la hoja: mecánica 24 + 1, unidades y lo de cada bodega', function (): void {
+test('el formulario es como la hoja: mecánica 24 + 1, producto a bonificar, unidades y lo de cada bodega', function (): void {
     $oco = Bodega::factory()->create(['codigo' => 'OCO']);
     $this->actingAs($this->admin);
     $undoRepeaterFake = Repeater::fake();
@@ -440,14 +442,17 @@ test('el formulario es como la hoja: mecánica 24 + 1, unidades y lo de cada bod
     expect(PlanPromocion::query()->count())->toBe(0);
 
     Livewire::test(CreatePlanPromocion::class)
-        ->fillForm([...$plan, 'lineas' => [[...$linea, 'compra' => 24, 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => 4]]]])
+        ->fillForm([...$plan, 'lineas' => [[...$linea, 'compra' => 24, 'regalo_id' => [$this->pera->id], 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => 4]]]])
         ->call('create')
         ->assertHasNoFormErrors();
 
     $guardada = Promocion::query()->with('topes')->sole();
 
+    // El producto a bonificar se escoge como los productos (una etiqueta).
     expect([$guardada->compra_unidades, $guardada->cantidad_beneficio, $guardada->tope_unidades])->toBe([24, 1, 10])
-        ->and($guardada->topes->pluck('unidades', 'bodega_id')->all())->toBe([$this->bodega->id => 6, $oco->id => 4]);
+        ->and([$guardada->producto_beneficio_id, $guardada->regala_el_mismo])->toBe([$this->pera->id, false])
+        ->and($guardada->topes->pluck('unidades', 'bodega_id')->all())->toBe([$this->bodega->id => 6, $oco->id => 4])
+        ->and(PlanPromocionForm::llenar($guardada->plan()->firstOrFail(), [])['lineas'][0]['regalo_id'])->toBe([$this->pera->id]);
 
     $undoRepeaterFake();
 });
