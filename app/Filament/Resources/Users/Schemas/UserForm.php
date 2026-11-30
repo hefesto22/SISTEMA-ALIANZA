@@ -117,10 +117,11 @@ class UserForm
                 CheckboxList::make('roles')
                     ->label('Rol')
                     // Solo un super admin puede dar el rol de super admin.
-                    ->relationship('roles', 'name', fn (Builder $query): Builder => self::rolesQuePuedeDar($query)
-                        ->orderByRaw("case name when 'administrador' then 1 when 'bodega' then 2 when 'vendedor' then 3 else 4 end, name"))
-                    ->getOptionLabelFromRecordUsing(fn (Role $record): string => UserResource::etiquetaDeRol((string) $record->getAttribute('name')))
-                    ->getOptionDescriptionFromRecordUsing(fn (Role $record): ?string => UserResource::descripcionDeRol((string) $record->getAttribute('name')))
+                    ->relationship('roles', 'name', fn (Builder $query): Builder => self::rolesQuePuedeDar($query))
+                    // Las opciones van aparte, en orden (la consulta de la relación
+                    // lleva DISTINCT y Postgres no la deja ordenar por otra cosa).
+                    ->options(fn (): array => self::opcionesDeRoles())
+                    ->descriptions(fn (): array => self::opcionesDeRoles(descripciones: true))
                     ->columns(['md' => 2, 'xl' => 3])
                     ->gridDirection(GridDirection::Row)
                     ->live()
@@ -189,6 +190,38 @@ class UserForm
                     ->placeholder('Nunca')
                     ->visibleOn('edit'),
             ]);
+    }
+
+    /**
+     * Los roles para marcar, [id => nombre] o, con $descripciones, [id => lo
+     * que hace]. Los mismos que deja dar rolesQuePuedeDar(): primero
+     * administrador, bodega y vendedor; después los demás.
+     *
+     * @return array<int, string>
+     */
+    private static function opcionesDeRoles(bool $descripciones = false): array
+    {
+        $usuario = Acceso::usuario();
+        $query = Role::query()->orderBy('name');
+
+        if ($usuario === null || ! $usuario->esSuperAdmin()) {
+            $query->where('name', '!=', Utils::getSuperAdminName());
+        }
+
+        $orden = array_flip([Rol::Administrador->value, Rol::Bodega->value, Rol::Vendedor->value]);
+        $roles = $query->get()->sortBy(fn (Role $rol): int => $orden[(string) $rol->getAttribute('name')] ?? 9);
+        $opciones = [];
+
+        foreach ($roles as $rol) {
+            $nombre = (string) $rol->getAttribute('name');
+            $texto = $descripciones ? UserResource::descripcionDeRol($nombre) : UserResource::etiquetaDeRol($nombre);
+
+            if ($texto !== null) {
+                $opciones[(int) $rol->getKey()] = $texto;
+            }
+        }
+
+        return $opciones;
     }
 
     /**
