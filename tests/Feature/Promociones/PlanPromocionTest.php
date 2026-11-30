@@ -403,15 +403,16 @@ test('el tope se reparte por bodega: tiene que sumar las unidades y cada bodega 
         ->and(AvancePlan::de($plan, $oco->id)['totales']['tope'])->toBe(1)
         ->and(AvancePlan::de($plan, $oco->id)['lineas'][0]['quedan'])->toBe(1);
 
-    // Al cambiar el plan, el formulario trae la mecánica como en la hoja y lo de cada bodega.
+    // Al cambiar el plan, el formulario trae la mecánica (24 + 1) y lo de cada bodega.
     expect(PlanPromocionForm::llenar($plan, [])['lineas'][0])->toMatchArray([
-        'mecanica' => '24+1',
-        'tope'     => 3,
-        'topes'    => ['b'.$this->bodega->id => 2, 'b'.$oco->id => 1],
+        'compra' => 24,
+        'regala' => 1,
+        'tope'   => 3,
+        'topes'  => ['b'.$this->bodega->id => 2, 'b'.$oco->id => 1],
     ]);
 });
 
-test('el formulario es como la hoja: mecánica 24+1, unidades y lo de cada bodega', function (): void {
+test('el formulario es como la hoja: mecánica 24 + 1, unidades y lo de cada bodega', function (): void {
     $oco = Bodega::factory()->create(['codigo' => 'OCO']);
     $this->actingAs($this->admin);
     $undoRepeaterFake = Repeater::fake();
@@ -421,25 +422,25 @@ test('el formulario es como la hoja: mecánica 24+1, unidades y lo de cada bodeg
         'vigente_desde' => today()->startOfMonth()->toDateString(),
         'vigente_hasta' => today()->endOfMonth()->toDateString(),
     ];
-    $linea = ['productos' => [$this->manzana->id, $this->pera->id], 'mecanica' => '24-1', 'tope' => 10, 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => 3]];
+    $linea = ['productos' => [$this->manzana->id, $this->pera->id], 'compra' => 0, 'regala' => 1, 'tope' => 10, 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => 3]];
 
     Livewire::test(CreatePlanPromocion::class)
         ->assertSee(['Mecánica', 'Producto a bonificar', 'Unidades para ejecución', 'Por bodega'])
         ->assertDontSee('% de la hoja')
         ->fillForm([...$plan, 'lineas' => [$linea]])
         ->call('create')
-        ->assertHasFormErrors(['lineas.0.mecanica' => 'regex']);
+        ->assertHasFormErrors(['lineas.0.compra' => 'min']);
 
     // Bien escrita pero repartida de menos: lo dice y no se guarda.
     Livewire::test(CreatePlanPromocion::class)
-        ->fillForm([...$plan, 'lineas' => [[...$linea, 'mecanica' => '24+1']]])
+        ->fillForm([...$plan, 'lineas' => [[...$linea, 'compra' => 24]]])
         ->call('create')
         ->assertNotified('Línea 1: repartió 9 de 10 unidades entre las bodegas; tienen que sumar 10.');
 
     expect(PlanPromocion::query()->count())->toBe(0);
 
     Livewire::test(CreatePlanPromocion::class)
-        ->fillForm([...$plan, 'lineas' => [[...$linea, 'mecanica' => '24+1', 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => 4]]]])
+        ->fillForm([...$plan, 'lineas' => [[...$linea, 'compra' => 24, 'topes' => ['b'.$this->bodega->id => 6, 'b'.$oco->id => 4]]]])
         ->call('create')
         ->assertHasNoFormErrors();
 

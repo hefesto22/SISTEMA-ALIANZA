@@ -22,6 +22,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -29,7 +30,9 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
+use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
+use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
@@ -40,7 +43,7 @@ use Illuminate\Support\Carbon;
  *   Proveedor · Nombre · Desde · Hasta
  *   Bodegas donde vale (ninguna = todas) · La hoja (imagen o PDF) · Notas
  *   Líneas autorizadas, una fila por línea de la hoja, como la hoja:
- *     Productos (código · producto) · Mecánica (24+1) · Se mezclan ·
+ *     Productos (código · producto) · Mecánica ([24] + [1]) · Se mezclan ·
  *     Producto a bonificar · Unidades para ejecución · Por bodega · Total
  *
  * "24+1" se cumple con 24 unidades de un mismo producto, sueltas o en caja
@@ -58,9 +61,6 @@ use Illuminate\Support\Carbon;
  */
 final class PlanPromocionForm
 {
-    /** "24+1", "12 + 1", "48+2". */
-    private const MECANICA = '/^\s*([1-9]\d*)\s*\+\s*([1-9]\d*)\s*$/';
-
     public static function configure(Schema $schema): Schema
     {
         $bodegas = Bodega::query()->activas()->orderBy('id')->get(['id', 'codigo', 'nombre']);
@@ -148,11 +148,11 @@ final class PlanPromocionForm
                         Repeater::make('lineas')
                             ->hiddenLabel()
                             ->table([
-                                TableColumn::make('Productos (código · producto)')->markAsRequired()->width('24%'),
-                                TableColumn::make('Mecánica')->markAsRequired()->width('6%'),
+                                TableColumn::make('Productos (código · producto)')->markAsRequired()->width('20%'),
+                                TableColumn::make('Mecánica')->markAsRequired()->width('12%'),
                                 TableColumn::make('Se mezclan')->alignment(Alignment::Center)->width('6%'),
-                                TableColumn::make('Producto a bonificar')->width('17%'),
-                                TableColumn::make('Unidades para ejecución')->markAsRequired()->width('7%'),
+                                TableColumn::make('Producto a bonificar')->width('15%'),
+                                TableColumn::make('Unidades para ejecución')->markAsRequired()->wrapHeader()->width('7%'),
                                 TableColumn::make('Por bodega')->width('25%'),
                                 TableColumn::make('Total al costo')->alignment(Alignment::End)->width('8%'),
                             ])
@@ -169,14 +169,35 @@ final class PlanPromocionForm
                                     ->disabled(fn (Get $get): bool => blank($get('../../proveedor_id')))
                                     ->required()
                                     ->live(),
-                                TextInput::make('mecanica')
-                                    ->label('Mecánica')
-                                    ->hiddenLabel()
-                                    ->placeholder('24+1')
-                                    ->required()
-                                    ->regex(self::MECANICA)
-                                    ->validationMessages(['regex' => 'Como en la hoja: 24+1.'])
-                                    ->live(debounce: 500),
+                                // Como en la hoja: [24] + [1] (cuántas compra y cuántas se regalan).
+                                Flex::make([
+                                    TextInput::make('compra')
+                                        ->label('Compra')
+                                        ->hiddenLabel()
+                                        ->extraFieldWrapperAttributes(['style' => 'min-width: 4rem'])
+                                        ->numeric()
+                                        ->integer()
+                                        ->minValue(1)
+                                        ->placeholder('24')
+                                        ->required()
+                                        ->live(debounce: 500),
+                                    Text::make('+')
+                                        ->weight(FontWeight::Bold)
+                                        ->grow(false),
+                                    TextInput::make('regala')
+                                        ->label('Regala')
+                                        ->hiddenLabel()
+                                        ->extraFieldWrapperAttributes(['style' => 'min-width: 3.5rem'])
+                                        ->numeric()
+                                        ->integer()
+                                        ->minValue(1)
+                                        ->placeholder('1')
+                                        ->default(1)
+                                        ->required()
+                                        ->live(debounce: 500),
+                                ])
+                                    ->verticalAlignment(VerticalAlignment::Center)
+                                    ->dense(),
                                 Toggle::make('mezclar')
                                     ->label('Se mezclan')
                                     ->hiddenLabel()
@@ -229,7 +250,8 @@ final class PlanPromocionForm
         $data['lineas'] = $plan->promociones->map(fn (Promocion $p): array => [
             'id'        => $p->id,
             'productos' => $p->condiciones->map(fn (PromocionCondicion $c): int => $c->producto_id)->values()->all(),
-            'mecanica'  => $p->mecanica(),
+            'compra'    => $p->compra_unidades,
+            'regala'    => $p->cantidad_beneficio,
             'mezclar'   => $p->se_mezclan,
             'regalo_id' => $p->regala_el_mismo ? null : $p->producto_beneficio_id,
             'tope'      => $p->tope_unidades,
@@ -255,13 +277,11 @@ final class PlanPromocionForm
                 continue;
             }
 
-            [$compra, $regala] = self::mecanica($fila['mecanica'] ?? null);
-
             $lineas[] = [
                 'id'        => is_numeric($fila['id'] ?? null) ? (int) $fila['id'] : null,
                 'productos' => self::enteros($fila['productos'] ?? []),
-                'compra'    => $compra,
-                'regala'    => $regala,
+                'compra'    => self::entero($fila['compra'] ?? null),
+                'regala'    => self::entero($fila['regala'] ?? null),
                 'mezclar'   => (bool) ($fila['mezclar'] ?? false),
                 'regalo_id' => is_numeric($fila['regalo_id'] ?? null) && (int) $fila['regalo_id'] > 0 ? (int) $fila['regalo_id'] : null,
                 'tope'      => self::entero($fila['tope'] ?? null),
@@ -369,20 +389,6 @@ final class PlanPromocionForm
             $repartido < $total   => 'Faltan '.number_format($total - $repartido).' de '.number_format($total),
             default               => 'Sobran '.number_format($repartido - $total),
         };
-    }
-
-    /**
-     * "24+1" → [24, 1]; si no está bien escrita, [0, 0] (GuardarPlanPromocion lo dice).
-     *
-     * @return array{0: int, 1: int}
-     */
-    private static function mecanica(mixed $texto): array
-    {
-        if (is_string($texto) && preg_match(self::MECANICA, $texto, $partes) === 1) {
-            return [(int) $partes[1], (int) $partes[2]];
-        }
-
-        return [0, 0];
     }
 
     /**
