@@ -154,7 +154,7 @@ final class Reposiciones
      */
     private function mover(Reposicion $reposicion, int $signo, User $usuario, string $detalle): void
     {
-        // Con stock infinito lo del cambio no mueve la existencia.
+        // Con stock infinito (la bodega o el producto) lo del cambio no mueve la existencia.
         if (ModoInventario::stockInfinito($reposicion->bodega_id)) {
             return;
         }
@@ -164,6 +164,10 @@ final class Reposiciones
 
         foreach ($reposicion->productos() as $fila) {
             $presentacion = $fila['presentacion'];
+
+            if ($presentacion->producto->stock_infinito) {
+                continue;
+            }
 
             if ($signo < 0 && $presentacion->es_base) {
                 $falta = $fila['cantidad'] - Existencia::de($reposicion->bodega_id, $presentacion->id);

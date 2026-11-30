@@ -138,7 +138,7 @@ final class LineasPedido
      * "Sale" ya viene en 1 en la presentación más grande que alcanza con lo
      * que hay en la bodega (sin nada en la bodega, la más grande).
      *
-     * @return list<array{producto_id: int, codigo: string, descripcion: string, hay: string, hay_unidades: int, filas: list<array<string, mixed>>}>
+     * @return list<array{producto_id: int, codigo: string, descripcion: string, hay: string, hay_unidades: int, infinito: bool, filas: list<array<string, mixed>>}>
      */
     public static function paraAgregar(Pedido $pedido, string $buscar): array
     {
@@ -155,7 +155,7 @@ final class LineasPedido
 
         $productos = Producto::query()
             ->fromSub(Disponible::conColumnas($conPresentacion, $pedido->bodega_id), 'productos')
-            ->orderByRaw('CASE WHEN existencia_bodega > 0 THEN 0 ELSE 1 END')
+            ->orderByRaw('CASE WHEN stock_infinito OR existencia_bodega > 0 THEN 0 ELSE 1 END')
             ->orderByRaw('CASE WHEN UPPER(codigo) = ? THEN 0 ELSE 1 END', [mb_strtoupper($buscar)])
             ->orderBy('descripcion')
             ->limit(self::RESULTADOS)
@@ -183,6 +183,7 @@ final class LineasPedido
                 'descripcion'  => $producto->descripcion,
                 'hay'          => self::hayTexto($producto, $existencias),
                 'hay_unidades' => $enBodega,
+                'infinito'     => $producto->stock_infinito,
                 'filas'        => $filas,
             ];
         }
@@ -314,7 +315,8 @@ final class LineasPedido
     }
 
     /**
-     * Una fila del modal: una presentación de un producto.
+     * Una fila del modal: una presentación de un producto. Los de stock
+     * infinito no mueven la bodega ("mueve" = false: no se dice lo que hay).
      *
      * @param array<int, int> $existencias lo que hay en la bodega por presentación
      * @param array<int, int> $salio lo que ya sacó el pedido por presentación
@@ -356,7 +358,7 @@ final class LineasPedido
             // De ESTA presentación: lo que hay en la bodega y lo que ya sacó el pedido.
             'hay_pres'   => $existencias[$presentacion->id] ?? 0,
             'salio_pres' => $salio[$presentacion->id] ?? 0,
-            'mueve'      => $mueve,
+            'mueve'      => $mueve && ! $producto->stock_infinito,
             'sale'       => $sale,
             // Solo en la base: qué caja se abre y cuántas, si las sueltas no alcanzan (la escoge el modal).
             'abrir_de'    => null,

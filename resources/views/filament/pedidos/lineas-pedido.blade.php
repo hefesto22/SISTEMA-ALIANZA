@@ -24,8 +24,9 @@
     "controlar existencias" encendido, o en venta en bodega (el vendedor
     escogido es de bodega: lo ya vendido en preventa no se vende otra vez en
     el mostrador; controla()), los que no tienen se ven pero no se pueden
-    agregar, y no se deja pedir más de lo disponible. En una bodega con
-    stock infinito (infinito()) no hay límite ni se dice lo que hay.
+    agregar, y no se deja pedir más de lo disponible. Con stock infinito
+    (de la bodega o del producto: sinLimite()) no hay límite ni se dice lo
+    que hay.
 
     Promociones de hoy (las de la bodega del pedido): arriba de la lista,
     cada una con "Agregar al pedido" (lo que pide la promoción y, si es con
@@ -591,11 +592,11 @@
                 return signo + partes.join(' + ')
             },
 
-            {{-- Unidades disponibles en la bodega del pedido: lo que hay menos lo apartado en otros pedidos pendientes (null si no se sabe). --}}
+            {{-- Unidades disponibles en la bodega del pedido: lo que hay menos lo apartado en otros pedidos pendientes (null si no se sabe o si es sin límite). --}}
             hayDe(id) {
                 const hay = this.productos[id]?.hay
 
-                return hay === null || hay === undefined ? null : Number(hay)
+                return hay === null || hay === undefined || this.sinLimite(this.productos[id]) ? null : Number(hay)
             },
 
             {{-- Lo disponible de cada presentación, para leer: "2 CJ48 · 5 UN" (cada caja tiene su existencia). --}}
@@ -624,7 +625,7 @@
                 const pr = this.presentacion(id, pres)
                 const por = this.productos[id]?.hay_por
 
-                if (! pr || pr.es_base || ! por) {
+                if (! pr || pr.es_base || ! por || this.sinLimite(this.productos[id])) {
                     return null
                 }
 
@@ -643,9 +644,14 @@
                 return @js($config['infinitas']).includes(bodega)
             },
 
+            {{-- Stock infinito de la bodega o del producto: sin límite y sin decir lo que hay. --}}
+            sinLimite(p) {
+                return this.infinito() || Boolean(p?.infinito)
+            },
+
             {{-- Controlando la existencia, lo que no tiene disponible se ve pero no se agrega. --}}
             bloqueado(p) {
-                return this.controla() && ! this.sinBodegaEscogida() && Number(p?.hay ?? 0) <= 0
+                return this.controla() && ! this.sinLimite(p) && ! this.sinBodegaEscogida() && Number(p?.hay ?? 0) <= 0
             },
 
             {{-- Poco: menos de lo que trae la presentación más grande. --}}
@@ -1237,7 +1243,7 @@
                 </div>
 
                 <template x-for="p in resultados" x-bind:key="p.id">
-                    <button type="button" class="pv-resultado" x-bind:class="{ 'pv-agotado': ! infinito() && Number(p.hay ?? 0) <= 0, 'pv-bloqueado': bloqueado(p) || sinPrecio(p) }" x-bind:aria-disabled="bloqueado(p) || sinPrecio(p)" x-on:click="agregar(p)">
+                    <button type="button" class="pv-resultado" x-bind:class="{ 'pv-agotado': ! sinLimite(p) && Number(p.hay ?? 0) <= 0, 'pv-bloqueado': bloqueado(p) || sinPrecio(p) }" x-bind:aria-disabled="bloqueado(p) || sinPrecio(p)" x-on:click="agregar(p)">
                         <span class="pv-resultado-texto">
                             <span class="pv-resultado-nombre" x-text="p.descripcion"></span>
                             <span class="pv-resultado-meta" x-text="p.codigo + ' · ' + (sinPrecio(p) ? 'sin precio' : (p.presentaciones ?? []).map((pr) => pr.sigla + ' ' + dinero(pr.precioIsv)).join(' · '))"></span>
@@ -1246,7 +1252,7 @@
                         </span>
                         <span
                             class="pv-resultado-hay"
-                            x-show="p.hay !== null && p.hay !== undefined && ! infinito()"
+                            x-show="p.hay !== null && p.hay !== undefined && ! sinLimite(p)"
                             x-bind:class="{ 'pv-hay-nada': Number(p.hay ?? 0) <= 0, 'pv-hay-poco': Number(p.hay ?? 0) > 0 && hayPoco(p) }"
                         >
                             <span x-text="etiquetaHay(p)[0]"></span>
@@ -1355,7 +1361,7 @@
 
                         <div class="pv-linea-precio" x-text="precioDe(id)"></div>
                         <div class="pv-linea-promo" x-show="descuentoDe(id) > 0" x-cloak x-text="textoPromo(id) + ' por promoción'"></div>
-                        <div class="pv-hay" x-show="hayDe(id) !== null && ! infinito()" x-bind:class="{ 'pv-hay-poco': hayPoco(productos[id]), 'pv-hay-nada': (hayDe(id) ?? 0) <= 0 }" x-text="textoHay(id)"></div>
+                        <div class="pv-hay" x-show="hayDe(id) !== null" x-bind:class="{ 'pv-hay-poco': hayPoco(productos[id]), 'pv-hay-nada': (hayDe(id) ?? 0) <= 0 }" x-text="textoHay(id)"></div>
                         <div class="pv-tope" x-show="topado === id" x-cloak x-text="'No hay más: disponible ' + textoDisponible(productos[id])"></div>
 
                         <div class="pv-cantidades">

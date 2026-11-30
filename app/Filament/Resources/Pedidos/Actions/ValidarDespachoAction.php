@@ -15,6 +15,7 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Bodega revisa el pedido línea por línea: lo que no hay se marca "No hay",
@@ -79,9 +80,13 @@ final class ValidarDespachoAction
             ? ' Ya viene ajustado a lo que hay.'
             : '';
 
-        $descuenta = ModoInventario::stockInfinito($pedido->bodega_id)
-            ? 'La bodega está con stock infinito: no se descuenta nada'
-            : 'Al validar se descuenta de la bodega';
+        $conInfinito = $pedido->items()->whereHas('producto', fn (Builder $producto): Builder => $producto->where('stock_infinito', true))->exists();
+
+        $descuenta = match (true) {
+            ModoInventario::stockInfinito($pedido->bodega_id) => 'La bodega está con stock infinito: no se descuenta nada',
+            $conInfinito                                      => 'Al validar se descuenta de la bodega (lo de stock infinito no)',
+            default                                           => 'Al validar se descuenta de la bodega',
+        };
 
         return "Revise lo que sale de cada producto; si algo no hay o no alcanza, cámbielo ahí mismo con − y + o «No hay».{$existencia} {$precio}. {$descuenta} y el pedido pasa a Validado (listo para imprimir).";
     }

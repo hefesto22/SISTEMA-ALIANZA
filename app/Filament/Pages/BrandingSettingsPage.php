@@ -167,7 +167,7 @@ class BrandingSettingsPage extends Page
                             ->required(),
                         Toggle::make('controlar_existencias')
                             ->label('No despachar más de lo que hay en la bodega')
-                            ->helperText('Enciéndalo cuando ya esté cargado el inventario (Inventario → Kárdex → Subir conteo). Apagado, la existencia igual se descuenta y puede quedar en negativo. No aplica a las bodegas con stock infinito (Administración → Bodegas): esas venden sin límite y no descuentan.'),
+                            ->helperText('Enciéndalo cuando ya esté cargado el inventario (Inventario → Kárdex → Subir conteo). Apagado, la existencia igual se descuenta y puede quedar en negativo. No aplica a lo que tiene stock infinito (una bodega en Administración → Bodegas, o un producto en Productos y precios): eso se vende sin límite y no descuenta.'),
                     ]),
 
                 Section::make('Devoluciones')

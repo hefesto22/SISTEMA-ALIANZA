@@ -113,6 +113,12 @@ class ProductoForm
                             ->label('Activo (se vende)')
                             ->inline(false)
                             ->default(true),
+                        Toggle::make('stock_infinito')
+                            ->label('Stock infinito')
+                            ->helperText('Se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (las compras y los conteos sí). Para facturarlo aunque no se haya contado.')
+                            ->inline(false)
+                            ->default(false)
+                            ->columnSpan(['md' => 2]),
                     ]),
 
                 Section::make('Presentaciones')

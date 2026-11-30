@@ -18,7 +18,8 @@ use App\Models\Presentacion;
  * Primero las cajas (cada una de sus cajas, en orden de línea) y después las
  * sueltas: de las sueltas y, si no alcanzan, de las cajas que sobraron (se
  * abren al validar). Los regalos no van: salen solos con lo que sale de lo
- * que se cobra (RecalcularPedido).
+ * que se cobra (RecalcularPedido). Los productos con stock infinito salen
+ * completos (ModoInventario).
  */
 final class LoQueAlcanza
 {
@@ -53,6 +54,8 @@ final class LoQueAlcanza
     public static function deLasLineas(array $items, array $sale, array $existencias): array
     {
         $quedan = $existencias;
+        // Los de stock infinito salen completos.
+        $items = array_values(array_filter($items, fn (PedidoItem $item): bool => ! $item->producto->stock_infinito));
 
         foreach ($items as $item) {
             if (! $item->presentacion->es_base) {

@@ -8,20 +8,25 @@ use App\Models\Bodega;
 use App\Models\Configuracion;
 
 /**
- * Cómo lleva el inventario cada bodega:
+ * Cómo se lleva el inventario:
  *
- *  - Stock infinito (Administración → Bodegas; para facturar aunque no se
- *    haya cargado su inventario): se vende y se despacha sin límite, y lo
- *    de las ventas no mueve la existencia (despachar, corregir, devolver,
- *    órdenes de cambio, abrir cajas para despachar). Las compras y los
- *    conteos (Inventario → Kárdex) sí la mueven: así se carga el inventario
- *    antes de apagarlo.
+ *  - Stock infinito (para facturar aunque no se haya cargado el inventario):
+ *    se vende y se despacha sin límite, y lo de las ventas no mueve la
+ *    existencia (despachar, corregir, devolver, órdenes de cambio, abrir
+ *    cajas para despachar). Las compras y los conteos (Inventario → Kárdex)
+ *    sí la mueven: así se carga el inventario antes de apagarlo. Va por
+ *    bodega (Administración → Bodegas: todos sus productos) o por producto
+ *    (Productos y precios: en todas las bodegas, Producto::$stock_infinito);
+ *    vale con cualquiera de los dos.
  *  - Sin stock infinito: se descuenta todo; con "No despachar más de lo que
  *    hay" (Configuración) no se despacha más de lo que hay; sin eso, la
  *    existencia puede quedar en negativo.
  */
 final class ModoInventario
 {
+    /**
+     * La bodega entera está con stock infinito.
+     */
     public static function stockInfinito(int $bodegaId): bool
     {
         return (bool) Bodega::query()->whereKey($bodegaId)->value('stock_infinito');
@@ -38,7 +43,8 @@ final class ModoInventario
     }
 
     /**
-     * Si en esa bodega no se deja despachar más de lo que hay.
+     * Si en esa bodega no se deja despachar más de lo que hay (los productos
+     * con stock infinito nunca tienen límite: eso se ve producto por producto).
      */
     public static function controla(int $bodegaId): bool
     {

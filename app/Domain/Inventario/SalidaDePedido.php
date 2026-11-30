@@ -29,7 +29,8 @@ use App\Models\User;
  * en orden de producto y presentación para que dos despachos al mismo
  * tiempo bloqueen las existencias en el mismo orden.
  *
- * En una bodega con stock infinito no sale nada (ModoInventario).
+ * En una bodega con stock infinito no sale nada, y de los productos con
+ * stock infinito tampoco (ni se abren sus cajas): ModoInventario.
  */
 final class SalidaDePedido
 {
@@ -51,8 +52,11 @@ final class SalidaDePedido
 
         $pedido->loadMissing(['items.presentacion.unidadMedida', 'items.producto']);
 
-        $this->abrir($pedido, $abrir, $usuario);
-        $this->abrirSiNoAlcanzan($pedido, $usuario, $antes);
+        // Los productos con stock infinito no se mueven.
+        $infinitos = $pedido->items->filter(fn (PedidoItem $item): bool => $item->producto->stock_infinito)->pluck('producto_id')->map(fn (mixed $id): int => (int) $id)->values()->all();
+
+        $this->abrir($pedido, $abrir, $usuario, $infinitos);
+        $this->abrirSiNoAlcanzan($pedido, $usuario, $antes, $infinitos);
 
         $ahora = self::porPresentacion($pedido);
         $ids = array_unique([...array_keys($antes), ...array_keys($ahora)]);
@@ -65,7 +69,7 @@ final class SalidaDePedido
         foreach ($ids as $id) {
             $sale = ($ahora[$id] ?? 0) - ($antes[$id] ?? 0);
 
-            if ($sale === 0 || ! isset($presentaciones[$id])) {
+            if ($sale === 0 || ! isset($presentaciones[$id]) || in_array($presentaciones[$id]->producto_id, $infinitos, true)) {
                 continue;
             }
 
@@ -133,11 +137,12 @@ final class SalidaDePedido
 
     /**
      * Abre las cajas que dijo quien despacha: solo de productos del pedido y
-     * que sean cajas (no la base).
+     * que sean cajas (no la base). Las de los productos con stock infinito no.
      *
      * @param array<int, int> $abrir
+     * @param list<int> $infinitos productos con stock infinito
      */
-    private function abrir(Pedido $pedido, array $abrir, User $usuario): void
+    private function abrir(Pedido $pedido, array $abrir, User $usuario, array $infinitos): void
     {
         $abrir = array_filter($abrir, fn (int $cajas): bool => $cajas > 0);
 
@@ -157,6 +162,10 @@ final class SalidaDePedido
                 throw new ReglaNegocioException("{$caja->producto->descripcion} no va en el pedido {$pedido->numero}: no se abren sus cajas.");
             }
 
+            if (in_array($caja->producto_id, $infinitos, true)) {
+                continue;
+            }
+
             $this->abrirCaja->ejecutar($pedido->bodega_id, $caja, $abrir[$caja->id], $usuario, $pedido->id, "PEDIDO {$pedido->numero}: SE ABREN {$abrir[$caja->id]} {$caja->sigla()}");
         }
     }
@@ -171,15 +180,16 @@ final class SalidaDePedido
      * (sin controlar existencias, las sueltas quedan en negativo).
      *
      * @param array<int, int> $antes lo que ya había salido por presentación (al corregir)
+     * @param list<int> $infinitos productos con stock infinito (no se abren)
      */
-    private function abrirSiNoAlcanzan(Pedido $pedido, User $usuario, array $antes): void
+    private function abrirSiNoAlcanzan(Pedido $pedido, User $usuario, array $antes, array $infinitos): void
     {
         $bases = [];
         $seCobran = [];
 
         /** @var PedidoItem $item */
         foreach ($pedido->items as $item) {
-            if ($item->presentacion->es_base && $item->cantidadFacturable() > 0) {
+            if ($item->presentacion->es_base && $item->cantidadFacturable() > 0 && ! in_array($item->producto_id, $infinitos, true)) {
                 $bases[$item->producto_id] = $item->presentacion;
 
                 if (! $item->bonificacion) {

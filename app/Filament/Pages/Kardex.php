@@ -13,6 +13,7 @@ use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Bodega;
 use App\Models\MovimientoInventario;
+use App\Models\Producto;
 use App\Models\User;
 use App\Support\Busqueda;
 use BackedEnum;
@@ -43,7 +44,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * Inventario → Kárdex: cada entrada y salida de cada producto en cada
  * bodega (compras, despachos, correcciones, devoluciones, órdenes de cambio,
  * cajas abiertas y conteos), con lo que quedó, el costo, de dónde vino y
- * quién. Arriba, qué bodegas están con stock infinito.
+ * quién. Arriba, qué bodegas y cuántos productos están con stock infinito.
  *
  * Para cargar el inventario la primera vez y para cuadrar (pedido del
  * cliente, 2026-11-30), el conteo de cada bodega se sube de un solo
@@ -103,6 +104,14 @@ class Kardex extends Page implements HasTable
     public function conStockInfinito(): array
     {
         return array_values(self::bodegas()->where('stock_infinito', true)->pluck('nombre')->all());
+    }
+
+    /**
+     * Cuántos productos activos tienen stock infinito (Productos y precios).
+     */
+    public function productosConStockInfinito(): int
+    {
+        return Producto::query()->activos()->where('stock_infinito', true)->count();
     }
 
     public function table(Table $table): Table

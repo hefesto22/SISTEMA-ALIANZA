@@ -31,8 +31,8 @@
     en la presentación más grande que alcanza. Si ya está en la lista,
     solo lo abre. Con "controlar existencias" encendido, lo que no tiene
     existencia no entra. Uno agregado se puede quitar; si se deja en 0 no se
-    agrega. En una bodega con stock infinito no se dice lo que hay ni lo que
-    falta (no se mueve nada): entra todo.
+    agrega. Con stock infinito (la bodega entera, o el producto: su "mueve"
+    viene apagado) no se dice lo que hay ni lo que falta: entra todo.
 
     El estado son las líneas del pedido más, sin id, las presentaciones que
     cada producto no trae (LineasPedido::datos); aquí se juntan por producto.
@@ -880,7 +880,7 @@
                     <button
                         type="button"
                         class="sp-resultado"
-                        x-bind:class="{ 'sp-agotado': ! infinito && n(p.hay_unidades) <= 0, 'sp-bloqueado': bloqueado(p) }"
+                        x-bind:class="{ 'sp-agotado': ! infinito && ! p.infinito && n(p.hay_unidades) <= 0, 'sp-bloqueado': bloqueado(p) }"
                         x-bind:aria-disabled="bloqueado(p)"
                         x-on:click="agregar(p)"
                     >
@@ -889,7 +889,7 @@
                             <span class="sp-resultado-meta" x-text="p.codigo + ' · ' + p.filas.map((fila) => fila.sigla).join(' · ')"></span>
                             <span class="sp-resultado-ya" x-show="enLista(p)">Ya está en la lista: tocar para verlo</span>
                         </span>
-                        <span class="sp-resultado-hay" x-show="! infinito" x-bind:class="{ 'sp-hay-nada': n(p.hay_unidades) <= 0 }">
+                        <span class="sp-resultado-hay" x-show="! infinito && ! p.infinito" x-bind:class="{ 'sp-hay-nada': n(p.hay_unidades) <= 0 }">
                             <span x-text="n(p.hay_unidades) <= 0 ? 'Sin' : 'Hay'"></span>
                             <strong x-text="n(p.hay_unidades) <= 0 ? 'existencia' : p.hay"></strong>
                         </span>

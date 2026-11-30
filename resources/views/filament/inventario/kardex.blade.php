@@ -1,10 +1,11 @@
 {{--
     Inventario → Kárdex (App\Filament\Pages\Kardex): arriba, si hay bodegas
-    con stock infinito, el aviso; abajo, cada entrada y salida. "Descargar
-    plantilla" y "Subir conteo" van arriba a la derecha.
+    o productos con stock infinito, el aviso; abajo, cada entrada y salida.
+    "Descargar plantilla" y "Subir conteo" van arriba a la derecha.
 --}}
 @php
     $infinitas = $this->conStockInfinito();
+    $productos = $this->productosConStockInfinito();
 @endphp
 
 <x-filament-panels::page>
@@ -17,12 +18,18 @@
         .dark .kx-aviso span { color: var(--gray-300); }
     </style>
 
-    @if ($infinitas !== [])
+    @if ($infinitas !== [] || $productos > 0)
         <div class="kx-aviso" role="note">
             {{ svg('heroicon-o-exclamation-triangle') }}
             <div>
-                <b>Con stock infinito: {{ implode(', ', $infinitas) }}.</b>
-                <span>Ahí se vende sin límite y las ventas no mueven la existencia; las compras y los conteos sí. Cuando suba su conteo, apáguelo en Administración → Bodegas.</span>
+                <b>
+                    Con stock infinito:
+                    {{ implode(' · ', array_filter([
+                        $infinitas === [] ? '' : (count($infinitas) === 1 ? 'la bodega ' : 'las bodegas ').implode(', ', $infinitas),
+                        $productos === 0 ? '' : ($productos === 1 ? '1 producto' : number_format($productos).' productos'),
+                    ])) }}.
+                </b>
+                <span>Se vende sin límite y sus ventas no mueven la existencia; las compras y los conteos sí. Cuando suba el conteo, apáguelo en Administración → Bodegas o en Productos y precios.</span>
             </div>
         </div>
     @endif

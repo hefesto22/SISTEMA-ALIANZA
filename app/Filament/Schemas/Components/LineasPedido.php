@@ -175,7 +175,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
 
         $productos = Producto::query()
             ->fromSub($conDisponible, 'productos')
-            ->orderByRaw('CASE WHEN existencia_bodega - apartado > 0 THEN 0 ELSE 1 END')
+            ->orderByRaw('CASE WHEN stock_infinito OR existencia_bodega - apartado > 0 THEN 0 ELSE 1 END')
             ->orderByRaw('CASE WHEN UPPER(codigo) = ? THEN 0 ELSE 1 END', [mb_strtoupper($buscar)])
             ->orderBy('descripcion')
             ->limit(25)
@@ -372,7 +372,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
             }
 
             // No se vende (o ya no en esa presentación, o sin precio) o, si se controla la existencia, ya no hay disponible.
-            if (! $item->producto->activo || ! self::seVende($item->presentacion) || ($controlar && $disponible < 1)) {
+            if (! $item->producto->activo || ! self::seVende($item->presentacion) || ($controlar && ! $item->producto->stock_infinito && $disponible < 1)) {
                 $fuera++;
 
                 continue;
@@ -439,7 +439,8 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
      * lo disponible en unidades base (lo de la bodega menos lo apartado en
      * otros pedidos pendientes); "hay_por", lo disponible de cada
      * presentación (una caja solo sale de sus cajas) y "hay_texto", eso
-     * mismo para leer: "2 CJ48 · 5 UN".
+     * mismo para leer: "2 CJ48 · 5 UN". "infinito": stock infinito (sin
+     * límite y sin decir lo que hay).
      *
      * @param list<int> $incluir presentaciones que salen aunque ya no se vendan (las que ya lleva el pedido)
      * @param array<int, int> $porPresentacion [presentacion_id => disponible en ella]
@@ -474,6 +475,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
             'descripcion'     => $producto->descripcion,
             'gravado'         => $producto->gravado,
             'activo'          => $producto->activo,
+            'infinito'        => $producto->stock_infinito,
             'presentaciones'  => $presentaciones,
             'base_sigla'      => $producto->presentacionBase()->sigla(),
             'mayor_sigla'     => $mayor?->sigla(),
@@ -587,7 +589,8 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
         foreach ($pide as $id => $unidades) {
             $producto = $productos->get($id);
 
-            if (! $producto instanceof Producto) {
+            // Los de stock infinito no tienen límite.
+            if (! $producto instanceof Producto || $producto->stock_infinito) {
                 continue;
             }
 

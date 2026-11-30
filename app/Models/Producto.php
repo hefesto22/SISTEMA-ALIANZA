@@ -46,6 +46,7 @@ use LogicException;
  * @property Carbon|null $precio_actualizado_at
  * @property int|null $precio_actualizado_por
  * @property bool $activo
+ * @property bool $stock_infinito se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (App\Domain\Inventario\ModoInventario)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Proveedor $proveedor
@@ -73,6 +74,12 @@ class Producto extends Model
         'gravado',
         'margen',
         'activo',
+        'stock_infinito',
+    ];
+
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'stock_infinito' => false,
     ];
 
     /**
@@ -86,6 +93,7 @@ class Producto extends Model
             'margen'                => 'float',
             'precio_actualizado_at' => 'datetime',
             'activo'                => 'boolean',
+            'stock_infinito'        => 'boolean',
         ];
     }
 

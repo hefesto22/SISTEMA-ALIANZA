@@ -381,15 +381,15 @@ final class RegistrarDevolucion
      */
     private function bodega(Devolucion $devolucion, Pedido $pedido, array $filas, User $usuario): void
     {
-        // Con stock infinito lo vendido no salió de la existencia: tampoco regresa.
+        // Con stock infinito (la bodega o el producto) lo vendido no salió de la existencia: tampoco regresa.
         if (ModoInventario::stockInfinito($pedido->bodega_id)) {
             return;
         }
 
         $nota = "DEVOLUCIÓN {$devolucion->numero} · PEDIDO {$pedido->numero}";
 
-        foreach ($filas as [, $presentacion, $buenas]) {
-            if ($buenas > 0) {
+        foreach ($filas as [$item, $presentacion, $buenas]) {
+            if ($buenas > 0 && ! $item->producto->stock_infinito) {
                 $this->mover->ejecutar($pedido->bodega_id, $presentacion, $buenas, TipoMovimiento::Devolucion, $usuario, pedidoId: $pedido->id, nota: $nota);
             }
         }

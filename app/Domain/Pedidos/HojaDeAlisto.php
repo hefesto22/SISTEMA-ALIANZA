@@ -127,7 +127,8 @@ final class HojaDeAlisto
                     $regalos[] = self::renglon($producto['producto'], $presentaciones, $producto['regalo'], $producto['paraRegalo'], $porId);
                 }
 
-                $falta = self::falta($producto, $presentaciones, $hay);
+                // Los de stock infinito nunca faltan.
+                $falta = $producto['producto']->stock_infinito ? null : self::falta($producto, $presentaciones, $hay);
 
                 if ($falta !== null) {
                     $faltan[] = $producto['producto']->descripcion.' ('.$falta.')';

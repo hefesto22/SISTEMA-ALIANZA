@@ -10,6 +10,7 @@ use App\Domain\Inventario\ModoInventario;
 use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
+use App\Domain\Pedidos\ValidarVarios;
 use App\Enums\EstadoPedido;
 use App\Enums\Rol;
 use App\Enums\TipoDevolucion;
@@ -18,6 +19,7 @@ use App\Exports\HojaReporte;
 use App\Filament\Pages\Kardex;
 use App\Filament\Resources\Bodegas\Pages\ManageBodegas;
 use App\Filament\Resources\Pedidos\Actions\LineasPedido;
+use App\Filament\Resources\Productos\Pages\ListProductos;
 use App\Models\Bodega;
 use App\Models\Cliente;
 use App\Models\Configuracion;
@@ -37,9 +39,9 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 /**
  * Inventario → Kárdex: los movimientos de cada bodega y el conteo subido de
  * un solo en Excel (la primera carga y los conteos para cuadrar). Y el stock
- * infinito de cada bodega: para facturar sin haber cargado el inventario, se
- * vende sin límite y lo vendido no mueve la existencia (las compras y los
- * conteos sí).
+ * infinito, de una bodega entera o de un producto: para facturar sin haber
+ * cargado el inventario, se vende sin límite y lo vendido no mueve la
+ * existencia (las compras y los conteos sí).
  *
  * El jabón (J1) viene en UN y CJ12.
  */
@@ -88,7 +90,7 @@ function pedidoDelKardex(Bodega $bodega, User $vendedor, array $lineas): Pedido
  * La plantilla de la bodega como se descarga, con «Contado» llenado en las
  * filas de esas presentaciones ([ID => lo contado]). Devuelve dónde quedó.
  *
- * @param array<int, int|string> $contado
+ * @param array<int, int|float|string> $contado
  */
 function plantillaContada(Bodega $bodega, User $usuario, array $contado): string
 {
@@ -164,6 +166,79 @@ test('con stock infinito se valida, se imprime y se devuelve sin inventario, aun
     expect($pedido->estado)->toBe(EstadoPedido::Impreso)
         ->and(MovimientoInventario::query()->count())->toBe(0)
         ->and(Existencia::en($this->bodega->id, $this->jabon->id))->toBe(0);
+});
+
+test('un producto con stock infinito se vende sin límite en cualquier bodega y no mueve su existencia; los demás del pedido sí', function (): void {
+    facturacionLista();
+    Configuracion::actual()->update(['controlar_existencias' => true, 'notas_credito' => false]);
+    $this->jabon->update(['stock_infinito' => true]);
+
+    $suave = Producto::factory()->precio(5.0, 7.0)->create(['codigo' => 'S1']);
+    $suaveUn = presentacion($suave);
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, $suaveUn, 10, $this->admin, 'conteo');
+
+    $pedido = pedidoDelKardex($this->bodega, $this->vendedor, [[$this->cj12, 2], [$this->un, 5], [$suaveUn, 3]]);
+    $filas = LineasPedido::datos($pedido, segunExistencia: true)['items'];
+
+    // Del jabón sale todo lo pedido y no se dice lo que hay; el suavizante sí mueve la bodega.
+    expect(array_column($filas, 'sale'))->toBe([2, 5, 3, 0])
+        ->and(array_column($filas, 'mueve'))->toBe([false, false, true, true]);
+
+    // Para "Validar los N": del jabón nunca falta; del suavizante sí, si no alcanza.
+    $otro = pedidoDelKardex($this->bodega, $this->vendedor, [[$this->cj12, 40], [$suaveUn, 50]]);
+    $faltan = ValidarVarios::queNoAlcanza([$otro->id]);
+
+    expect($faltan)->toHaveCount(1)
+        ->and($faltan[0])->toStartWith($suave->descripcion);
+
+    app(ValidarDespacho::class)->ejecutar($pedido, [], $this->encargado);
+    imprimir($pedido, $this->encargado);
+
+    $pedido = $pedido->fresh() ?? $pedido;
+    app(RegistrarDevolucion::class)->ejecutar($pedido, TipoDevolucion::Credito, [
+        $pedido->items()->where('presentacion_id', $this->un->id)->sole()->id => ['buenas' => 2],
+        $pedido->items()->where('presentacion_id', $suaveUn->id)->sole()->id  => ['buenas' => 1],
+    ], $this->encargado);
+
+    expect(MovimientoInventario::query()->where('pedido_id', $pedido->id)->orderBy('id')->get()->map(fn (MovimientoInventario $m): array => [$m->presentacion_id, $m->cantidad])->all())->toBe([[$suaveUn->id, -3], [$suaveUn->id, 1]])
+        ->and(Existencia::en($this->bodega->id, $this->jabon->id))->toBe(0)
+        ->and(Existencia::de($this->bodega->id, $suaveUn->id))->toBe(8);
+
+    // En otra bodega, igual: sin inventario se valida.
+    $deOtra = pedidoDelKardex($this->otra, User::factory()->create(['bodega_id' => $this->otra->id]), [[$this->cj12, 7]]);
+    app(ValidarDespacho::class)->ejecutar($deOtra, [], $this->admin);
+
+    expect($deOtra->fresh()?->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and(Existencia::en($this->otra->id, $this->jabon->id))->toBe(0);
+});
+
+test('en Productos y precios se enciende el stock infinito de un producto o de varios a la vez; el vendedor no lo ve', function (): void {
+    $suave = Producto::factory()->precio(5.0, 7.0)->create();
+    $this->actingAs($this->encargado);
+
+    Livewire::test(ListProductos::class)
+        ->assertTableColumnVisible('stock_infinito')
+        ->call('updateTableColumnState', 'stock_infinito', (string) $this->jabon->getKey(), true)
+        ->assertNotified('Stock infinito: '.$this->jabon->descripcion);
+
+    expect([$this->jabon->fresh()?->stock_infinito, $suave->fresh()?->stock_infinito])->toBe([true, false]);
+
+    Livewire::test(ListProductos::class)
+        ->callTableBulkAction('ponerStockInfinito', [$this->jabon, $suave])
+        ->assertNotified('1 producto con stock infinito');
+
+    expect($suave->fresh()?->stock_infinito)->toBeTrue();
+
+    Livewire::test(ListProductos::class)
+        ->callTableBulkAction('quitarStockInfinito', [$this->jabon, $suave])
+        ->assertNotified('2 productos vuelven a descontar');
+
+    expect([$this->jabon->fresh()?->stock_infinito, $suave->fresh()?->stock_infinito])->toBe([false, false]);
+
+    $this->actingAs($this->vendedor);
+
+    Livewire::test(ListProductos::class)
+        ->assertTableColumnHidden('stock_infinito');
 });
 
 test('con stock infinito la compra y el conteo sí mueven la existencia; al apagarlo vuelve a controlar y a descontar', function (): void {
@@ -250,7 +325,7 @@ test('el encargado revisa y guarda el conteo de su bodega desde el kárdex', fun
 
     Livewire::test(Kardex::class)
         ->mountAction('confirmarConteo', ['archivo' => 'conteos/conteo.xlsx', 'bodega' => $this->bodega->id, 'nota' => 'INVENTARIO INICIAL'])
-        ->assertSee('Cambian')
+        ->assertMountedActionModalSee(['Cambian', $this->jabon->descripcion])
         ->callMountedAction()
         ->assertNotified('Conteo guardado: cambiaron 2');
 
