@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pedidos\Actions;
 
 use App\Domain\Cargas\HojaDeCarga;
+use App\Domain\Devoluciones\OrdenesDeCambio;
 use App\Domain\Devoluciones\RegistrarDevolucion;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Enums\EntregaFactura;
@@ -17,6 +18,7 @@ use App\Models\CargaFactura;
 use App\Models\Configuracion;
 use App\Models\Devolucion;
 use App\Models\Pedido;
+use App\Models\Reposicion;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
@@ -32,6 +34,7 @@ use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View as ViewContract;
+use Livewire\Component;
 
 /**
  * "Devolución" en un pedido ya entregado (impreso), en tres pasos:
@@ -46,6 +49,11 @@ use Illuminate\Contracts\View\View as ViewContract;
  *     cambió del camión (solo al devolver: no queda nada pendiente; al
  *     cliente al que al final le faltó se le registra el faltante) o su
  *     dinero (crédito, con nota de crédito si está encendida).
+ *
+ * La orden de cambio se imprime de una vez al registrar: así el conductor
+ * sabe qué llevarle. Impresa, al cargar el próximo camión de su ruta va
+ * marcada sola y sale en la hoja de carga ("Cambios que lleva"), con la
+ * firma del cliente al recibir.
  *
  * Lo hace RegistrarDevolucion.
  *
@@ -182,12 +190,12 @@ final class DevolucionAction
                             self::DEL_CAMION               => 'Ya se le cambió del camión',
                             TipoDevolucion::Credito->value => 'Su dinero',
                         ])
-                    ->descriptions(fn (): array => [
-                        TipoDevolucion::Cambio->value  => 'Sale una orden de cambio para imprimir y subir al camión. La factura no cambia.',
-                        self::DEL_CAMION               => 'Ya lo recibió: no queda nada pendiente.',
+                    ->descriptions(fn (?Pedido $record): array => [
+                        TipoDevolucion::Cambio->value  => 'Se imprime una orden de cambio. En el próximo camión '.self::deSuRuta($record).' va sola en la hoja del conductor, y el cliente firma al recibir. La factura no cambia.',
+                        self::DEL_CAMION               => 'El conductor se lo cambió ahí mismo con lo que llevaba. No queda nada pendiente.',
                         TipoDevolucion::Credito->value => Configuracion::actual()->notas_credito
-                            ? 'Nota de crédito por lo que pagó.'
-                            : 'Crédito interno por lo que pagó.',
+                            ? 'Nota de crédito por lo que pagó: paga menos.'
+                            : 'Crédito interno por lo que pagó: paga menos.',
                     ])
                     ->extraAttributes(['class' => 'dev-tarjetas'])
                     ->required()
@@ -198,7 +206,7 @@ final class DevolucionAction
                     ->placeholder(fn (Get $get): string => $get('que') === self::FALTO ? 'Si no escribe nada, queda el porqué de arriba' : 'Ej. venían golpeados')
                     ->maxLength(200),
             ])
-            ->action(function (array $data, Pedido $record): void {
+            ->action(function (array $data, Pedido $record, Component $livewire): void {
                 $usuario = Acceso::usuario();
 
                 if ($usuario === null) {
@@ -247,14 +255,21 @@ final class DevolucionAction
                     return;
                 }
 
+                // La orden de cambio se imprime de una vez: así el conductor sabe qué llevarle.
+                $orden = $devolucion->reposicion;
+
+                if ($orden instanceof Reposicion && app(OrdenesDeCambio::class)->imprimir([$orden->id], $usuario) !== []) {
+                    $livewire->dispatch(ImprimirPedidoAction::EVENTO, url: route('cambios.imprimir', ['ids' => (string) $orden->id]));
+                }
+
                 Notification::make()
                     ->title(($falto ? 'Faltante ' : 'Devolución ').$devolucion->numero.' registrada')
                     ->body(match (true) {
                         $devolucion->conNota()                        => "Nota de crédito N° {$devolucion->nota_numero} por ".lempiras($devolucion->total).'.',
                         $devolucion->tipo === TipoDevolucion::Credito => 'Crédito interno por '.lempiras($devolucion->total).'.',
                         $delCamion                                    => 'Ya se le dio del camión. Al cliente al que al final le falte, regístrelo en su factura con «Le faltó producto».',
-                        $falto                                        => "Orden de cambio {$devolucion->reposicion?->numero} con lo que le faltó: imprímala en Pedidos → Por imprimir; impresa, se sube a la próxima carga.",
-                        default                                       => "Orden de cambio {$devolucion->reposicion?->numero}: imprímala en Pedidos → Por imprimir; impresa, se sube a la próxima carga.",
+                        $orden instanceof Reposicion                  => "Orden de cambio {$orden->numero}".($falto ? ' con lo que le faltó' : '').' enviada a imprimir. En el próximo camión '.self::deSuRuta($record).' va marcada sola y sale en la hoja de carga del conductor; el cliente firma al recibir.',
+                        default                                       => 'Registrada.',
                     })
                     ->success()
                     ->actions([
@@ -265,6 +280,19 @@ final class DevolucionAction
                     ->persistent()
                     ->send();
             });
+    }
+
+    /**
+     * "de la ruta COP-3" (o, sin ruta, "del vendedor ANA"): a quién le toca
+     * llevar el cambio.
+     */
+    private static function deSuRuta(?Pedido $pedido): string
+    {
+        return match (true) {
+            $pedido === null       => 'de su ruta',
+            $pedido->ruta !== null => 'de la ruta '.$pedido->ruta->codigo(),
+            default                => 'del vendedor '.$pedido->vendedor->name,
+        };
     }
 
     /**

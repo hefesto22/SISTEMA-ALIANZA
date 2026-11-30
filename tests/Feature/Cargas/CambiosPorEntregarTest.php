@@ -274,6 +274,7 @@ test('en la ruta, a uno se le cambia con lo del camión y al que al final le fal
         ->assertNotified();
 
     // A la Roca, al final, le faltó 1 (se le dio a la Bendición): se le lleva en la próxima carga.
+    // Su orden de cambio se imprime de una vez (así el conductor sabe qué llevarle).
     Livewire::test(ViewPedido::class, ['record' => $roca->getRouteKey()])
         ->callAction('devolucion', data: [
             'que'    => DevolucionAction::FALTO,
@@ -282,6 +283,7 @@ test('en la ruta, a uno se le cambia con lo del camión y al que al final le fal
             'lineas' => [['id' => $roca->items()->sole()->id, 'un' => 1]],
         ])
         ->assertHasNoActionErrors()
+        ->assertDispatched(ImprimirPedidoAction::EVENTO)
         ->assertNotified();
 
     $undoRepeaterFake();
@@ -292,16 +294,15 @@ test('en la ruta, a uno se le cambia con lo del camión y al que al final le fal
         ->and($faltante->motivo)->toBe('LE FALTÓ: SE LE DIO A OTRO CLIENTE EN UN CAMBIO')
         ->and(Devolucion::query()->where('pedido_id', $bendicion->id)->sole()->del_camion)->toBeTrue();
 
-    // La orden de cambio sale en Pedidos → Por imprimir; al imprimirla pasa a Impreso (por cargar).
+    // Ya impresa: no queda en Pedidos → Por imprimir, sino en Impreso, por cargar (ahí se reimprime).
+    expect($cambio->fresh()?->estaImpresa())->toBeTrue()
+        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_IMPRIMIR)->exists())->toBeFalse();
+
     Livewire::test(ListPedidos::class)
-        ->set('activeTab', EstadoPedido::PorImprimir->value)
-        ->assertSee('Órdenes de cambio por imprimir')
-        ->assertSee((string) $cambio->numero)
+        ->set('activeTab', EstadoPedido::Impreso->value)
         ->callAction('imprimirCambios', arguments: ['ids' => [$cambio->id]])
         ->assertDispatched(ImprimirPedidoAction::EVENTO)
         ->assertNotified('Orden de cambio enviada a imprimir');
-
-    expect($cambio->fresh()?->estaImpresa())->toBeTrue();
 
     $this->get(route('cambios.imprimir', ['ids' => $cambio->id]))
         ->assertOk()
@@ -378,8 +379,9 @@ test('la devolución se registra desde la carga, por factura: en Ver carga y en 
 
     $cambio = Reposicion::query()->sole();
 
-    expect([$cambio->devolucion->carga_id, $cambio->cliente_id, $cambio->estaImpresa()])->toBe([$carga->id, $bendicion->cliente_id, false])
-        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_IMPRIMIR)->modelKeys())->toBe([$cambio->id]);
+    // Su orden de cambio se imprimió al registrarla: queda por cargar.
+    expect([$cambio->devolucion->carga_id, $cambio->cliente_id, $cambio->estaImpresa()])->toBe([$carga->id, $bendicion->cliente_id, true])
+        ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_CARGAR)->modelKeys())->toBe([$cambio->id]);
 
     Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
         ->assertSee('Devolución: '.$cambio->devolucion->numero.' · Cambio');
