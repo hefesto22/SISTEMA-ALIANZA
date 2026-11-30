@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Devoluciones;
 
 use App\Domain\Inventario\AbrirSiFaltan;
+use App\Domain\Inventario\ModoInventario;
 use App\Domain\Inventario\MoverExistencia;
 use App\Enums\AccionBitacora;
 use App\Enums\EntregaFactura;
@@ -153,6 +154,11 @@ final class Reposiciones
      */
     private function mover(Reposicion $reposicion, int $signo, User $usuario, string $detalle): void
     {
+        // Con stock infinito lo del cambio no mueve la existencia.
+        if (ModoInventario::stockInfinito($reposicion->bodega_id)) {
+            return;
+        }
+
         $devolucion = $reposicion->devolucion;
         $nota = mb_strtoupper("Cambio {$devolucion->numero} · para {$reposicion->cliente->nombre} · {$detalle}");
 

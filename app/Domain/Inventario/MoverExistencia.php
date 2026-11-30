@@ -6,7 +6,6 @@ namespace App\Domain\Inventario;
 
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Enums\TipoMovimiento;
-use App\Models\Configuracion;
 use App\Models\Existencia;
 use App\Models\MovimientoInventario;
 use App\Models\Presentacion;
@@ -17,8 +16,9 @@ use App\Models\User;
  * bodega: suma o resta (en esa presentación: 2 = dos CJ48) y deja el
  * renglón en el kárdex con lo que quedó y su costo.
  *
- * Con "controlar existencias" encendido (Configuración) no deja que una
- * salida deje la bodega en negativo.
+ * Con "No despachar más de lo que hay" encendido (Configuración) no deja
+ * que una salida deje la bodega en negativo, salvo en una bodega con stock
+ * infinito (ModoInventario; ahí lo de las ventas ni siquiera llega aquí).
  *
  * Se llama dentro de una transacción: bloquea la fila de la existencia para
  * que dos despachos o compras al mismo tiempo no se pisen.
@@ -43,7 +43,7 @@ final class MoverExistencia
         $existencia = self::bloquear($bodegaId, $presentacion);
         $queda = $existencia->cantidad + $cantidad;
 
-        if ($cantidad < 0 && $queda < 0 && Configuracion::actual()->controlar_existencias) {
+        if ($cantidad < 0 && $queda < 0 && ModoInventario::controla($bodegaId)) {
             throw new ReglaNegocioException(sprintf(
                 'No alcanza %s en %s: hay %d y salen %d.',
                 $presentacion->producto->etiqueta(),

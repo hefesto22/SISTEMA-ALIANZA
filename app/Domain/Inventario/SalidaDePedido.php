@@ -28,6 +28,8 @@ use App\Models\User;
  * Un movimiento por presentación aunque venga en varias líneas. Se procesan
  * en orden de producto y presentación para que dos despachos al mismo
  * tiempo bloqueen las existencias en el mismo orden.
+ *
+ * En una bodega con stock infinito no sale nada (ModoInventario).
  */
 final class SalidaDePedido
 {
@@ -43,6 +45,10 @@ final class SalidaDePedido
      */
     public function ejecutar(Pedido $pedido, TipoMovimiento $tipo, User $usuario, array $antes = [], array $abrir = []): void
     {
+        if (ModoInventario::stockInfinito($pedido->bodega_id)) {
+            return;
+        }
+
         $pedido->loadMissing(['items.presentacion.unidadMedida', 'items.producto']);
 
         $this->abrir($pedido, $abrir, $usuario);

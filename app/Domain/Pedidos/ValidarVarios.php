@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Pedidos;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Inventario\ModoInventario;
 use App\Enums\EstadoPedido;
-use App\Models\Configuracion;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\User;
@@ -48,7 +48,6 @@ final class ValidarVarios
      */
     public function ejecutar(array $ids, User $usuario, bool $conLoQueHay = true, array $faltaron = []): PedidosValidados
     {
-        $controla = Configuracion::actual()->controlar_existencias;
         $validados = [];
         $incompletos = [];
         $pendientes = [];
@@ -93,7 +92,7 @@ final class ValidarVarios
 
                 continue;
             } catch (ReglaNegocioException $e) {
-                if (! $controla || ! $conLoQueHay) {
+                if (! ModoInventario::controla($bodega) || ! $conLoQueHay) {
                     $pendientes[$numero] = $e->getMessage();
 
                     continue;

@@ -1,0 +1,297 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Devoluciones\RegistrarDevolucion;
+use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Inventario\AjustarExistencia;
+use App\Domain\Inventario\ConteoDeInventario;
+use App\Domain\Inventario\ModoInventario;
+use App\Domain\Inventario\RegistrarCompra;
+use App\Domain\Pedidos\RecalcularPedido;
+use App\Domain\Pedidos\ValidarDespacho;
+use App\Enums\EstadoPedido;
+use App\Enums\Rol;
+use App\Enums\TipoDevolucion;
+use App\Enums\TipoMovimiento;
+use App\Exports\HojaReporte;
+use App\Filament\Pages\Kardex;
+use App\Filament\Resources\Bodegas\Pages\ManageBodegas;
+use App\Filament\Resources\Pedidos\Actions\LineasPedido;
+use App\Models\Bodega;
+use App\Models\Cliente;
+use App\Models\Configuracion;
+use App\Models\Existencia;
+use App\Models\MovimientoInventario;
+use App\Models\Pedido;
+use App\Models\Presentacion;
+use App\Models\Producto;
+use App\Models\User;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+
+/**
+ * Inventario → Kárdex: los movimientos de cada bodega y el conteo subido de
+ * un solo en Excel (la primera carga y los conteos para cuadrar). Y el stock
+ * infinito de cada bodega: para facturar sin haber cargado el inventario, se
+ * vende sin límite y lo vendido no mueve la existencia (las compras y los
+ * conteos sí).
+ *
+ * El jabón (J1) viene en UN y CJ12.
+ */
+beforeEach(function (): void {
+    Filament::setCurrentPanel('admin');
+
+    $this->bodega = Bodega::factory()->create(['codigo' => 'COP']);
+    $this->otra = Bodega::factory()->create(['codigo' => 'OCO']);
+
+    $this->admin = User::factory()->create();
+    $this->admin->assignRole(Rol::Administrador->value);
+
+    $this->encargado = User::factory()->create(['bodega_id' => $this->bodega->id]);
+    $this->encargado->assignRole(Rol::Bodega->value);
+
+    $this->vendedor = User::factory()->create(['bodega_id' => $this->bodega->id]);
+    $this->vendedor->assignRole(Rol::Vendedor->value);
+
+    $this->jabon = Producto::factory()->precio(8.0, 10.0)->create(['margen' => 0.20, 'codigo' => 'J1']);
+    $this->un = presentacion($this->jabon);
+    $this->cj12 = presentacion($this->jabon, 12);
+});
+
+/**
+ * Pedido pendiente de la bodega con [[presentación, cantidad], …] del jabón.
+ *
+ * @param list<array{0: Presentacion, 1: int}> $lineas
+ */
+function pedidoDelKardex(Bodega $bodega, User $vendedor, array $lineas): Pedido
+{
+    $pedido = Pedido::query()->create([
+        'bodega_id'   => $bodega->id,
+        'cliente_id'  => Cliente::factory()->create(['bodega_id' => $bodega->id])->id,
+        'vendedor_id' => $vendedor->id,
+        'fecha'       => now(),
+    ]);
+
+    foreach ($lineas as [$presentacion, $cantidad]) {
+        $pedido->items()->create(['producto_id' => $presentacion->producto_id, 'presentacion_id' => $presentacion->id, 'cantidad' => $cantidad]);
+    }
+
+    return app(RecalcularPedido::class)->ejecutar($pedido);
+}
+
+/**
+ * La plantilla de la bodega como se descarga, con «Contado» llenado en las
+ * filas de esas presentaciones ([ID => lo contado]). Devuelve dónde quedó.
+ *
+ * @param array<int, int|string> $contado
+ */
+function plantillaContada(Bodega $bodega, User $usuario, array $contado): string
+{
+    $ruta = tempnam(sys_get_temp_dir(), 'conteo').'.xlsx';
+    file_put_contents($ruta, Excel::raw(Kardex::hojaDePlantilla($bodega, $usuario), 'Xlsx'));
+
+    $libro = IOFactory::load($ruta);
+    $hoja = $libro->getActiveSheet();
+
+    for ($fila = 1; $fila <= $hoja->getHighestRow(); $fila++) {
+        $id = $hoja->getCell("A{$fila}")->getValue();
+
+        if (is_numeric($id) && array_key_exists((int) $id, $contado)) {
+            $hoja->setCellValue("H{$fila}", $contado[(int) $id]);
+        }
+    }
+
+    IOFactory::createWriter($libro, 'Xlsx')->save($ruta);
+
+    return $ruta;
+}
+
+/**
+ * Un Excel hecho aparte: los títulos y las filas que se den, desde A1.
+ *
+ * @param list<list<string|int|float|null>> $filas
+ */
+function excelAparte(array $filas): string
+{
+    $libro = new Spreadsheet;
+    $libro->getActiveSheet()->fromArray($filas, null, 'A1', true);
+    $ruta = tempnam(sys_get_temp_dir(), 'aparte').'.xlsx';
+    IOFactory::createWriter($libro, 'Xlsx')->save($ruta);
+
+    return $ruta;
+}
+
+test('administración enciende el stock infinito de cada bodega', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire::test(ManageBodegas::class)
+        ->callTableAction('edit', $this->bodega, data: ['stock_infinito' => true])
+        ->assertHasNoTableActionErrors();
+
+    expect($this->bodega->fresh()?->stock_infinito)->toBeTrue()
+        ->and($this->otra->fresh()?->stock_infinito)->toBeFalse()
+        ->and(ModoInventario::bodegas())->toBe([$this->bodega->id]);
+});
+
+test('con stock infinito se valida, se imprime y se devuelve sin inventario, aunque se controle la existencia, y no se mueve nada', function (): void {
+    facturacionLista();
+    Configuracion::actual()->update(['controlar_existencias' => true, 'notas_credito' => false]);
+    $this->bodega->update(['stock_infinito' => true]);
+
+    expect(ModoInventario::controla($this->bodega->id))->toBeFalse()
+        ->and(ModoInventario::controla($this->otra->id))->toBeTrue();
+
+    $pedido = pedidoDelKardex($this->bodega, $this->vendedor, [[$this->cj12, 2], [$this->un, 5]]);
+    $filas = LineasPedido::datos($pedido, segunExistencia: true)['items'];
+
+    // El modal de validar trae todo lo pedido y no dice lo que hay ni lo que falta.
+    expect(array_column($filas, 'sale'))->toBe([2, 5])
+        ->and(array_values(array_unique(array_column($filas, 'mueve'))))->toBe([false]);
+
+    app(ValidarDespacho::class)->ejecutar($pedido, [], $this->encargado);
+    imprimir($pedido, $this->encargado);
+
+    $pedido = $pedido->fresh() ?? $pedido;
+    app(RegistrarDevolucion::class)->ejecutar($pedido, TipoDevolucion::Credito, [
+        $pedido->items()->where('presentacion_id', $this->un->id)->sole()->id => ['buenas' => 2],
+    ], $this->encargado);
+
+    expect($pedido->estado)->toBe(EstadoPedido::Impreso)
+        ->and(MovimientoInventario::query()->count())->toBe(0)
+        ->and(Existencia::en($this->bodega->id, $this->jabon->id))->toBe(0);
+});
+
+test('con stock infinito la compra y el conteo sí mueven la existencia; al apagarlo vuelve a controlar y a descontar', function (): void {
+    Configuracion::actual()->update(['controlar_existencias' => true]);
+    $this->bodega->update(['stock_infinito' => true]);
+
+    app(RegistrarCompra::class)->ejecutar($this->bodega, $this->jabon->proveedor, [
+        ['producto_id' => $this->jabon->id, 'presentacion_id' => $this->cj12->id, 'cantidad' => 2, 'costo' => 110.4],
+    ], $this->admin);
+    app(ConteoDeInventario::class)->aplicar($this->bodega, [['presentacionId' => $this->un->id, 'contado' => 4, 'fila' => 7]], $this->admin, 'INVENTARIO INICIAL');
+
+    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([2, 4]);
+
+    $this->bodega->update(['stock_infinito' => false]);
+    $pedido = pedidoDelKardex($this->bodega, $this->vendedor, [[$this->cj12, 3]]);
+
+    expect(fn () => app(ValidarDespacho::class)->ejecutar($pedido, [], $this->encargado))->toThrow(ReglaNegocioException::class, 'No alcanza');
+
+    app(ValidarDespacho::class)->ejecutar($pedido->fresh() ?? $pedido, [$pedido->items()->sole()->id => 2], $this->encargado);
+
+    expect(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(0)
+        ->and(MovimientoInventario::query()->where('pedido_id', $pedido->id)->pluck('cantidad')->all())->toBe([-2]);
+});
+
+test('la plantilla trae cada presentación con lo del sistema; llena, solo cambia lo contado y queda en el kárdex', function (): void {
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, $this->un, 3, $this->admin, 'antes');
+
+    // La caja primero; «Contado» vacío.
+    expect(array_map(fn (array $fila): array => [$fila[0], $fila[1], $fila[4], $fila[5], $fila[6], $fila[7]], ConteoDeInventario::plantilla($this->bodega)))->toBe([
+        [$this->cj12->id, 'J1', 'CJ12', 12, 0, null],
+        [$this->un->id, 'J1', 'UN', 1, 3, null],
+    ]);
+
+    // Solo se contaron las cajas: las UN no se tocan.
+    $leido = ConteoDeInventario::leer(plantillaContada($this->bodega, $this->admin, [$this->cj12->id => 5]), $this->bodega);
+    $revision = ConteoDeInventario::revisar($this->bodega, $leido);
+
+    expect($leido)->toBe([['presentacionId' => $this->cj12->id, 'contado' => 5, 'fila' => 7]])
+        ->and([count($revision['cambios']), $revision['entran'], $revision['salen'], $revision['iguales']])->toBe([1, 1, 0, 0])
+        ->and($revision['cambios'][0])->toMatchArray(['codigo' => 'J1', 'sigla' => 'CJ12', 'sistema' => 0, 'contado' => 5, 'diferencia' => 5]);
+
+    expect(app(ConteoDeInventario::class)->aplicar($this->bodega, $leido, $this->encargado, 'INVENTARIO INICIAL'))->toBe(1)
+        ->and(app(ConteoDeInventario::class)->aplicar($this->bodega, $leido, $this->encargado, 'CONTEO'))->toBe(0);
+
+    $ajuste = MovimientoInventario::query()->latest('id')->firstOrFail();
+
+    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([5, 3])
+        ->and([$ajuste->tipo, $ajuste->cantidad, $ajuste->existencia, $ajuste->nota, $ajuste->user_id])->toBe([TipoMovimiento::Ajuste, 5, 5, 'INVENTARIO INICIAL', $this->encargado->id]);
+});
+
+test('un Excel hecho aparte se reconoce por código y presentación, sin importar tildes ni mayúsculas', function (): void {
+    $ruta = excelAparte([
+        ['Codigo', 'Descripcion', 'Presentacion', 'Contado'],
+        ['j1', 'JABON', 'cj12', 8],
+        ['J1', 'JABON', 'UN', '20'],
+        ['J1', 'JABON', 'UN', null],
+    ]);
+
+    expect(ConteoDeInventario::leer($ruta, $this->bodega))->toBe([
+        ['presentacionId' => $this->cj12->id, 'contado' => 8, 'fila' => 2],
+        ['presentacionId' => $this->un->id, 'contado' => 20, 'fila' => 3],
+    ]);
+});
+
+test('si algo del archivo no se entiende no se sube nada y dice qué fila', function (): void {
+    $leer = fn (string $ruta, ?Bodega $bodega = null): Closure => fn () => ConteoDeInventario::leer($ruta, $bodega ?? $this->bodega);
+
+    expect($leer(plantillaContada($this->bodega, $this->admin, [$this->cj12->id => 1]), $this->otra))->toThrow(ReglaNegocioException::class, 'es del conteo de la bodega COP')
+        ->and($leer(plantillaContada($this->bodega, $this->admin, [$this->cj12->id => -2, $this->un->id => 'doce'])))->toThrow(ReglaNegocioException::class, 'Fila 7: «-2» no es una cantidad')
+        ->and($leer(plantillaContada($this->bodega, $this->admin, [$this->un->id => 1.5])))->toThrow(ReglaNegocioException::class, '«1.5» no es una cantidad')
+        ->and($leer(plantillaContada($this->bodega, $this->admin, [])))->toThrow(ReglaNegocioException::class, 'no trae nada en «Contado»')
+        ->and($leer(excelAparte([['Producto', 'Cantidad'], ['JABON', 3]])))->toThrow(ReglaNegocioException::class, 'use la plantilla')
+        ->and($leer(excelAparte([['ID', 'Contado'], [999999, 3]])))->toThrow(ReglaNegocioException::class, 'Fila 2: no se encontró el producto')
+        ->and($leer(excelAparte([['ID', 'Contado'], [$this->un->id, 3], [$this->un->id, 4]])))->toThrow(ReglaNegocioException::class, 'Fila 3: esa presentación ya viene en la fila 2');
+
+    expect(MovimientoInventario::query()->count())->toBe(0);
+});
+
+test('el encargado revisa y guarda el conteo de su bodega desde el kárdex', function (): void {
+    Storage::fake('local');
+    Storage::disk('local')->put('conteos/conteo.xlsx', (string) file_get_contents(plantillaContada($this->bodega, $this->encargado, [$this->cj12->id => 2, $this->un->id => 7])));
+
+    $this->actingAs($this->encargado);
+
+    Livewire::test(Kardex::class)
+        ->mountAction('confirmarConteo', ['archivo' => 'conteos/conteo.xlsx', 'bodega' => $this->bodega->id, 'nota' => 'INVENTARIO INICIAL'])
+        ->assertSee('Cambian')
+        ->callMountedAction()
+        ->assertNotified('Conteo guardado: cambiaron 2');
+
+    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([2, 7])
+        ->and(Storage::disk('local')->exists('conteos/conteo.xlsx'))->toBeFalse();
+
+    // El de otra bodega no lo guarda.
+    Storage::disk('local')->put('conteos/otra.xlsx', (string) file_get_contents(plantillaContada($this->otra, $this->admin, [$this->cj12->id => 9])));
+
+    Livewire::test(Kardex::class)
+        ->callAction('confirmarConteo', arguments: ['archivo' => 'conteos/otra.xlsx', 'bodega' => $this->otra->id, 'nota' => 'CONTEO'])
+        ->assertNotified('No puede subir el conteo de esa bodega');
+
+    expect(Existencia::en($this->otra->id, $this->jabon->id))->toBe(0);
+});
+
+test('la plantilla se descarga por bodega', function (): void {
+    Excel::fake();
+    $this->actingAs($this->admin);
+
+    Livewire::test(Kardex::class)
+        ->callAction('plantilla', data: ['bodega_id' => $this->otra->id])
+        ->assertHasNoActionErrors();
+
+    Excel::assertDownloaded('conteo-oco-'.now()->format('Y-m-d').'.xlsx', fn (HojaReporte $hoja): bool => str_starts_with((string) ($hoja->array()[1][0] ?? ''), 'Bodega: OCO'));
+});
+
+test('el kárdex lo ven administración (todas las bodegas) y el encargado (la suya); el vendedor no', function (): void {
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, $this->un, 3, $this->admin, 'conteo');
+    app(AjustarExistencia::class)->ejecutar($this->otra->id, $this->un, 4, $this->admin, 'conteo');
+    [$mio, $otro] = MovimientoInventario::query()->orderBy('id')->get()->all();
+
+    $this->actingAs($this->encargado);
+    Livewire::test(Kardex::class)
+        ->assertOk()
+        ->assertCanSeeTableRecords([$mio])
+        ->assertCanNotSeeTableRecords([$otro]);
+
+    $this->actingAs($this->admin);
+    Livewire::test(Kardex::class)->assertCanSeeTableRecords([$mio, $otro]);
+
+    $this->actingAs($this->vendedor);
+    $this->get(Kardex::getUrl())->assertForbidden();
+});

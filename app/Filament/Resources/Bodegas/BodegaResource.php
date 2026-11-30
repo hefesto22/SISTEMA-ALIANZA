@@ -78,6 +78,11 @@ class BodegaResource extends Resource
                     ->maxLength(30),
                 Toggle::make('activa')
                     ->default(true),
+                Toggle::make('stock_infinito')
+                    ->label('Stock infinito')
+                    ->helperText('Para facturar aunque no se haya cargado el inventario de esta bodega: se vende y se despacha sin límite y las ventas no mueven la existencia. Las compras y los conteos (Inventario → Kárdex) sí. Apáguelo cuando suba su conteo.')
+                    ->default(false)
+                    ->columnSpanFull(),
                 Radio::make('formato_factura')
                     ->label('Impresora de facturas')
                     ->helperText('En qué papel salen las facturas de esta bodega. En la hoja abierta en otra pestaña se puede cambiar en el momento.')
@@ -119,6 +124,11 @@ class BodegaResource extends Resource
                 TextColumn::make('telefono')
                     ->label('Teléfono')
                     ->placeholder('—'),
+                TextColumn::make('stock_infinito')
+                    ->label('Inventario')
+                    ->badge()
+                    ->formatStateUsing(fn (bool $state): string => $state ? 'Stock infinito' : 'Con inventario')
+                    ->color(fn (bool $state): string => $state ? 'warning' : 'gray'),
                 IconColumn::make('activa')
                     ->boolean(),
             ])

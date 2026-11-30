@@ -246,6 +246,34 @@ test('en bodega no se vende lo ya vendido en preventa, aunque no se controlen ex
         ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(2);
 });
 
+test('con stock infinito la bodega vende sin límite y no descuenta nada', function (): void {
+    Configuracion::actual()->update(['controlar_existencias' => true]);
+    $this->bodega->update(['stock_infinito' => true]);
+
+    $this->actingAs($this->encargado);
+    $undoRepeaterFake = Repeater::fake();
+
+    // Hay 3 CJ12 y se venden 5.
+    Livewire::test(CreatePedido::class)
+        ->fillForm([
+            'cliente_id'  => $this->cliente->id,
+            'vendedor_id' => $this->encargado->id,
+            'fecha'       => now()->toDateString(),
+            'se_lo_lleva' => true,
+            'items'       => [['producto_id' => $this->jabon->id, 'presentacion_id' => $this->cj12->id, 'cantidad' => 5]],
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $undoRepeaterFake();
+
+    $venta = Pedido::query()->where('en_bodega', true)->sole();
+
+    expect($venta->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and($venta->items()->sole()->cantidad)->toBe(5)
+        ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(3);
+});
+
 test('el tope se pone en Usuarios, solo a los usuarios de bodega', function (): void {
     // Edita usuarios de cualquier rama.
     $superAdmin = User::factory()->create();

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Schemas\Components;
 
 use App\Domain\Inventario\Disponible;
+use App\Domain\Inventario\ModoInventario;
 use App\Domain\Pedidos\VentaEnBodega;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Promociones\UsoDePromociones;
@@ -47,7 +48,7 @@ use Livewire\Attributes\Renderless;
  * una venta en bodega (lo apartado en preventas no se vende otra vez en el
  * mostrador), lo que no tiene disponible se ve en el buscador pero no se
  * agrega, y no se pide (ni se guarda) más de lo disponible
- * (controlaDisponible()).
+ * (controlaDisponible()). En una bodega con stock infinito no hay límite.
  *
  * Promociones: las vigentes hoy en la bodega del pedido van arriba de la
  * lista para agregarlas de un toque (lo que pide la promoción y, si es con
@@ -525,10 +526,17 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
     /**
      * Si no se deja pedir más de lo disponible: con "controlar existencias"
      * encendido, o si el vendedor escogido vende en bodega (lo que ya se
-     * vendió en preventa no se vende otra vez en el mostrador).
+     * vendió en preventa no se vende otra vez en el mostrador). En una
+     * bodega con stock infinito, nunca.
      */
     public function controlaDisponible(): bool
     {
+        $bodega = $this->bodegaDelPedido();
+
+        if ($bodega !== null && ModoInventario::stockInfinito($bodega)) {
+            return false;
+        }
+
         return Configuracion::actual()->controlar_existencias || VentaEnBodega::esDe($this->makeGetUtility()('vendedor_id'));
     }
 

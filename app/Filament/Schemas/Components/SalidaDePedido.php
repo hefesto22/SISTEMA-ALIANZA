@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Filament\Schemas\Components;
 
 use App\Domain\Inventario\AbrirCaja;
+use App\Domain\Inventario\ModoInventario;
 use App\Domain\Pedidos\AjustarLineas;
 use App\Filament\Resources\Pedidos\Actions\LineasPedido;
+use App\Models\Configuracion;
 use App\Models\Pedido;
 use Closure;
 use Filament\Forms\Components\Field;
@@ -72,6 +74,27 @@ class SalidaDePedido extends Field
     public function esParaValidar(): bool
     {
         return (bool) $this->evaluate($this->paraValidar);
+    }
+
+    /**
+     * Si no se deja sacar más de lo que hay: con "controlar existencias" y la
+     * bodega del pedido sin stock infinito.
+     */
+    public function controlaExistencia(): bool
+    {
+        $pedido = $this->getRecord();
+
+        return $pedido instanceof Pedido ? ModoInventario::controla($pedido->bodega_id) : Configuracion::actual()->controlar_existencias;
+    }
+
+    /**
+     * La bodega del pedido tiene stock infinito: no se dice lo que hay.
+     */
+    public function stockInfinito(): bool
+    {
+        $pedido = $this->getRecord();
+
+        return $pedido instanceof Pedido && ModoInventario::stockInfinito($pedido->bodega_id);
     }
 
     /**

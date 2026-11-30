@@ -30,6 +30,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $municipio_id
  * @property string|null $telefono
  * @property FormatoFactura $formato_factura en qué papel imprime las facturas
+ * @property bool $stock_infinito se vende sin límite y las ventas no mueven su inventario (App\Domain\Inventario\ModoInventario)
  * @property bool $activa
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -53,6 +54,7 @@ class Bodega extends Model
         'municipio_id',
         'telefono',
         'formato_factura',
+        'stock_infinito',
         'activa',
     ];
 
@@ -64,6 +66,7 @@ class Bodega extends Model
         return [
             'activa'          => 'boolean',
             'formato_factura' => FormatoFactura::class,
+            'stock_infinito'  => 'boolean',
         ];
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Devoluciones;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Inventario\ModoInventario;
 use App\Domain\Inventario\MoverExistencia;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Enums\AccionBitacora;
@@ -380,6 +381,11 @@ final class RegistrarDevolucion
      */
     private function bodega(Devolucion $devolucion, Pedido $pedido, array $filas, User $usuario): void
     {
+        // Con stock infinito lo vendido no salió de la existencia: tampoco regresa.
+        if (ModoInventario::stockInfinito($pedido->bodega_id)) {
+            return;
+        }
+
         $nota = "DEVOLUCIÓN {$devolucion->numero} · PEDIDO {$pedido->numero}";
 
         foreach ($filas as [, $presentacion, $buenas]) {

@@ -24,7 +24,8 @@ use Illuminate\Database\Eloquent\Builder;
  *  - No se vende más de lo disponible (lo que hay menos lo apartado en
  *    preventas pendientes), aunque "controlar existencias" esté apagado:
  *    lo que ya se vendió en preventa no se vende otra vez en el mostrador
- *    (LineasPedido::controlaDisponible).
+ *    (LineasPedido::controlaDisponible). En una bodega con stock infinito
+ *    no hay límite y no sale nada (ModoInventario).
  *
  * Los vendedores de ruta no dan descuento.
  */

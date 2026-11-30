@@ -1,0 +1,423 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Pages;
+
+use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Inventario\ConteoDeInventario;
+use App\Domain\Precios\CalculadoraPrecio;
+use App\Enums\TipoMovimiento;
+use App\Exports\HojaReporte;
+use App\Filament\Resources\Productos\ProductoResource;
+use App\Filament\Support\Acceso;
+use App\Models\Bodega;
+use App\Models\MovimientoInventario;
+use App\Models\User;
+use App\Support\Busqueda;
+use BackedEnum;
+use Filament\Actions\Action;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Concerns\InteractsWithTable;
+use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Storage;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+/**
+ * Inventario → Kárdex: cada entrada y salida de cada producto en cada
+ * bodega (compras, despachos, correcciones, devoluciones, órdenes de cambio,
+ * cajas abiertas y conteos), con lo que quedó, el costo, de dónde vino y
+ * quién. Arriba, qué bodegas están con stock infinito.
+ *
+ * Para cargar el inventario la primera vez y para cuadrar (pedido del
+ * cliente, 2026-11-30), el conteo de cada bodega se sube de un solo
+ * (ConteoDeInventario):
+ *  - "Descargar plantilla": el Excel de la bodega con sus productos, lo
+ *    que dice el sistema y «Contado» vacío. Solo cantidades: los precios y
+ *    costos ya están en el catálogo.
+ *  - "Subir conteo": el archivo lleno; antes de guardar se ve qué cambia
+ *    (confirmarConteo) y al guardar cada presentación queda en lo contado
+ *    ("Ajuste por conteo" en el kárdex).
+ *
+ * Lo usan administración (escoge la bodega) y el encargado (la suya), con
+ * el permiso de ajustar existencias.
+ */
+class Kardex extends Page implements HasTable
+{
+    use InteractsWithTable;
+
+    protected string $view = 'filament.inventario.kardex';
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowsRightLeft;
+
+    protected static ?int $navigationSort = 2;
+
+    protected static ?string $slug = 'kardex';
+
+    public function getTitle(): string
+    {
+        return 'Kárdex';
+    }
+
+    public static function getNavigationLabel(): string
+    {
+        return 'Kárdex';
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        return 'Inventario';
+    }
+
+    public static function canAccess(): bool
+    {
+        return Acceso::puede('AjustarExistencia:Producto');
+    }
+
+    public function getSubheading(): string
+    {
+        return 'Cada entrada y salida de cada producto. Para cargar el inventario o cuadrarlo: descargue la plantilla de la bodega, llene «Contado» y súbala.';
+    }
+
+    /**
+     * Las bodegas con stock infinito que ve este usuario (para el aviso de arriba).
+     *
+     * @return list<string>
+     */
+    public function conStockInfinito(): array
+    {
+        return array_values(self::bodegas()->where('stock_infinito', true)->pluck('nombre')->all());
+    }
+
+    public function table(Table $table): Table
+    {
+        $usuario = Acceso::usuario();
+        $todas = $usuario?->veTodasLasBodegas() ?? false;
+        $verCostos = ProductoResource::puedeVerCostos();
+
+        return $table
+            ->query(fn (): Builder => MovimientoInventario::query()
+                ->when(! $todas, fn (Builder $q): Builder => $q->where('bodega_id', $usuario->bodega_id ?? 0))
+                ->with(['bodega', 'producto', 'presentacion.unidadMedida', 'compra', 'pedido', 'usuario']))
+            ->columns([
+                TextColumn::make('created_at')
+                    ->label('Fecha')
+                    ->dateTime('d/m/Y h:i a')
+                    ->sortable(),
+                TextColumn::make('bodega.nombre')
+                    ->label('Bodega')
+                    ->visible($todas),
+                TextColumn::make('producto.descripcion')
+                    ->label('Producto')
+                    ->description(fn (MovimientoInventario $record): string => (string) $record->producto->codigo)
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('producto', fn (Builder $p): Builder => Busqueda::en($p, ['productos.codigo', 'productos.descripcion'], $search)))
+                    ->wrap(),
+                TextColumn::make('tipo')
+                    ->badge(),
+                TextColumn::make('cantidad')
+                    ->label('Entró / salió')
+                    ->formatStateUsing(fn (int $state, MovimientoInventario $record): string => ($state > 0 ? '+' : '').$state.' '.$record->presentacion->sigla())
+                    ->color(fn (int $state): string => $state > 0 ? 'success' : 'danger')
+                    ->weight('semibold')
+                    ->alignEnd(),
+                TextColumn::make('existencia')
+                    ->label('Quedó')
+                    ->formatStateUsing(fn (int $state, MovimientoInventario $record): string => $state.' '.$record->presentacion->sigla())
+                    ->color(fn (int $state): ?string => $state < 0 ? 'danger' : null)
+                    ->alignEnd(),
+                TextColumn::make('costo_unidad')
+                    ->label('Costo')
+                    ->formatStateUsing(fn (float $state, MovimientoInventario $record): string => lempiras(CalculadoraPrecio::conIsv($state, $record->producto->gravado), 4))
+                    ->description(fn (MovimientoInventario $record): string => 'cada '.$record->presentacion->sigla())
+                    ->color('gray')
+                    ->alignEnd()
+                    ->visible($verCostos),
+                TextColumn::make('referencia')
+                    ->label('De')
+                    ->state(fn (MovimientoInventario $record): ?string => $record->compra->numero ?? $record->pedido->numero ?? null)
+                    ->placeholder('—'),
+                TextColumn::make('usuario.name')
+                    ->label('Quién')
+                    ->placeholder('Sistema'),
+                TextColumn::make('nota')
+                    ->placeholder('—')
+                    ->wrap()
+                    ->toggleable(isToggledHiddenByDefault: true),
+            ])
+            ->filters([
+                SelectFilter::make('bodega_id')
+                    ->label('Bodega')
+                    ->options(fn (): array => self::bodegas()->pluck('nombre', 'id')->all())
+                    ->visible($todas),
+                SelectFilter::make('tipo')
+                    ->options(TipoMovimiento::class)
+                    ->multiple(),
+                Filter::make('fecha')
+                    ->schema([
+                        DatePicker::make('desde')->label('Desde'),
+                        DatePicker::make('hasta')->label('Hasta'),
+                    ])
+                    ->columns(2)
+                    ->query(fn (Builder $query, array $data): Builder => $query
+                        ->when($data['desde'] ?? null, fn (Builder $q, mixed $fecha): Builder => $q->whereDate('created_at', '>=', $fecha))
+                        ->when($data['hasta'] ?? null, fn (Builder $q, mixed $fecha): Builder => $q->whereDate('created_at', '<=', $fecha))),
+            ])
+            ->defaultSort('id', 'desc')
+            ->emptyStateHeading('Todavía no hay movimientos')
+            ->emptyStateDescription('Las compras, los despachos y los conteos van quedando aquí. Para cargar el inventario, descargue la plantilla de la bodega y súbala con lo contado.');
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('plantilla')
+                ->label('Descargar plantilla')
+                ->icon(Heroicon::OutlinedArrowDownTray)
+                ->color('gray')
+                ->modalHeading('Plantilla de conteo')
+                ->modalDescription('Un Excel con los productos de la bodega y lo que dice el sistema de cada presentación. Llene «Contado» (a mano o en el Excel) y súbalo con «Subir conteo». Solo cantidades: los precios y los costos ya están en el catálogo.')
+                ->modalSubmitActionLabel('Descargar')
+                ->modalWidth(Width::Large)
+                ->schema(fn (): array => self::campoBodega())
+                ->action(function (array $data): ?BinaryFileResponse {
+                    $usuario = Acceso::usuario();
+                    $bodega = self::bodegaEscogida($data);
+
+                    if ($usuario === null || $bodega === null) {
+                        Notification::make()->title('Escoja la bodega')->danger()->send();
+
+                        return null;
+                    }
+
+                    return Excel::download(self::hojaDePlantilla($bodega, $usuario), 'conteo-'.mb_strtolower($bodega->codigo).'-'.now()->format('Y-m-d').'.xlsx');
+                }),
+            Action::make('subirConteo')
+                ->label('Subir conteo')
+                ->icon(Heroicon::OutlinedArrowUpTray)
+                ->modalHeading('Subir conteo')
+                ->modalDescription('El Excel de la plantilla con «Contado» lleno. Lo que se deje vacío no se toca. Antes de guardar se ve qué cambia.')
+                ->modalSubmitActionLabel('Revisar')
+                ->modalWidth(Width::Large)
+                ->schema(fn (): array => [
+                    ...self::campoBodega(),
+                    FileUpload::make('archivo')
+                        ->label('Archivo')
+                        ->disk('local')
+                        ->directory('conteos')
+                        // Algunos Excel (Google, LibreOffice) se reconocen como zip o sin tipo: lo revisa leer().
+                        ->acceptedFileTypes([
+                            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                            'application/vnd.ms-excel',
+                            'application/zip',
+                            'application/octet-stream',
+                            'text/csv',
+                            'text/plain',
+                        ])
+                        ->maxSize(10240)
+                        ->required(),
+                    Radio::make('motivo')
+                        ->label('Es')
+                        ->options(['INVENTARIO INICIAL' => 'Inventario inicial (la primera carga)', 'CONTEO' => 'Conteo para cuadrar'])
+                        ->default('CONTEO')
+                        ->required(),
+                    TextInput::make('nota')
+                        ->label('Nota (opcional)')
+                        ->maxLength(150),
+                ])
+                ->action(function (array $data): void {
+                    self::borrarViejos();
+                    $bodega = self::bodegaEscogida($data);
+                    $archivo = is_string($data['archivo'] ?? null) ? $data['archivo'] : null;
+
+                    if ($bodega === null || $archivo === null) {
+                        Notification::make()->title('Escoja la bodega y el archivo')->danger()->send();
+
+                        return;
+                    }
+
+                    try {
+                        ConteoDeInventario::leer(Storage::disk('local')->path($archivo), $bodega);
+                    } catch (ReglaNegocioException $e) {
+                        Storage::disk('local')->delete($archivo);
+                        Notification::make()->title('No se subió nada')->body($e->getMessage())->danger()->persistent()->send();
+
+                        return;
+                    }
+
+                    $nota = trim(((string) ($data['motivo'] ?? 'CONTEO')).(filled($data['nota'] ?? null) ? ' · '.trim((string) $data['nota']) : ''));
+
+                    $this->replaceMountedAction('confirmarConteo', ['archivo' => $archivo, 'bodega' => $bodega->id, 'nota' => $nota]);
+                }),
+        ];
+    }
+
+    /**
+     * El Excel de la plantilla de conteo de la bodega (ConteoDeInventario lee esas columnas).
+     */
+    public static function hojaDePlantilla(Bodega $bodega, User $usuario): HojaReporte
+    {
+        return new HojaReporte('Conteo', ConteoDeInventario::encabezado($bodega, $usuario), [
+            ConteoDeInventario::ID           => HojaReporte::ENTERO,
+            ConteoDeInventario::CODIGO       => HojaReporte::TEXTO,
+            'Producto'                       => HojaReporte::TEXTO,
+            'Proveedor'                      => HojaReporte::TEXTO,
+            ConteoDeInventario::PRESENTACION => HojaReporte::TEXTO,
+            'Trae (UN)'                      => HojaReporte::ENTERO,
+            'En el sistema'                  => HojaReporte::ENTERO,
+            ConteoDeInventario::CONTADO      => HojaReporte::ENTERO,
+        ], ConteoDeInventario::plantilla($bodega));
+    }
+
+    /**
+     * Lo que cambia con el conteo, antes de guardarlo (lo abre "Subir conteo").
+     */
+    public function confirmarConteoAction(): Action
+    {
+        return Action::make('confirmarConteo')
+            ->modalHeading(fn (array $arguments): string => 'Revisar conteo · '.(Bodega::query()->find((int) ($arguments['bodega'] ?? 0))->nombre ?? ''))
+            ->modalDescription('Así queda cada presentación con lo contado. Lo que no está en la lista no cambia.')
+            ->modalWidth(Width::FiveExtraLarge)
+            ->modalSubmitActionLabel('Guardar conteo')
+            ->modalContent(function (array $arguments): ?View {
+                $bodega = Bodega::query()->find((int) ($arguments['bodega'] ?? 0));
+
+                // De otra bodega o sin el archivo, nada que mostrar: al guardar dice por qué.
+                if ($bodega === null || ! self::puedeEn($bodega->id)) {
+                    return null;
+                }
+
+                try {
+                    $revision = ConteoDeInventario::revisar($bodega, ConteoDeInventario::leer(self::ruta($arguments), $bodega));
+                } catch (ReglaNegocioException) {
+                    return null;
+                }
+
+                return view('filament.inventario.revisar-conteo', ['bodega' => $bodega, 'revision' => $revision]);
+            })
+            ->action(function (array $arguments): void {
+                $usuario = Acceso::usuario();
+                $bodega = Bodega::query()->find((int) ($arguments['bodega'] ?? 0));
+                $archivo = (string) ($arguments['archivo'] ?? '');
+
+                if ($usuario === null || $bodega === null || ! self::puedeEn($bodega->id)) {
+                    Notification::make()->title('No puede subir el conteo de esa bodega')->danger()->send();
+
+                    return;
+                }
+
+                try {
+                    $cambiaron = app(ConteoDeInventario::class)->aplicar($bodega, ConteoDeInventario::leer(self::ruta($arguments), $bodega), $usuario, (string) ($arguments['nota'] ?? 'CONTEO'));
+                } catch (ReglaNegocioException $e) {
+                    Notification::make()->title('No se guardó el conteo')->body($e->getMessage())->danger()->persistent()->send();
+
+                    return;
+                }
+
+                Storage::disk('local')->delete($archivo);
+
+                Notification::make()
+                    ->title($cambiaron === 0 ? 'No cambió nada: ya estaba así' : "Conteo guardado: cambiaron {$cambiaron}")
+                    ->body("{$bodega->nombre}. Cada cambio quedó en el kárdex como ajuste por conteo.")
+                    ->success()
+                    ->send();
+            });
+    }
+
+    /**
+     * Las bodegas que ve este usuario: administración, todas las activas; el encargado, la suya.
+     *
+     * @return Collection<int, Bodega>
+     */
+    private static function bodegas(): Collection
+    {
+        $usuario = Acceso::usuario();
+
+        return Bodega::query()
+            ->activas()
+            ->when(! ($usuario?->veTodasLasBodegas() ?? false), fn (Builder $q): Builder => $q->whereKey($usuario->bodega_id ?? 0))
+            ->orderBy('nombre')
+            ->get();
+    }
+
+    /**
+     * La bodega: administración la escoge; el encargado, la suya (sin campo).
+     *
+     * @return list<Select>
+     */
+    private static function campoBodega(): array
+    {
+        if (! Acceso::veTodo()) {
+            return [];
+        }
+
+        return [
+            Select::make('bodega_id')
+                ->label('Bodega')
+                ->options(fn (): array => self::bodegas()->pluck('nombre', 'id')->all())
+                ->required(),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private static function bodegaEscogida(array $data): ?Bodega
+    {
+        $id = Acceso::veTodo() ? (int) ($data['bodega_id'] ?? 0) : (int) (Acceso::usuario()->bodega_id ?? 0);
+
+        return self::puedeEn($id) ? Bodega::query()->find($id) : null;
+    }
+
+    private static function puedeEn(int $bodegaId): bool
+    {
+        return $bodegaId > 0 && self::bodegas()->contains('id', $bodegaId);
+    }
+
+    /**
+     * Dónde quedó el archivo subido (solo dentro de la carpeta de conteos).
+     *
+     * @param array<string, mixed> $arguments
+     *
+     * @throws ReglaNegocioException
+     */
+    private static function ruta(array $arguments): string
+    {
+        $archivo = (string) ($arguments['archivo'] ?? '');
+
+        if (! str_starts_with($archivo, 'conteos/') || str_contains($archivo, '..') || ! Storage::disk('local')->exists($archivo)) {
+            throw new ReglaNegocioException('El archivo ya no está: vuelva a subirlo.');
+        }
+
+        return Storage::disk('local')->path($archivo);
+    }
+
+    /**
+     * Los archivos de conteos que se subieron y no se guardaron (se cerró la revisión), de más de un día.
+     */
+    private static function borrarViejos(): void
+    {
+        $disco = Storage::disk('local');
+
+        foreach ($disco->files('conteos') as $archivo) {
+            if ($disco->lastModified($archivo) < now()->subDay()->getTimestamp()) {
+                $disco->delete($archivo);
+            }
+        }
+    }
+}

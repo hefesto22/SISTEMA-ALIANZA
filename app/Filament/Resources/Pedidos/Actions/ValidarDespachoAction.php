@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pedidos\Actions;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Inventario\ModoInventario;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Enums\PrecioAlDespachar;
 use App\Filament\Support\Acceso;
@@ -35,7 +36,7 @@ final class ValidarDespachoAction
             ->color('success')
             ->authorize('validar')
             ->modalHeading(fn (Pedido $record): string => "Validar · {$record->numero} · {$record->cliente->nombre}")
-            ->modalDescription(fn (): string => self::descripcion())
+            ->modalDescription(fn (Pedido $record): string => self::descripcion($record))
             ->modalWidth(Width::FourExtraLarge)
             ->modalSubmitActionLabel('Validar')
             ->fillForm(fn (Pedido $record): array => LineasPedido::datos($record, segunExistencia: true))
@@ -66,7 +67,7 @@ final class ValidarDespachoAction
             });
     }
 
-    private static function descripcion(): string
+    private static function descripcion(Pedido $pedido): string
     {
         $configuracion = Configuracion::actual();
 
@@ -74,10 +75,14 @@ final class ValidarDespachoAction
             ? 'Se cobra el precio del pedido (el de hoy si quedaría bajo el costo)'
             : 'Se cobran los precios de hoy';
 
-        $existencia = $configuracion->controlar_existencias
+        $existencia = ModoInventario::controla($pedido->bodega_id)
             ? ' Ya viene ajustado a lo que hay.'
             : '';
 
-        return "Revise lo que sale de cada producto; si algo no hay o no alcanza, cámbielo ahí mismo con − y + o «No hay».{$existencia} {$precio}. Al validar se descuenta de la bodega y el pedido pasa a Validado (listo para imprimir).";
+        $descuenta = ModoInventario::stockInfinito($pedido->bodega_id)
+            ? 'La bodega está con stock infinito: no se descuenta nada'
+            : 'Al validar se descuenta de la bodega';
+
+        return "Revise lo que sale de cada producto; si algo no hay o no alcanza, cámbielo ahí mismo con − y + o «No hay».{$existencia} {$precio}. {$descuenta} y el pedido pasa a Validado (listo para imprimir).";
     }
 }

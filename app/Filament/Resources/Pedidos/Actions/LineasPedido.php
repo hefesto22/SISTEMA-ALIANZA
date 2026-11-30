@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pedidos\Actions;
 
 use App\Domain\Inventario\Disponible;
+use App\Domain\Inventario\ModoInventario;
 use App\Domain\Inventario\SalidaDePedido as SalidaDeBodega;
 use App\Domain\Pedidos\LoQueAlcanza;
 use App\Filament\Schemas\Components\SalidaDePedido;
-use App\Models\Configuracion;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Presentacion;
@@ -105,7 +105,7 @@ final class LineasPedido
             $sale[$item->id] = $item->cantidadFacturable();
         }
 
-        if ($segunExistencia && Configuracion::actual()->controlar_existencias) {
+        if ($segunExistencia && ModoInventario::controla($pedido->bodega_id)) {
             $sale = LoQueAlcanza::deLasLineas(array_values($items->all()), $sale, $existencias);
         }
 
@@ -232,12 +232,17 @@ final class LineasPedido
      * kárdex sin los regalos de las promociones: esos no van en las filas
      * (salen solos), así que si de un producto salió 6 + 1 de regalo y se
      * deja en 6, no "regresa" nada. Los validados antes de que hubiera
-     * inventario no sacaron nada y corregirlos no mueve la existencia.
+     * inventario no sacaron nada y corregirlos no mueve la existencia. En
+     * una bodega con stock infinito no se mueve nada (ni se dice lo que hay).
      *
      * @return array{0: bool, 1: array<int, int>}
      */
     private static function movimiento(Pedido $pedido): array
     {
+        if (ModoInventario::stockInfinito($pedido->bodega_id)) {
+            return [false, []];
+        }
+
         $mueve = ! $pedido->estaValidado() || SalidaDeBodega::yaSalio($pedido);
 
         if (! $pedido->estaValidado() || ! $mueve) {

@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Pedidos\Actions;
 
+use App\Domain\Inventario\ModoInventario;
 use App\Domain\Pedidos\HojaDeAlisto;
 use App\Domain\Pedidos\PedidosValidados;
 use App\Domain\Pedidos\ValidarVarios;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
 use App\Filament\Support\Acceso;
-use App\Models\Configuracion;
 use App\Models\Pedido;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
@@ -82,9 +82,11 @@ final class ValidarVariosAction
      */
     public static function schema(array $ids): array
     {
-        $controla = Configuracion::actual()->controlar_existencias;
         $hoja = HojaDeAlisto::datos($ids);
-        $faltan = $controla ? ValidarVarios::noAlcanzanEn($hoja) : [];
+        // Solo las bodegas que controlan lo que hay (no las de stock infinito).
+        $controladas = array_values(array_filter($hoja, fn (array $bodega): bool => ModoInventario::controla($bodega['bodegaId'])));
+        $controla = $controladas !== [];
+        $faltan = ValidarVarios::noAlcanzanEn($controladas);
         $productos = HojaDeAlisto::paraAnotar($hoja);
         $topes = [];
 
