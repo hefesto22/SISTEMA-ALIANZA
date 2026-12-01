@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Inventario;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Precios\ActualizarPrecioProducto;
+use App\Domain\Precios\CalculadoraPrecio;
+use App\Enums\MotivoCambioPrecio;
 use App\Models\Bodega;
 use App\Models\Existencia;
 use App\Models\Presentacion;
@@ -18,8 +21,10 @@ use Throwable;
 
 /**
  * El conteo de una bodega subido de un solo (Inventario → Kárdex): la
- * primera carga del inventario y los conteos para cuadrar. Solo cantidades:
- * los precios y los costos ya están en el catálogo.
+ * primera carga del inventario y los conteos para cuadrar. De paso, el
+ * costo y el precio de cada producto (por unidad y con ISV, 2026-12-01,
+ * pedido del cliente): la plantilla trae los de ahora y, si alguno no es
+ * el correcto, se escribe el bueno en «Nuevo costo» o «Nuevo precio».
  *
  *  1. plantilla(): el Excel de la bodega, un renglón por producto activo
  *     (o que tenga algo), con la caja en que viene («Caja»: CJ18), lo que
@@ -36,12 +41,21 @@ use Throwable;
  *  3. revisar(): qué cambia (lo del sistema → lo contado), para verlo antes.
  *  4. aplicar(): deja cada una en lo contado (AjustarExistencia: un
  *     "Ajuste por conteo" en el kárdex con la nota). Todo o nada.
+ *  5. aplicarPrecios(): los costos y precios nuevos, con
+ *     ActualizarPrecioProducto (queda el historial, motivo manual, con la
+ *     nota). El costo es uno por unidad: con el de la caja o el de la
+ *     unidad, todas sus presentaciones quedan con ese por unidad × lo que
+ *     traen y su precio se recalcula con su % (salvo las de precio fijo).
+ *     El precio nuevo es el de esa presentación (la caja o la unidad) y
+ *     queda fijo. Solo quien puede editar productos (Update:Producto).
  *
  * El conteo mueve la existencia también en una bodega con stock infinito:
  * así se carga el inventario antes de apagarlo.
  *
  * @phpstan-type ConteoFila array{presentacionId: int, contado: int, fila: int}
  * @phpstan-type ConteoCambio array{codigo: string, producto: string, sigla: string, sistema: int, contado: int, diferencia: int}
+ * @phpstan-type ConteoPrecio array{productoId: int, presentacionId: int, costo: float|null, precio: float|null, fila: int}
+ * @phpstan-type ConteoCambioPrecio array{codigo: string, producto: string, sigla: string, costo: float, costoNuevo: float|null, precio: float, precioNuevo: float|null}
  */
 final class ConteoDeInventario
 {
@@ -64,6 +78,26 @@ final class ConteoDeInventario
     /** Así empieza la línea de la plantilla que dice de qué bodega es. */
     public const BODEGA = 'Bodega:';
 
+    /** Costo y precio con ISV de la caja y de la unidad: los de ahora y los nuevos (se llenan si no son esos). */
+    public const COSTO_CAJA = 'Costo caja';
+
+    public const NUEVO_COSTO_CAJA = 'Nuevo costo caja';
+
+    public const PRECIO_CAJA = 'Precio caja';
+
+    public const NUEVO_PRECIO_CAJA = 'Nuevo precio caja';
+
+    public const COSTO_UNIDAD = 'Costo UN';
+
+    public const NUEVO_COSTO_UNIDAD = 'Nuevo costo UN';
+
+    public const PRECIO_UNIDAD = 'Precio UN';
+
+    public const NUEVO_PRECIO_UNIDAD = 'Nuevo precio UN';
+
+    /** Medio centavo: lo que se escribió igual a lo que ya tiene no es un cambio. */
+    private const CENTAVO = 0.005;
+
     public function __construct(private readonly AjustarExistencia $ajustar) {}
 
     /**
@@ -73,8 +107,11 @@ final class ConteoDeInventario
      * (vacío), Sistema (UN), Unidades (vacío)]. Las unidades van solo en
      * el primer renglón del producto; en los demás, y en las cajas de un
      * producto que no viene en caja, lo del sistema va en null (no aplica).
+     * Al final, con ISV (si es gravado), el costo y el precio de esa caja y
+     * los de la unidad (en el primer renglón, como las unidades), cada uno
+     * con su «Nuevo…» vacío.
      *
-     * @return list<array{0: int, 1: string, 2: string, 3: string, 4: string|null, 5: int|null, 6: null, 7: int|null, 8: null}>
+     * @return list<array{0: int, 1: string, 2: string, 3: string, 4: string|null, 5: int|null, 6: null, 7: int|null, 8: null, 9: float|null, 10: null, 11: float|null, 12: null, 13: float|null, 14: null, 15: float|null, 16: null}>
      */
     public static function plantilla(Bodega $bodega): array
     {
@@ -93,6 +130,8 @@ final class ConteoDeInventario
             $base = $producto->presentaciones->first(fn (Presentacion $presentacion): bool => $presentacion->es_base);
             $sueltas = $base === null ? 0 : ($hay[$base->id] ?? 0);
             $cajas = self::cajasDe($producto, $hay);
+            $costo = $base === null ? null : CalculadoraPrecio::conIsv((float) $base->costo, $producto->gravado);
+            $precio = $base === null ? null : CalculadoraPrecio::conIsv((float) $base->precio, $producto->gravado);
 
             foreach ($cajas === [] ? [null] : $cajas as $i => $caja) {
                 $filas[] = [
@@ -104,6 +143,14 @@ final class ConteoDeInventario
                     $caja === null ? null : ($hay[$caja->id] ?? 0),
                     null,
                     $i === 0 ? $sueltas : null,
+                    null,
+                    $caja === null ? null : CalculadoraPrecio::conIsv((float) $caja->costo, $producto->gravado),
+                    null,
+                    $caja === null ? null : CalculadoraPrecio::conIsv((float) $caja->precio, $producto->gravado),
+                    null,
+                    $i === 0 ? $costo : null,
+                    null,
+                    $i === 0 ? $precio : null,
                     null,
                 ];
             }
@@ -119,7 +166,7 @@ final class ConteoDeInventario
      */
     public static function titulos(): array
     {
-        return [self::ID, self::CODIGO, 'Producto', 'Proveedor', self::CAJA, 'Sistema (cajas)', self::CAJAS, 'Sistema (UN)', self::UNIDADES];
+        return [self::ID, self::CODIGO, 'Producto', 'Proveedor', self::CAJA, 'Sistema (cajas)', self::CAJAS, 'Sistema (UN)', self::UNIDADES, self::COSTO_CAJA, self::NUEVO_COSTO_CAJA, self::PRECIO_CAJA, self::NUEVO_PRECIO_CAJA, self::COSTO_UNIDAD, self::NUEVO_COSTO_UNIDAD, self::PRECIO_UNIDAD, self::NUEVO_PRECIO_UNIDAD];
     }
 
     /**
@@ -134,19 +181,32 @@ final class ConteoDeInventario
             'Conteo de inventario',
             self::BODEGA." {$bodega->codigo} · {$bodega->nombre}",
             'Sacado el '.now()->format('d/m/Y h:i a').' por '.$usuario->name.'. «Sistema»: lo que había al sacarla.',
-            'Escriba en «Cajas» las cajas cerradas y en «Unidades» las sueltas (si viene en dos cajas, las unidades van en el primer renglón). Lo vacío no se toca. No cambie ID, Código ni Caja.',
+            'Escriba en «Cajas» las cajas cerradas y en «Unidades» las sueltas (si viene en dos cajas, las unidades van en el primer renglón). Costos y precios con ISV (los exentos, sin ISV): si alguno no es el correcto, escriba el bueno en su «Nuevo…» (el costo es uno por unidad: basta el de la caja o el de la unidad). Lo vacío no se toca. No cambie ID, Código ni Caja.',
         ];
     }
 
     /**
-     * Lo que se llenó en el archivo (Excel o CSV). Lo vacío no viene. Si
-     * algo no se entiende, no se sube nada: dice qué fila.
+     * Lo contado en el archivo (Excel o CSV). Lo vacío no viene. Si algo no
+     * se entiende, no se sube nada: dice qué fila.
      *
      * @return list<ConteoFila>
      *
      * @throws ReglaNegocioException
      */
     public static function leer(string $ruta, Bodega $bodega): array
+    {
+        return self::leerTodo($ruta, $bodega)['filas'];
+    }
+
+    /**
+     * Lo contado y los costos y precios nuevos del archivo («Nuevo costo» y
+     * «Nuevo precio», por unidad y con ISV, tal como se escribieron).
+     *
+     * @return array{filas: list<ConteoFila>, precios: list<ConteoPrecio>}
+     *
+     * @throws ReglaNegocioException
+     */
+    public static function leerTodo(string $ruta, Bodega $bodega): array
     {
         try {
             $celdas = IOFactory::load($ruta)->getActiveSheet()->toArray(null, true, false, false);
@@ -162,16 +222,18 @@ final class ConteoDeInventario
         [$filas, $errores] = in_array(self::comparable(self::CONTADO), $textos, true)
             ? self::porPresentacion($hoja, $titulos, $textos)
             : self::porProducto($hoja, $titulos, $textos);
+        [$precios, $erroresPrecios] = self::preciosDe($hoja, $titulos, $textos);
+        $errores = [...$errores, ...$erroresPrecios];
 
         if ($errores !== []) {
             throw new ReglaNegocioException(implode(' ', array_slice($errores, 0, 8)).(count($errores) > 8 ? ' Y '.(count($errores) - 8).' más.' : ''));
         }
 
-        if ($filas === []) {
-            throw new ReglaNegocioException('El archivo no trae nada contado.');
+        if ($filas === [] && $precios === []) {
+            throw new ReglaNegocioException('El archivo no trae nada contado ni precios nuevos.');
         }
 
-        return $filas;
+        return ['filas' => $filas, 'precios' => $precios];
     }
 
     /**
@@ -179,10 +241,11 @@ final class ConteoDeInventario
      * al de menos.
      *
      * @param list<ConteoFila> $filas
+     * @param list<ConteoPrecio> $precios
      *
-     * @return array{cambios: list<ConteoCambio>, iguales: int, entran: int, salen: int}
+     * @return array{cambios: list<ConteoCambio>, iguales: int, entran: int, salen: int, precios: list<ConteoCambioPrecio>}
      */
-    public static function revisar(Bodega $bodega, array $filas): array
+    public static function revisar(Bodega $bodega, array $filas, array $precios = []): array
     {
         $hay = self::hay($bodega->id);
         $presentaciones = Presentacion::query()
@@ -226,7 +289,17 @@ final class ConteoDeInventario
 
         usort($cambios, fn (array $a, array $b): int => [abs($b['diferencia']), $a['producto']] <=> [abs($a['diferencia']), $b['producto']]);
 
-        return ['cambios' => $cambios, 'iguales' => $iguales, 'entran' => $entran, 'salen' => $salen];
+        $cambiosDePrecio = array_map(fn (array $c): array => [
+            'codigo'      => (string) $c['producto']->codigo,
+            'producto'    => $c['producto']->descripcion,
+            'sigla'       => $c['presentacion']->sigla(),
+            'costo'       => $c['costo'],
+            'costoNuevo'  => $c['costoNuevo'],
+            'precio'      => $c['precio'],
+            'precioNuevo' => $c['precioNuevo'],
+        ], self::preciosQueCambian($precios));
+
+        return ['cambios' => $cambios, 'iguales' => $iguales, 'entran' => $entran, 'salen' => $salen, 'precios' => $cambiosDePrecio];
     }
 
     /**
@@ -254,6 +327,235 @@ final class ConteoDeInventario
 
             return $cambiaron;
         });
+    }
+
+    /**
+     * Los costos y precios nuevos (los que de verdad cambian). Devuelve
+     * cuántos productos cambiaron. Todo o nada.
+     *
+     * @param list<ConteoPrecio> $precios
+     *
+     * @throws ReglaNegocioException
+     */
+    public function aplicarPrecios(array $precios, User $usuario, string $nota): int
+    {
+        $cambios = self::preciosQueCambian($precios);
+
+        if ($cambios === []) {
+            return 0;
+        }
+
+        if (! $usuario->can('update', Producto::class)) {
+            throw new ReglaNegocioException('No tiene permiso para cambiar costos ni precios: deje vacías las columnas «Nuevo…» (o que lo suba administración).');
+        }
+
+        $porProducto = [];
+
+        foreach ($cambios as $c) {
+            $porProducto[$c['producto']->id][] = $c;
+        }
+
+        return DB::transaction(function () use ($porProducto, $usuario, $nota): int {
+            $actualizar = app(ActualizarPrecioProducto::class);
+
+            foreach ($porProducto as $suyos) {
+                $producto = $suyos[0]['producto'];
+                $costos = [];
+                $nuevos = [];
+
+                foreach ($suyos as $c) {
+                    $presentacion = $c['presentacion'];
+
+                    // Con un costo basta: de él sale el de todas (ActualizarPrecioProducto::porUnidad).
+                    if ($c['costoNuevo'] !== null && $costos === []) {
+                        $costos[$presentacion->id] = CalculadoraPrecio::aUnidadSinIsv($c['costoNuevo'], $producto->gravado);
+                    }
+
+                    if ($c['precioNuevo'] !== null) {
+                        $nuevos[$presentacion->id] = ['precio' => CalculadoraPrecio::aUnidadSinIsv($c['precioNuevo'], $producto->gravado), 'fijo' => true];
+                    }
+                }
+
+                $actualizar->ejecutar($producto, MotivoCambioPrecio::Manual, $usuario, $nuevos, $nota, $costos);
+            }
+
+            return count($porProducto);
+        });
+    }
+
+    /**
+     * Las presentaciones a las que de verdad les cambia el costo o el precio
+     * (lo escrito, con ISV, contra lo que tienen; medio centavo de
+     * diferencia no es cambio). Con el producto y la presentación, para
+     * guardarlos.
+     *
+     * @param list<ConteoPrecio> $precios
+     *
+     * @return list<array{producto: Producto, presentacion: Presentacion, costo: float, costoNuevo: float|null, precio: float, precioNuevo: float|null}>
+     */
+    private static function preciosQueCambian(array $precios): array
+    {
+        if ($precios === []) {
+            return [];
+        }
+
+        $productos = Producto::query()->with(['categoria', 'presentaciones.unidadMedida'])->whereKey(array_column($precios, 'productoId'))->get()->keyBy('id');
+        $cambios = [];
+
+        foreach ($precios as $p) {
+            $producto = $productos->get($p['productoId']);
+            $presentacion = $producto?->presentaciones->first(fn (Presentacion $una): bool => $una->id === $p['presentacionId']);
+
+            if (! $producto instanceof Producto || $presentacion === null) {
+                continue;
+            }
+
+            $costo = CalculadoraPrecio::conIsv((float) $presentacion->costo, $producto->gravado);
+            $precio = CalculadoraPrecio::conIsv((float) $presentacion->precio, $producto->gravado);
+            $costoNuevo = $p['costo'] !== null && abs($p['costo'] - $costo) >= self::CENTAVO ? $p['costo'] : null;
+            $precioNuevo = $p['precio'] !== null && abs($p['precio'] - $precio) >= self::CENTAVO ? $p['precio'] : null;
+
+            if ($costoNuevo === null && $precioNuevo === null) {
+                continue;
+            }
+
+            $cambios[] = ['producto' => $producto, 'presentacion' => $presentacion, 'costo' => $costo, 'costoNuevo' => $costoNuevo, 'precio' => $precio, 'precioNuevo' => $precioNuevo];
+        }
+
+        return $cambios;
+    }
+
+    /**
+     * Los costos y precios nuevos de cada renglón: los de la caja (la que
+     * dice «Caja») y los de la unidad. Montos de más de 0; cada presentación,
+     * una sola vez. El costo es uno por unidad: si en un producto se escribe
+     * más de uno, tienen que cuadrar (por unidad).
+     *
+     * @param array<int, array<int, mixed>> $hoja
+     * @param list<string> $textos
+     *
+     * @return array{0: list<ConteoPrecio>, 1: list<string>}
+     */
+    private static function preciosDe(array $hoja, int $titulos, array $textos): array
+    {
+        // [título => [de la caja (true) o de la unidad, costo (true) o precio]].
+        $columnas = [];
+
+        foreach ([self::NUEVO_COSTO_CAJA => [true, true], self::NUEVO_PRECIO_CAJA => [true, false], self::NUEVO_COSTO_UNIDAD => [false, true], self::NUEVO_PRECIO_UNIDAD => [false, false]] as $titulo => $tipo) {
+            $columna = array_search(self::comparable($titulo), $textos, true);
+
+            if ($columna !== false) {
+                $columnas[$titulo] = [(int) $columna, ...$tipo];
+            }
+        }
+
+        if ($columnas === []) {
+            return [[], []];
+        }
+
+        $columnaId = array_search(self::comparable(self::ID), $textos, true);
+        $columnaCodigo = array_search(self::comparable(self::CODIGO), $textos, true);
+        $columnaCaja = array_search(self::comparable(self::CAJA), $textos, true);
+        [$porId, $porCodigo] = self::productosDe($hoja, $titulos, $columnaId === false ? null : (int) $columnaId, $columnaCodigo === false ? null : (int) $columnaCodigo);
+
+        // [presentación => [producto, costo, precio, fila]].
+        $nuevos = [];
+        $errores = [];
+        // [producto => [costo por unidad con ISV, fila]]: el costo es uno por unidad.
+        $porUnidad = [];
+
+        foreach ($hoja as $i => $fila) {
+            if ($i <= $titulos) {
+                continue;
+            }
+
+            $numero = $i + 1;
+            $escritos = array_filter($columnas, fn (array $c): bool => trim((string) ($fila[$c[0]] ?? '')) !== '');
+
+            if ($escritos === []) {
+                continue;
+            }
+
+            $id = $columnaId === false ? null : ($fila[$columnaId] ?? null);
+            $codigo = $columnaCodigo === false ? '' : mb_strtoupper(trim((string) ($fila[$columnaCodigo] ?? '')));
+            $producto = is_numeric($id) && (int) $id > 0 ? ($porId[(int) $id] ?? null) : ($porCodigo[$codigo] ?? null);
+
+            if ($producto === null) {
+                $errores[] = "Fila {$numero}: no se encontró el producto (revise el ID o el código).";
+
+                continue;
+            }
+
+            $sigla = $columnaCaja === false ? '' : mb_strtoupper(trim((string) ($fila[$columnaCaja] ?? '')));
+
+            foreach ($escritos as $titulo => [$columna, $deCaja, $esCosto]) {
+                $presentacion = self::presentacionDelConteo($producto, $deCaja ? ($sigla === '' ? 1 : $sigla) : null);
+
+                if ($presentacion === null) {
+                    $errores[] = $deCaja ? "Fila {$numero} ({$titulo}): ese producto no viene en caja." : "Fila {$numero} ({$titulo}): ese producto no se vende por unidad.";
+
+                    continue;
+                }
+
+                $monto = self::monto($fila[$columna] ?? null);
+
+                if ($monto === null) {
+                    $errores[] = "Fila {$numero} ({$titulo}): «".trim((string) ($fila[$columna] ?? '')).'» no es un monto (un número mayor que 0, con ISV).';
+
+                    continue;
+                }
+
+                $ya = $nuevos[$presentacion->id] ?? null;
+
+                if ($ya !== null && $ya[3] !== $numero) {
+                    $errores[] = "Fila {$numero}: {$presentacion->sigla()} de ese producto ya viene en la fila {$ya[3]}.";
+
+                    continue;
+                }
+
+                if ($esCosto) {
+                    $unidad = $monto / max(1, $presentacion->contenido);
+                    $otro = $porUnidad[$producto->id] ?? null;
+
+                    if ($otro !== null && abs($otro[0] - $unidad) >= self::CENTAVO) {
+                        $errores[] = "Fila {$numero} ({$titulo}): no cuadra con el costo de la fila {$otro[1]} (el costo es uno por unidad): escriba solo uno.";
+
+                        continue;
+                    }
+
+                    $porUnidad[$producto->id] ??= [$unidad, $numero];
+                }
+
+                $nuevos[$presentacion->id] = [
+                    $producto->id,
+                    $esCosto ? $monto : ($ya[1] ?? null),
+                    $esCosto ? ($ya[2] ?? null) : $monto,
+                    $numero,
+                ];
+            }
+        }
+
+        $precios = [];
+
+        foreach ($nuevos as $presentacionId => [$productoId, $costo, $precio, $numero]) {
+            $precios[] = ['productoId' => $productoId, 'presentacionId' => $presentacionId, 'costo' => $costo, 'precio' => $precio, 'fila' => $numero];
+        }
+
+        return [$precios, $errores];
+    }
+
+    /**
+     * Un monto escrito: más de 0, con o sin "L" y comas de miles (null si no lo es).
+     */
+    private static function monto(mixed $valor): ?float
+    {
+        $texto = is_string($valor) ? str_replace([',', 'L', 'l', ' '], '', trim($valor)) : $valor;
+
+        if (! is_numeric($texto) || (float) $texto <= 0) {
+            return null;
+        }
+
+        return round((float) $texto, 4);
     }
 
     /**

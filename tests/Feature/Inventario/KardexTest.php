@@ -12,6 +12,7 @@ use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Domain\Pedidos\ValidarVarios;
 use App\Enums\EstadoPedido;
+use App\Enums\MotivoCambioPrecio;
 use App\Enums\Rol;
 use App\Enums\TipoDevolucion;
 use App\Enums\TipoMovimiento;
@@ -21,6 +22,7 @@ use App\Filament\Resources\Bodegas\Pages\ManageBodegas;
 use App\Filament\Resources\Pedidos\Actions\LineasPedido;
 use App\Filament\Resources\Productos\Pages\ListProductos;
 use App\Models\Bodega;
+use App\Models\CambioPrecio;
 use App\Models\Cliente;
 use App\Models\Configuracion;
 use App\Models\Existencia;
@@ -285,9 +287,10 @@ test('con stock infinito la compra y el conteo sí mueven la existencia; al apag
 test('la plantilla trae un renglón por caja de cada producto con lo del sistema; llena, solo cambia lo contado y queda en el kárdex', function (): void {
     app(AjustarExistencia::class)->ejecutar($this->bodega->id, $this->un, 3, $this->admin, 'antes');
 
-    expect(ConteoDeInventario::titulos())->toBe(['ID', 'Código', 'Producto', 'Proveedor', 'Caja', 'Sistema (cajas)', 'Cajas', 'Sistema (UN)', 'Unidades'])
+    expect(ConteoDeInventario::titulos())->toBe(['ID', 'Código', 'Producto', 'Proveedor', 'Caja', 'Sistema (cajas)', 'Cajas', 'Sistema (UN)', 'Unidades', 'Costo caja', 'Nuevo costo caja', 'Precio caja', 'Nuevo precio caja', 'Costo UN', 'Nuevo costo UN', 'Precio UN', 'Nuevo precio UN'])
+        // Costo y precio con ISV de la caja (96 y 120 sin ISV) y de la unidad (8 y 10).
         ->and(ConteoDeInventario::plantilla($this->bodega))->toBe([
-            [$this->jabon->id, 'J1', $this->jabon->descripcion, $this->jabon->proveedor->nombre, 'CJ12', 0, null, 3, null],
+            [$this->jabon->id, 'J1', $this->jabon->descripcion, $this->jabon->proveedor->nombre, 'CJ12', 0, null, 3, null, 110.4, null, 138.0, null, 9.2, null, 11.5, null],
         ]);
 
     // En el Excel los ceros salen como 0 (no en blanco).
@@ -310,6 +313,60 @@ test('la plantilla trae un renglón por caja de cada producto con lo del sistema
 
     expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([5, 3])
         ->and([$ajuste->tipo, $ajuste->cantidad, $ajuste->existencia, $ajuste->nota, $ajuste->user_id])->toBe([TipoMovimiento::Ajuste, 5, 5, 'INVENTARIO INICIAL', $this->encargado->id]);
+});
+
+test('la plantilla trae el costo y el precio de la caja y de la unidad con ISV; uno nuevo se guarda con su historial', function (): void {
+    $ruta = plantillaContada($this->bodega, $this->admin, []);
+    $libro = IOFactory::load($ruta);
+    $hoja = $libro->getActiveSheet();
+    $guardar = function () use ($libro, $ruta): void {
+        IOFactory::createWriter($libro, 'Xlsx')->save($ruta);
+    };
+
+    // J Costo caja, L Precio caja, N Costo UN, P Precio UN (con ISV).
+    expect(array_map(fn (string $celda): float => (float) $hoja->getCell($celda)->getValue(), ['J7', 'L7', 'N7', 'P7']))->toBe([110.4, 138.0, 9.2, 11.5]);
+
+    // Precio nuevo de la caja (150) y de la unidad (13.80); no se contó nada.
+    $hoja->setCellValue('M7', 150)->setCellValue('Q7', 13.8);
+    $guardar();
+
+    $leido = ConteoDeInventario::leerTodo($ruta, $this->bodega);
+    $revision = ConteoDeInventario::revisar($this->bodega, $leido['filas'], $leido['precios']);
+
+    expect($leido['filas'])->toBe([])
+        ->and(array_map(fn (array $p): array => [$p['presentacionId'], $p['costo'], $p['precio']], $leido['precios']))->toBe([[$this->cj12->id, null, 150.0], [$this->un->id, null, 13.8]])
+        ->and(array_map(fn (array $p): array => [$p['sigla'], $p['precio'], $p['precioNuevo'], $p['costoNuevo']], $revision['precios']))->toBe([['CJ12', 138.0, 150.0, null], ['UN', 11.5, 13.8, null]]);
+
+    // Quien no puede editar productos no cambia precios.
+    expect(fn () => app(ConteoDeInventario::class)->aplicarPrecios($leido['precios'], $this->vendedor, 'CONTEO'))
+        ->toThrow(ReglaNegocioException::class, 'No tiene permiso para cambiar costos ni precios');
+
+    expect(app(ConteoDeInventario::class)->aplicarPrecios($leido['precios'], $this->encargado, 'CONTEO'))->toBe(1)
+        ->and([(float) $this->cj12->fresh()?->precio, (float) $this->un->fresh()?->precio])->toBe([130.4348, 12.0])
+        ->and($this->un->fresh()?->precio_fijo)->toBeTrue()
+        ->and(CambioPrecio::query()->where('producto_id', $this->jabon->id)->where('motivo', MotivoCambioPrecio::Manual->value)->count())->toBe(2)
+        // Otra vez lo mismo: ya está así.
+        ->and(app(ConteoDeInventario::class)->aplicarPrecios($leido['precios'], $this->encargado, 'CONTEO'))->toBe(0);
+
+    // Costo nuevo de la caja «L 138.00» (120 sin ISV): la unidad a 10; los precios fijos se quedan.
+    $hoja->setCellValue('M7', null)->setCellValue('Q7', null)->setCellValue('K7', 'L 138.00');
+    $guardar();
+
+    expect(app(ConteoDeInventario::class)->aplicarPrecios(ConteoDeInventario::leerTodo($ruta, $this->bodega)['precios'], $this->encargado, 'CONTEO'))->toBe(1)
+        ->and([(float) $this->cj12->fresh()?->costo, (float) $this->un->fresh()?->costo])->toBe([120.0, 10.0])
+        ->and((float) $this->un->fresh()?->precio)->toBe(12.0);
+
+    // El costo es uno por unidad: el de la caja y el de la unidad tienen que cuadrar.
+    $hoja->setCellValue('O7', 12);
+    $guardar();
+
+    expect(fn () => ConteoDeInventario::leerTodo($ruta, $this->bodega))->toThrow(ReglaNegocioException::class, 'Fila 7 (Nuevo costo UN): no cuadra con el costo de la fila 7');
+
+    // Un monto que no se entiende: no se sube nada.
+    $hoja->setCellValue('O7', null)->setCellValue('K7', 'caro');
+    $guardar();
+
+    expect(fn () => ConteoDeInventario::leerTodo($ruta, $this->bodega))->toThrow(ReglaNegocioException::class, 'Fila 7 (Nuevo costo caja): «caro» no es un monto');
 });
 
 test('el que viene en dos cajas sale en un renglón por caja (la más grande primero) y las sueltas van en el primero', function (): void {

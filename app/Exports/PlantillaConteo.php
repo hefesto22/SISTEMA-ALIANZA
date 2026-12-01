@@ -26,9 +26,12 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * La plantilla de conteo de una bodega (Inventario → Kárdex → Descargar
  * plantilla; ConteoDeInventario::plantilla()): un renglón por caja de cada
  * producto (A ID, B Código, C Producto, D Proveedor, E Caja, F Sistema
- * (cajas), G Cajas, H Sistema (UN), I Unidades). Lo que se llena (G e I)
- * va en amarillo; lo que no aplica (las cajas de un producto que no viene
- * en caja, las unidades del segundo renglón de uno con dos cajas), en gris.
+ * (cajas), G Cajas, H Sistema (UN), I Unidades; con ISV: J Costo caja,
+ * K Nuevo costo caja, L Precio caja, M Nuevo precio caja, N Costo UN,
+ * O Nuevo costo UN, P Precio UN, Q Nuevo precio UN). Lo que se llena (G,
+ * I, K, M, O y Q) va en amarillo; lo que no aplica (lo de la caja de un
+ * producto que no viene en caja; las unidades, su costo y su precio en el
+ * segundo renglón de uno con dos cajas), en gris.
  *
  * Los ceros del sistema salen como 0 (WithStrictNullComparison: sin eso el
  * paquete los toma por vacíos y la celda queda en blanco). Al bajar quedan
@@ -47,7 +50,7 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
 
     /**
      * @param list<string> $encabezado líneas de arriba (la primera es el título; la segunda, la bodega)
-     * @param list<array{0: int, 1: string, 2: string, 3: string, 4: string|null, 5: int|null, 6: null, 7: int|null, 8: null}> $filas
+     * @param list<array{0: int, 1: string, 2: string, 3: string, 4: string|null, 5: int|null, 6: null, 7: int|null, 8: null, 9: float|null, 10: null, 11: float|null, 12: null, 13: float|null, 14: null, 15: float|null, 16: null}> $filas
      */
     public function __construct(
         private readonly array $encabezado,
@@ -55,7 +58,7 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
     ) {}
 
     /**
-     * @return list<list<string|int|null>>
+     * @return list<list<string|int|float|null>>
      */
     public function array(): array
     {
@@ -79,15 +82,16 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
     }
 
     /**
-     * El ID sin separador de miles.
+     * El ID sin separador de miles; costos y precios con dos decimales.
      *
      * @return array<string, string>
      */
     public function columnFormats(): array
     {
         $desde = $this->filaTitulos() + 1;
+        $hasta = max($desde, $this->ultimaFila());
 
-        return ["A{$desde}:A".max($desde, $this->ultimaFila()) => '0'];
+        return ["A{$desde}:A{$hasta}" => '0', "J{$desde}:Q{$hasta}" => '#,##0.00'];
     }
 
     /**
@@ -95,7 +99,7 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
      */
     public function columnWidths(): array
     {
-        return ['A' => 8, 'B' => 16, 'C' => 42, 'D' => 14, 'E' => 8, 'F' => 15, 'G' => 10, 'H' => 13, 'I' => 11];
+        return ['A' => 8, 'B' => 16, 'C' => 42, 'D' => 14, 'E' => 8, 'F' => 15, 'G' => 10, 'H' => 13, 'I' => 11, 'J' => 12, 'K' => 12, 'L' => 12, 'M' => 12, 'N' => 12, 'O' => 12, 'P' => 12, 'Q' => 12];
     }
 
     /**
@@ -115,11 +119,12 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
             ->setFitToWidth(1)
             ->setFitToHeight(0)
             ->setRowsToRepeatAtTopByStartAndEnd($titulos, $titulos);
-        $sheet->getStyle("A{$titulos}:I{$hasta}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB(self::LINEA);
+        $sheet->getStyle("A{$titulos}:Q{$hasta}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB(self::LINEA);
         $sheet->getStyle("E{$titulos}:I{$hasta}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle("J{$titulos}:Q{$titulos}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setWrapText(true);
 
         if ($this->filas !== []) {
-            foreach (["G{$desde}:G{$hasta}", "I{$desde}:I{$hasta}"] as $rango) {
+            foreach (["G{$desde}:G{$hasta}", "I{$desde}:I{$hasta}", "K{$desde}:K{$hasta}", "M{$desde}:M{$hasta}", "O{$desde}:O{$hasta}", "Q{$desde}:Q{$hasta}"] as $rango) {
                 $this->pintar($sheet, $rango, self::AMARILLO);
             }
 
@@ -132,6 +137,14 @@ final class PlantillaConteo extends DefaultValueBinder implements FromArray, Wit
 
                 if ($fila[7] === null) {
                     $this->pintar($sheet, "H{$numero}:I{$numero}", self::GRIS);
+                }
+
+                if ($fila[9] === null) {
+                    $this->pintar($sheet, "J{$numero}:M{$numero}", self::GRIS);
+                }
+
+                if ($fila[13] === null) {
+                    $this->pintar($sheet, "N{$numero}:Q{$numero}", self::GRIS);
                 }
             }
         }

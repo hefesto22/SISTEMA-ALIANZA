@@ -1,12 +1,16 @@
 {{--
     Lo que cambia con un conteo antes de guardarlo (Kardex::confirmarConteoAction):
     cuántas cambian (suben o bajan) y cuántas ya estaban así; la lista, de la
-    que más cambia a la que menos.
-    Datos: $bodega, $revision = App\Domain\Inventario\ConteoDeInventario::revisar().
+    que más cambia a la que menos; y los costos y precios nuevos (con ISV, de
+    la caja o de la unidad), si el archivo trae.
+    Datos: $bodega, $revision = App\Domain\Inventario\ConteoDeInventario::revisar(),
+    $cambiaPrecios (el usuario puede cambiar costos y precios).
 --}}
 @php
-    /** @var array{cambios: list<array{codigo: string, producto: string, sigla: string, sistema: int, contado: int, diferencia: int}>, iguales: int, entran: int, salen: int} $revision */
+    /** @var array{cambios: list<array{codigo: string, producto: string, sigla: string, sistema: int, contado: int, diferencia: int}>, iguales: int, entran: int, salen: int, precios: list<array{codigo: string, producto: string, sigla: string, costo: float, costoNuevo: float|null, precio: float, precioNuevo: float|null}>} $revision */
     $cambios = $revision['cambios'];
+    $precios = $revision['precios'];
+    $cambiaPrecios ??= false;
     $tope = 400;
 @endphp
 
@@ -37,6 +41,10 @@
         .rc-tabla .baja { color: var(--danger-600); font-weight: 700; }
         .dark .rc-tabla .sube { color: var(--success-400); }
         .dark .rc-tabla .baja { color: var(--danger-400); }
+        .rc-tabla .tenue { color: var(--gray-400); }
+        .rc-titulo { margin: 0.4rem 0 0; font-size: 0.95rem; font-weight: 700; }
+        .rc-aviso { margin: 0; padding: 0.6rem 0.85rem; border-radius: 0.6rem; font-size: 0.85rem; color: var(--danger-700); background: var(--danger-50); }
+        .dark .rc-aviso { color: var(--danger-300); background: rgb(239 68 68 / 0.1); }
     </style>
 
     <div class="rc-cifras">
@@ -51,7 +59,7 @@
     @endif
 
     @if ($cambios === [])
-        <p class="rc-nota">Todo lo contado ya estaba así en el sistema: no cambia nada.</p>
+        <p class="rc-nota">{{ $precios === [] ? 'Todo lo contado ya estaba así en el sistema: no cambia nada.' : 'Las cantidades no cambian.' }}</p>
     @else
         <div class="rc-tabla">
             <table>
@@ -80,5 +88,39 @@
         @if (count($cambios) > $tope)
             <p class="rc-nota">Y {{ number_format(count($cambios) - $tope) }} más (se guardan todos).</p>
         @endif
+    @endif
+
+    @if ($precios !== [])
+        <h3 class="rc-titulo">Costos y precios que cambian · {{ number_format(count($precios)) }} {{ count($precios) === 1 ? 'presentación' : 'presentaciones' }}</h3>
+        @if (! $cambiaPrecios)
+            <p class="rc-aviso">Usted no puede cambiar costos ni precios: al guardar no se sube nada. Deje vacías las columnas «Nuevo…», o que lo suba administración.</p>
+        @endif
+        <div class="rc-tabla">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Producto</th>
+                        <th>Presentación</th>
+                        <th class="n">Costo con ISV</th>
+                        <th class="n">Nuevo costo</th>
+                        <th class="n">Precio con ISV</th>
+                        <th class="n">Nuevo precio</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($precios as $p)
+                        <tr>
+                            <td>{{ $p['producto'] }} <span class="cod">{{ $p['codigo'] }}</span></td>
+                            <td>{{ $p['sigla'] }}</td>
+                            <td class="n">{{ number_format($p['costo'], 2) }}</td>
+                            <td @class(['n', 'sube' => $p['costoNuevo'] !== null && $p['costoNuevo'] > $p['costo'], 'baja' => $p['costoNuevo'] !== null && $p['costoNuevo'] < $p['costo'], 'tenue' => $p['costoNuevo'] === null])>{{ $p['costoNuevo'] === null ? 'igual' : number_format($p['costoNuevo'], 2) }}</td>
+                            <td class="n">{{ number_format($p['precio'], 2) }}</td>
+                            <td @class(['n', 'sube' => $p['precioNuevo'] !== null && $p['precioNuevo'] > $p['precio'], 'baja' => $p['precioNuevo'] !== null && $p['precioNuevo'] < $p['precio'], 'tenue' => $p['precioNuevo'] === null])>{{ $p['precioNuevo'] === null ? 'igual' : number_format($p['precioNuevo'], 2) }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+        <p class="rc-nota">Con ISV (los exentos, sin ISV). El costo es uno por unidad: con el nuevo, todas las presentaciones del producto quedan con ese por unidad × lo que traen y su precio se recalcula con su % (salvo las de precio fijo). Un precio nuevo es el de esa presentación y queda fijo. Todo queda en el historial de precios.</p>
     @endif
 </div>
