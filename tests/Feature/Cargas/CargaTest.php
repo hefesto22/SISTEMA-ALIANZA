@@ -252,6 +252,8 @@ test('liquidado: ya no se corrige y la siguiente preventa de ese día abre otro 
 
 test('una factura que iba en una carga de antes, sin liquidar, pasa a la liquidación de su manifiesto; la carga de antes vacía se borra', function (): void {
     $pedido = pedidoParaCarga($this, 3);
+    // Como antes de que la liquidación se abriera al imprimir: el manifiesto sin liquidación y la factura en una carga de antes.
+    Carga::query()->where('manifiesto_id', $pedido->manifiesto_id)->sole()->delete();
     $deAntes = Carga::query()->create(['bodega_id' => $this->bodega->id, 'fecha' => today()->toDateString(), 'estado' => EstadoCarga::EnRuta]);
     $deAntes->renglones()->create(['factura_id' => facturaDe($pedido)->id, 'estado' => EntregaFactura::EnRuta]);
 
