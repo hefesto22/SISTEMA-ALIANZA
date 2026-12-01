@@ -99,10 +99,16 @@ final class LimpiarMovimientos
         return null;
     }
 
-    public function ejecutar(): void
+    /**
+     * Borra la operación y, si se le pasan, otras tablas (en el mismo TRUNCATE:
+     * datos:empezar-de-cero borra también el catálogo, los clientes y las rutas).
+     *
+     * @param list<string> $tambien
+     */
+    public function ejecutar(array $tambien = []): void
     {
-        DB::transaction(function (): void {
-            DB::statement('TRUNCATE TABLE '.implode(', ', self::TABLAS).' RESTART IDENTITY');
+        DB::transaction(function () use ($tambien): void {
+            DB::statement('TRUNCATE TABLE '.implode(', ', [...self::TABLAS, ...$tambien]).' RESTART IDENTITY');
 
             // Los CAI de prueba vuelven a su primer número, activos, con números y fecha de sobra.
             Cai::query()->whereIn('cai', Cai::DE_PRUEBA)->update([

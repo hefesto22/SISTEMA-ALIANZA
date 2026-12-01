@@ -19,9 +19,10 @@ use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
- * Las rutas y los clientes de Jaremar para Hosana (2026-12-01), de la hoja
- * "rutas y clientes jaremar" ya normalizada en database/seeders/data/hosana/
- * (rutas.json y clientes.json). Sin las rutas de OAI.
+ * Las rutas y los clientes de Jaremar (2026-12-01), los mismos en Hosana y
+ * en Alianza, de la hoja "rutas y clientes jaremar" ya normalizada en
+ * database/seeders/data/jaremar/ (rutas.json y clientes.json). Sin las
+ * rutas de OAI.
  *
  *  - Bodegas: OAC → COP, OAO → OCO, OAS → SB.
  *  - Rutas nuevas, numeradas seguidas en toda la empresa (pedido del
@@ -37,18 +38,18 @@ use RuntimeException;
  * Se puede correr otra vez: no repite rutas (bodega y nombre) ni clientes
  * (mismo RTN o DNI) ni vendedores.
  *
- * Uso: php artisan db:seed --class=RutasYClientesHosanaSeeder --force
+ * Uso: php artisan db:seed --class=RutasYClientesJaremarSeeder --force
  */
-class RutasYClientesHosanaSeeder extends Seeder
+class RutasYClientesJaremarSeeder extends Seeder
 {
     private const PRIMER_CODIGO = 47;
 
     public function run(): void
     {
         /** @var list<array{bodega: string, numero: int, nombre: string, jaremar: int, vendedor: string, municipios: list<array{string, string}>}> $rutas */
-        $rutas = json_decode(File::get(database_path('seeders/data/hosana/rutas.json')), true, flags: JSON_THROW_ON_ERROR);
+        $rutas = json_decode(File::get(database_path('seeders/data/jaremar/rutas.json')), true, flags: JSON_THROW_ON_ERROR);
         /** @var list<array{bodega: string, departamento: string, municipio: string, nombre: string, rtn: string|null, identidad: string|null, telefono: string|null, direccion: string|null}> $clientes */
-        $clientes = json_decode(File::get(database_path('seeders/data/hosana/clientes.json')), true, flags: JSON_THROW_ON_ERROR);
+        $clientes = json_decode(File::get(database_path('seeders/data/jaremar/clientes.json')), true, flags: JSON_THROW_ON_ERROR);
 
         $bodegas = Bodega::query()->pluck('id', 'codigo');
 

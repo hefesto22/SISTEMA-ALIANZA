@@ -9,20 +9,20 @@ use App\Models\Ruta;
 use App\Models\User;
 use Database\Seeders\BodegaSeeder;
 use Database\Seeders\DivisionPoliticaSeeder;
-use Database\Seeders\RutasYClientesHosanaSeeder;
+use Database\Seeders\RutasYClientesJaremarSeeder;
 use Illuminate\Support\Facades\File;
 
-test('las rutas de Jaremar entran a Hosana como rutas nuevas numeradas seguidas, con su vendedor y sus clientes, y correrlo otra vez no repite nada', function (): void {
+test('las rutas de Jaremar entran como rutas nuevas numeradas seguidas, con su vendedor y sus clientes, y correrlo otra vez no repite nada', function (): void {
     $this->seed([DivisionPoliticaSeeder::class, BodegaSeeder::class]);
     $sb = Bodega::query()->where('codigo', 'SB')->value('id');
     $mario = User::factory()->create(['codigo' => 'HO40', 'name' => 'Mario Antonio Garcia Sanchez', 'bodega_id' => $sb]);
     $mario->assignRole(Rol::Vendedor->value);
 
-    $this->seed(RutasYClientesHosanaSeeder::class);
-    $this->seed(RutasYClientesHosanaSeeder::class);
+    $this->seed(RutasYClientesJaremarSeeder::class);
+    $this->seed(RutasYClientesJaremarSeeder::class);
 
     /** @var list<array<string, mixed>> $clientes */
-    $clientes = json_decode(File::get(database_path('seeders/data/hosana/clientes.json')), true, flags: JSON_THROW_ON_ERROR);
+    $clientes = json_decode(File::get(database_path('seeders/data/jaremar/clientes.json')), true, flags: JSON_THROW_ON_ERROR);
     $rutas = Ruta::query()->with(['bodega', 'municipios', 'vendedores'])->orderBy('bodega_id')->orderBy('numero')->get();
     $norman = User::query()->where('codigo', 'HO47')->sole();
 
