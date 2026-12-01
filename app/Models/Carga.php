@@ -38,6 +38,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $repartidor_id quién salió (solo las cargas de antes)
  * @property string|null $camion
  * @property EstadoCarga $estado
+ * @property Carbon|null $empezada_at cuándo alguien empezó a liquidarla (la que se abrió sola al imprimir va vacía)
  * @property float $total_carga
  * @property float|null $entregado
  * @property float|null $no_entregado
@@ -112,6 +113,7 @@ class Carga extends Model
             'trajo'          => 'float',
             'diferencia'     => 'float',
             'liquidada_at'   => 'datetime',
+            'empezada_at'    => 'datetime',
         ];
     }
 
@@ -235,6 +237,15 @@ class Carga extends Model
     public function enRuta(): bool
     {
         return $this->estado === EstadoCarga::EnRuta;
+    }
+
+    /**
+     * Alguien ya empezó a liquidarla («Liquidar» o la pantalla de liquidar).
+     * La que se abrió sola al imprimir las facturas todavía no.
+     */
+    public function empezada(): bool
+    {
+        return $this->empezada_at !== null;
     }
 
     /**

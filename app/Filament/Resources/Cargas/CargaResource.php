@@ -7,12 +7,14 @@ namespace App\Filament\Resources\Cargas;
 use App\Domain\Cargas\CuentaCarga;
 use App\Domain\Cargas\HojaDeCarga;
 use App\Enums\EstadoCarga;
+use App\Enums\EstadoPedido;
 use App\Filament\Resources\Cargas\Pages\Liquidacion;
 use App\Filament\Resources\Cargas\Pages\ListCargas;
 use App\Filament\Resources\Cargas\Pages\ViewCarga;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
 use App\Filament\Support\Acceso;
 use App\Models\Carga;
+use App\Models\Pedido;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Resources\Resource;
@@ -89,12 +91,21 @@ class CargaResource extends Resource
     }
 
     /**
-     * Administración ve todas; el encargado, las de su bodega.
+     * Administración ve todas; el encargado, las de su bodega. Con cuántos
+     * pedidos de su manifiesto faltan de validar o imprimir (así no se
+     * liquida).
      */
     public static function getEloquentQuery(): Builder
     {
         $usuario = Acceso::usuario();
-        $query = Carga::query()->with(['bodega:id,nombre', 'manifiesto:id,codigo,fecha', 'repartidor:id,name'])->withCount('renglones');
+        $query = Carga::query()
+            ->with(['bodega:id,nombre', 'manifiesto:id,codigo,fecha', 'repartidor:id,name'])
+            ->withCount('renglones')
+            ->addSelect(['pedidos_sin_imprimir' => Pedido::query()
+                ->selectRaw('count(*)')
+                ->whereColumn('pedidos.manifiesto_id', 'cargas.manifiesto_id')
+                ->whereIn('pedidos.estado', [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value]),
+            ]);
 
         return $usuario === null ? $query->whereRaw('1 = 0') : $query->visiblesPara($usuario);
     }
@@ -136,10 +147,11 @@ class CargaResource extends Resource
                     ->alignEnd(),
                 TextColumn::make('estado')
                     ->badge(),
+                // Sin liquidar: si le faltan pedidos por imprimir, o si ya se empezó y falta guardarla.
                 TextColumn::make('diferencia')
                     ->label('Cuadre')
-                    ->state(fn (Carga $record): string => $record->enRuta() ? 'Sin guardar' : $record->diferenciaTexto())
-                    ->color(fn (Carga $record): string => $record->colorDiferencia())
+                    ->state(fn (Carga $record): string => $record->enRuta() ? self::porLiquidar($record) : $record->diferenciaTexto())
+                    ->color(fn (Carga $record): string => $record->enRuta() ? (self::sinImprimir($record) > 0 ? 'warning' : 'gray') : $record->colorDiferencia())
                     ->weight(fn (Carga $record): ?FontWeight => $record->enRuta() ? null : FontWeight::SemiBold),
                 TextColumn::make('bodega.nombre')
                     ->label('Bodega')
@@ -163,7 +175,7 @@ class CargaResource extends Resource
             ->recordActions([
                 DevolucionAction::enLaLista(),
                 Action::make('liquidar')
-                    ->label('Seguir liquidando')
+                    ->label(fn (Carga $record): string => $record->empezada() ? 'Seguir liquidando' : 'Liquidar')
                     ->icon(Heroicon::OutlinedBanknotes)
                     ->button()
                     ->size('sm')
@@ -172,7 +184,31 @@ class CargaResource extends Resource
             ])
             ->emptyStateIcon(Heroicon::OutlinedBanknotes)
             ->emptyStateHeading('Todavía no hay liquidaciones')
-            ->emptyStateDescription('Cada manifiesto se liquida desde Pedidos → Impreso, con su botón «Liquidar».');
+            ->emptyStateDescription('Cada manifiesto aparece aquí solo, desde que se imprimen sus facturas.');
+    }
+
+    /**
+     * Cuántos pedidos de su manifiesto faltan de validar o imprimir (lo trae getEloquentQuery()).
+     */
+    public static function sinImprimir(Carga $carga): int
+    {
+        return (int) $carga->getAttribute('pedidos_sin_imprimir');
+    }
+
+    /**
+     * El cuadre de una sin liquidar: cuántos pedidos faltan por imprimir, o
+     * «Sin guardar» si ya se empezó.
+     */
+    private static function porLiquidar(Carga $carga): string
+    {
+        $faltan = self::sinImprimir($carga);
+
+        return match (true) {
+            $faltan === 1      => 'Falta 1 pedido por imprimir',
+            $faltan > 1        => "Faltan {$faltan} pedidos por imprimir",
+            $carga->empezada() => 'Sin guardar',
+            default            => '—',
+        };
     }
 
     public static function canCreate(): bool

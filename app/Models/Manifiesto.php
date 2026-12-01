@@ -116,6 +116,8 @@ class Manifiesto extends Model
      * Con el que va lo que sale después (una orden de cambio que se
      * imprime, o la que no se entregó): el abierto de hoy, si todavía no se
      * empieza a liquidar; si ya se está liquidando, el del día siguiente.
+     * La liquidación que se abrió sola al imprimir no cuenta hasta que
+     * alguien la empieza (Carga::empezada()).
      */
     public static function paraLoQueSigue(int $bodegaId): self
     {
@@ -123,7 +125,7 @@ class Manifiesto extends Model
         $dia = now();
         $manifiesto = self::delDia($bodegaId, $dia, $porque);
 
-        for ($intento = 1; $intento < 7 && $manifiesto->liquidacion()->exists(); $intento++) {
+        for ($intento = 1; $intento < 7 && $manifiesto->liquidacion()->whereNotNull('empezada_at')->exists(); $intento++) {
             $dia = $dia->copy()->addDay();
             $manifiesto = self::delDia($bodegaId, $dia, $porque);
         }
@@ -235,7 +237,8 @@ class Manifiesto extends Model
     }
 
     /**
-     * Su liquidación (el cuadre); null si todavía no se empieza a liquidar.
+     * Su liquidación (el cuadre): se abre sola al imprimir sus facturas;
+     * null si todavía no tiene facturas impresas.
      *
      * @return HasOne<Carga, $this>
      */

@@ -23,7 +23,7 @@ class ListCargas extends ListRecords
 
     public function getSubheading(): string
     {
-        return 'Cada manifiesto se liquida desde Pedidos → Impreso («Liquidar»): lo que se entregó, lo que no y cuánto dinero regresó, en un solo cuadre.';
+        return 'Cada manifiesto aparece aquí desde que se imprimen sus facturas. Cuando regresa el camión, «Liquidar»: lo que se entregó, lo que no y cuánto dinero regresó, en un solo cuadre.';
     }
 
     /**

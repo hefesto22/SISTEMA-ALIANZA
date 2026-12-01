@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Facturacion;
 
+use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
@@ -107,6 +108,7 @@ final class ImprimirFacturas
         }
 
         $this->bloquearCais($plan);
+        $manifiestos = [];
 
         foreach ($plan as [$pedido, $paso]) {
             $original = match ($paso) {
@@ -116,6 +118,17 @@ final class ImprimirFacturas
             };
 
             $resultado->imprimir($pedido, $original);
+
+            if ($paso === 'original' && ! $pedido->se_lo_lleva && $pedido->manifiesto_id !== null) {
+                $manifiestos[$pedido->manifiesto_id] = $pedido->manifiesto_id;
+            }
+        }
+
+        // La liquidación de su manifiesto se abre sola: sale en Liquidaciones → Por liquidar.
+        ksort($manifiestos);
+
+        foreach ($manifiestos as $manifiesto) {
+            app(LiquidacionDelManifiesto::class)->abrirAlImprimir($manifiesto, $usuario);
         }
 
         return $resultado;

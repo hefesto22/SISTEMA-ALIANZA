@@ -21,8 +21,8 @@ use Carbon\CarbonImmutable;
  *    faltan $porLiquidar (las demás ya se entregaron: liquidadas()); cuántos
  *    pedidos del manifiesto faltan de validar o imprimir ($sinImprimir: así
  *    no se liquida), cuántas órdenes de cambio van con él ($cambios) y su
- *    liquidación ($cargaId: abierta si $liquidando; ya liquidado si
- *    $liquidado, con su $diferencia).
+ *    liquidación ($cargaId: se abre sola al imprimir; $liquidando si
+ *    alguien ya la empezó; ya liquidado si $liquidado, con su $diferencia).
  */
 final readonly class DiaDeFacturacion
 {

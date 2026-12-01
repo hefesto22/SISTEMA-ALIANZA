@@ -112,16 +112,24 @@ test('el manifiesto se liquida completo: lleva sus facturas, no se abre con pedi
     $manifiesto = manifiestoDe($uno);
     $preparar = fn (?User $quien = null): Carga => app(LiquidacionDelManifiesto::class)->preparar($manifiesto, $quien ?? $this->encargado);
 
+    // Al imprimir, su liquidación se abrió sola con lo impreso (sale en Liquidaciones → Por liquidar), sin empezar:
+    // lo que sigue (una orden de cambio) todavía va con este manifiesto.
+    $abierta = Carga::query()->sole();
+
+    expect([$abierta->manifiesto_id, $abierta->renglones()->count(), $abierta->empezada()])->toBe([$manifiesto->id, 2, false])
+        ->and(Manifiesto::paraLoQueSigue($this->bodega->id)->id)->toBe($manifiesto->id);
+
     expect([$dos->manifiesto_id, $tres->manifiesto_id])->toBe([$manifiesto->id, $manifiesto->id])
         ->and($preparar)->toThrow(ReglaNegocioException::class, 'Falta 1 pedido del manifiesto MAN-COP-00001 por validar o imprimir')
-        ->and(Carga::query()->count())->toBe(0);
+        ->and($abierta->fresh()?->empezada())->toBeFalse();
 
     app(ValidarDespacho::class)->ejecutar($tres, [], $this->encargado);
     imprimir($tres, $this->encargado);
 
     $carga = $preparar();
 
-    expect([$carga->manifiesto_id, $carga->estado, $carga->repartidor_id, $carga->nombre()])->toBe([$manifiesto->id, EstadoCarga::EnRuta, null, 'MAN-COP-00001'])
+    expect([$carga->id, $carga->empezada()])->toBe([$abierta->id, true])
+        ->and([$carga->manifiesto_id, $carga->estado, $carga->repartidor_id, $carga->nombre()])->toBe([$manifiesto->id, EstadoCarga::EnRuta, null, 'MAN-COP-00001'])
         ->and($carga->renglones()->pluck('factura_id')->all())->toBe([facturaDe($uno)->id, facturaDe($dos)->id, facturaDe($tres)->id])
         ->and($carga->total_carga)->toBe(round(facturaDe($uno)->total + facturaDe($dos)->total + facturaDe($tres)->total, 2))
         // Abrirla otra vez retoma la misma.
@@ -134,7 +142,7 @@ test('el manifiesto se liquida completo: lleva sus facturas, no se abre con pedi
     expect(fn () => $preparar($otro))->toThrow(ReglaNegocioException::class, 'no es de su bodega');
 });
 
-test('la que sustituye a una corregida entra en la misma liquidación; una factura nueva pide volver a abrirla', function (): void {
+test('la que sustituye a una corregida entra en la misma liquidación; una factura nueva entra sola, pero la pantalla abierta pide volver a abrirla', function (): void {
     $pedido = pedidoParaCarga($this, 10);
     $carga = app(LiquidacionDelManifiesto::class)->preparar(manifiestoDe($pedido), $this->encargado);
     $vieja = facturaDe($pedido);
@@ -146,17 +154,25 @@ test('la que sustituye a una corregida entra en la misma liquidación; una factu
     expect($carga->renglones()->pluck('factura_id')->all())->toBe([$vieja->id, $nueva->id])
         ->and($carga->fresh()?->total_carga)->toBe($nueva->total);
 
-    // Otra preventa del mismo día, impresa después de abrir la liquidación: no se liquida hasta volver a abrirla.
+    // Otra preventa del mismo día, impresa con la pantalla de liquidar abierta: entra sola a la liquidación,
+    // pero esa pantalla no guarda hasta volver a abrirla (para que se vea).
+    $this->actingAs($this->encargado);
+    $pantalla = Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()])
+        ->set('data.efectivo', $nueva->total)
+        ->set('data.nota', 'PRUEBA');
     $tarde = pedidoParaCarga($this, 1);
-    $liquidar = fn (): Carga => app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => 0.0, 'cheques' => [], 'transferencias' => [], 'nota' => 'PRUEBA'], $this->encargado);
 
     expect($tarde->manifiesto_id)->toBe($carga->manifiesto_id)
-        ->and($liquidar)->toThrow(ReglaNegocioException::class, 'Se imprimió 1 factura del manifiesto MAN-COP-00001 después de abrir la liquidación');
+        ->and($carga->renglones()->count())->toBe(3);
 
-    app(LiquidacionDelManifiesto::class)->sincronizar($carga);
+    $pantalla->call('liquidar')
+        ->assertNotified('Se imprimió 1 factura del manifiesto mientras liquidaba: vuelva a abrir la liquidación para que se vea.');
 
-    expect($carga->renglones()->count())->toBe(3)
-        ->and($liquidar()->estado)->toBe(EstadoCarga::Liquidada);
+    expect($carga->fresh()?->estado)->toBe(EstadoCarga::EnRuta);
+
+    $liquidada = app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => 0.0, 'cheques' => [], 'transferencias' => [], 'nota' => 'PRUEBA'], $this->encargado);
+
+    expect($liquidada->estado)->toBe(EstadoCarga::Liquidada);
 });
 
 test('liquidar: lo entregado menos lo devuelto; la que no se entregó se anula y regresa; si no cuadra pide nota', function (): void {
@@ -234,7 +250,7 @@ test('liquidado: ya no se corrige y la siguiente preventa de ese día abre otro 
         ->and(Manifiesto::delDia($this->bodega->id)->id)->toBe($otra->manifiesto_id);
 });
 
-test('una factura que iba en una carga de antes, sin liquidar, pasa a la liquidación de su manifiesto', function (): void {
+test('una factura que iba en una carga de antes, sin liquidar, pasa a la liquidación de su manifiesto; la carga de antes vacía se borra', function (): void {
     $pedido = pedidoParaCarga($this, 3);
     $deAntes = Carga::query()->create(['bodega_id' => $this->bodega->id, 'fecha' => today()->toDateString(), 'estado' => EstadoCarga::EnRuta]);
     $deAntes->renglones()->create(['factura_id' => facturaDe($pedido)->id, 'estado' => EntregaFactura::EnRuta]);
@@ -243,7 +259,8 @@ test('una factura que iba en una carga de antes, sin liquidar, pasa a la liquida
 
     expect($carga->id)->not->toBe($deAntes->id)
         ->and($carga->renglones()->pluck('factura_id')->all())->toBe([facturaDe($pedido)->id])
-        ->and(CargaFactura::query()->where('carga_id', $deAntes->id)->count())->toBe(0);
+        ->and(CargaFactura::query()->where('carga_id', $deAntes->id)->count())->toBe(0)
+        ->and(Carga::query()->find($deAntes->id))->toBeNull();
 });
 
 test('bodega liquida el manifiesto desde Pedidos → Impreso, lo ve, imprime sus hojas y pasa a Liquidado', function (): void {

@@ -40,7 +40,7 @@ class ViewCarga extends ViewRecord
             HojasDelManifiesto::accion('hojasManifiesto', fn (): ?Manifiesto => $this->carga()->manifiesto)
                 ->visible(fn (): bool => $this->carga()->manifiesto !== null && Gate::allows('viewAny', Factura::class)),
             Action::make('liquidar')
-                ->label('Seguir liquidando')
+                ->label(fn (): string => $this->carga()->empezada() ? 'Seguir liquidando' : 'Liquidar')
                 ->icon(Heroicon::OutlinedBanknotes)
                 ->visible(fn (): bool => Gate::allows('liquidar', $this->carga()))
                 ->url(fn (): string => CargaResource::getUrl('liquidar', ['record' => $this->carga()])),

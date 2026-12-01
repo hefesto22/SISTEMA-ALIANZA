@@ -156,7 +156,7 @@ final class DiasDeFacturacion
             ->select([
                 'manifiestos.id AS manifiesto_id', 'manifiestos.codigo', 'manifiestos.fecha AS dia', 'manifiestos.bodega_id', 'manifiestos.liquidado_at',
                 'f.cuantas', 'f.total', 'f.anuladas', 'f.copias', 'f.desde', 'f.hasta', 'f.sustituciones', 'f.por_liquidar',
-                'o.cambios', 'p.sin_imprimir', 'cargas.id AS carga_id', 'cargas.estado AS carga_estado', 'cargas.diferencia',
+                'o.cambios', 'p.sin_imprimir', 'cargas.id AS carga_id', 'cargas.estado AS carga_estado', 'cargas.diferencia', 'cargas.empezada_at',
             ]);
 
         if ($liquidadas) {
@@ -199,7 +199,8 @@ final class DiasDeFacturacion
                 sinImprimir: (int) $fila->sin_imprimir,
                 cambios: (int) $fila->cambios,
                 cargaId: $fila->carga_id === null ? null : (int) $fila->carga_id,
-                liquidando: $fila->carga_id !== null && $fila->liquidado_at === null,
+                // Abierta sola al imprimir no cuenta: alguien tiene que haberla empezado.
+                liquidando: $fila->carga_id !== null && $fila->empezada_at !== null && $fila->liquidado_at === null,
                 liquidado: $fila->liquidado_at !== null,
                 diferencia: $fila->liquidado_at === null || $fila->diferencia === null ? null : (float) $fila->diferencia,
             );

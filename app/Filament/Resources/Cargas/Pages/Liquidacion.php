@@ -13,6 +13,7 @@ use App\Domain\Devoluciones\Reposiciones;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\ResumenDelDia;
 use App\Enums\EntregaFactura;
+use App\Enums\EstadoFactura;
 use App\Enums\TipoDevolucion;
 use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
@@ -44,6 +45,7 @@ use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -351,6 +353,23 @@ class Liquidacion extends Page
         $carga = $this->carga();
         $usuario = Acceso::usuario() ?? abort(403);
         $this->form->validate();
+
+        // Lo que se imprime del manifiesto entra solo a la liquidación: si entró algo mientras se liquidaba, que se vea antes de guardar.
+        $nuevas = $carga->renglones()
+            ->whereNotIn('factura_id', array_keys(self::decisiones($this->data['facturas'] ?? [])))
+            ->whereHas('factura', fn (Builder $q): Builder => $q->where('estado', EstadoFactura::Vigente))
+            ->count();
+
+        if ($nuevas > 0) {
+            Notification::make()
+                ->title($nuevas === 1
+                    ? 'Se imprimió 1 factura del manifiesto mientras liquidaba: vuelva a abrir la liquidación para que se vea.'
+                    : "Se imprimieron {$nuevas} facturas del manifiesto mientras liquidaba: vuelva a abrir la liquidación para que se vean.")
+                ->warning()
+                ->send();
+
+            return;
+        }
 
         try {
             $carga = app(LiquidarCarga::class)->ejecutar($carga, $this->datos(), $usuario);

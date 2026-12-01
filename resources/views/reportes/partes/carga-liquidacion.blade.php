@@ -1,9 +1,10 @@
 {{--
-    Liquidación de un manifiesto (o de una carga de antes): el cuadre que se guardó al liquidar (lo que
+    Liquidación de un manifiesto (o de una carga de antes), en el panel (Ver
+    liquidación, ya guardada): el cuadre que se guardó al liquidar (lo que
     debía traer y lo que trajo), qué pasó con cada factura y cada cambio que
-    llevaba, los cheques, las transferencias, las devoluciones y la nota. En papel, las firmas de quien
-    entregó el dinero y de quien lo recibió; en pantalla (la carga liquidada), sin firmas.
-    Hoja: App\Http\Controllers\ImprimirCargaController (?hoja=liquidacion).
+    llevaba, los cheques, las transferencias, las devoluciones y la nota.
+    La hoja para imprimir es otra, con el diseño de las sublistas
+    (reportes/sublistas/liquidacion-liquidacion; ImprimirCargaController).
     Datos: $d = App\Domain\Cargas\HojaDeCarga::datos() de una carga liquidada; $pantalla.
 --}}
 @php

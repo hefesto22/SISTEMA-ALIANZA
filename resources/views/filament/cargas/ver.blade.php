@@ -3,8 +3,7 @@
     sin guardar, lo que debe traer, las facturas (con buscador y el botón
     Devolución de cada una) y las órdenes de cambio que van
     (filament/cargas/por-liquidar); liquidada, el cuadre
-    (resources/views/reportes/partes/carga-liquidacion, la misma hoja de
-    imprimir sin firmas).
+    (resources/views/reportes/partes/carga-liquidacion).
     Datos: $d = App\Domain\Cargas\HojaDeCarga::datos(); $porTraer =
     App\Domain\Cargas\CuentaCarga::de() con todo entregado (null si ya se liquidó).
 --}}

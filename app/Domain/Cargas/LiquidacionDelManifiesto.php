@@ -31,6 +31,10 @@ use Illuminate\Support\Facades\DB;
  * manifiesto (manifiesto_id); la pantalla y el cuadre son los de siempre
  * (Liquidacion, CuentaCarga, LiquidarCarga).
  *
+ *  - abrirAlImprimir(): al imprimir sus facturas la liquidación se abre
+ *    sola y lleva las facturas (2026-11-30, el cliente: «desde que se
+ *    imprime, el manifiesto aparece en Liquidaciones»). Así sale en
+ *    Liquidaciones → Por liquidar. No la cuenta como empezada.
  *  - preparar(): "Liquidar" del manifiesto en Pedidos → Impreso. Pide que
  *    todos sus pedidos estén impresos (o anulados): los que falten de
  *    validar o de imprimir se terminan antes. Abre (o retoma) su
@@ -38,9 +42,13 @@ use Illuminate\Support\Facades\DB;
  *  - sincronizar(): lo que entra en el cuadre. Todas las facturas del
  *    manifiesto que van en camión (no las ventas en bodega que el cliente
  *    se llevó) y que no se liquidaron ya; si alguna iba en una carga de
- *    antes sin liquidar, pasa a esta. Las órdenes de cambio que van con el
- *    manifiesto (quedan en ruta). Las devoluciones de esas facturas que se
- *    registraron mientras tanto (las de crédito se descuentan).
+ *    antes sin liquidar, pasa a esta (y la carga de antes que se queda
+ *    vacía se borra). Las órdenes de cambio que van con el manifiesto
+ *    (quedan en ruta). Las devoluciones de esas facturas que se
+ *    registraron mientras tanto (las de crédito se descuentan). La primera
+ *    vez la marca empezada (Carga::empezada(): desde ahí las órdenes de
+ *    cambio que se impriman van con el manifiesto siguiente) y lo anota en
+ *    la bitácora.
  *
  * porLiquidar(): las facturas que faltan de liquidar (Pedidos → Impreso);
  * las demás impresas ya se entregaron (Liquidado).
@@ -62,23 +70,45 @@ final class LiquidacionDelManifiesto
 
             self::exigirImpresos($manifiesto);
 
-            $carga = Carga::query()->where('manifiesto_id', $manifiesto->id)->first() ?? Carga::query()->create([
-                'bodega_id'     => $manifiesto->bodega_id,
-                'manifiesto_id' => $manifiesto->id,
-                'fecha'         => today()->toDateString(),
-                'estado'        => EstadoCarga::EnRuta,
-                'created_by'    => $usuario->id,
-            ]);
+            $carga = self::liquidacionDe($manifiesto, $usuario);
 
-            $this->sincronizar($carga);
+            if (! $carga->enRuta()) {
+                throw new ReglaNegocioException("El manifiesto {$manifiesto->codigo} ya se liquidó.");
+            }
+
+            $this->sincronizar($carga, $usuario);
 
             if (! $carga->renglones()->exists() && ! $carga->cambios()->exists()) {
                 throw new ReglaNegocioException("El manifiesto {$manifiesto->codigo} no tiene facturas que liquidar.");
             }
 
-            if ($carga->wasRecentlyCreated) {
-                $facturas = $carga->renglones()->count();
-                Bitacora::anotar($manifiesto->id, AccionBitacora::AbrioLiquidacion, $facturas === 1 ? 'Con 1 factura' : "Con {$facturas} facturas", $usuario);
+            return $carga;
+        });
+    }
+
+    /**
+     * Al imprimir facturas de un manifiesto (ImprimirFacturas): su
+     * liquidación se abre sola, si no estaba, y lleva las facturas que van
+     * en camión. Así sale en Liquidaciones → Por liquidar desde que se
+     * imprime. No la marca empezada ni le sube las órdenes de cambio ni las
+     * devoluciones (eso, al liquidar: sincronizar()). Nada si el manifiesto
+     * ya se liquidó o no tiene facturas que vayan en camión (solo ventas en
+     * bodega).
+     */
+    public function abrirAlImprimir(int $manifiestoId, ?User $usuario = null): ?Carga
+    {
+        return DB::transaction(function () use ($manifiestoId, $usuario): ?Carga {
+            $manifiesto = Manifiesto::query()->lockForUpdate()->find($manifiestoId);
+
+            if ($manifiesto === null || $manifiesto->estaLiquidado() || ! self::facturasDe($manifiesto->id)->exists()) {
+                return null;
+            }
+
+            $carga = self::liquidacionDe($manifiesto, $usuario);
+
+            if ($carga->enRuta()) {
+                self::subirFacturas($carga, $manifiesto->id);
+                self::conTotal($carga);
             }
 
             return $carga;
@@ -87,9 +117,11 @@ final class LiquidacionDelManifiesto
 
     /**
      * Pone al día lo que entra en la liquidación de un manifiesto (la que
-     * está por liquidar; las cargas de antes y las liquidadas no cambian).
+     * está por liquidar; las cargas de antes y las liquidadas no cambian) y,
+     * la primera vez, la marca empezada (lo anota en la bitácora, a nombre
+     * de $usuario o de quien está en el sistema).
      */
-    public function sincronizar(Carga $carga): void
+    public function sincronizar(Carga $carga, ?User $usuario = null): void
     {
         $manifiesto = $carga->manifiesto_id;
 
@@ -97,29 +129,8 @@ final class LiquidacionDelManifiesto
             return;
         }
 
-        DB::transaction(function () use ($carga, $manifiesto): void {
-            /** @var list<int> $ids */
-            $ids = array_map(intval(...), self::facturasDe($manifiesto)->orderBy('facturas.id')->pluck('facturas.id')->all());
-
-            // Las que iban en una carga de antes, sin liquidar, pasan a esta.
-            $deOtras = CargaFactura::query()
-                ->whereIn('factura_id', $ids)
-                ->where('carga_id', '!=', $carga->id)
-                ->where('estado', EntregaFactura::EnRuta->value)
-                ->with('carga')
-                ->get();
-
-            foreach ($deOtras as $renglon) {
-                $otra = $renglon->carga;
-                $renglon->delete();
-                self::conTotal($otra);
-            }
-
-            $ya = array_map(intval(...), $carga->renglones()->pluck('factura_id')->all());
-
-            foreach (array_diff($ids, $ya) as $id) {
-                $carga->renglones()->create(['factura_id' => $id, 'estado' => EntregaFactura::EnRuta]);
-            }
+        DB::transaction(function () use ($carga, $manifiesto, $usuario): void {
+            self::subirFacturas($carga, $manifiesto);
 
             // Las órdenes de cambio que van con el manifiesto.
             $ordenes = Reposicion::query()
@@ -144,6 +155,12 @@ final class LiquidacionDelManifiesto
                 ->update(['carga_id' => $carga->id]);
 
             self::conTotal($carga);
+
+            if (! $carga->empezada()) {
+                $carga->forceFill(['empezada_at' => now()])->save();
+                $facturas = $carga->renglones()->count();
+                Bitacora::anotar($manifiesto, AccionBitacora::AbrioLiquidacion, $facturas === 1 ? 'Con 1 factura' : "Con {$facturas} facturas", $usuario);
+            }
         });
     }
 
@@ -240,6 +257,58 @@ final class LiquidacionDelManifiesto
         $carga->forceFill(['total_carga' => round((float) $total, 2)])->save();
 
         return $carga;
+    }
+
+    /**
+     * La liquidación del manifiesto (la crea si todavía no tiene). Se crea
+     * sin empezar: la empieza sincronizar().
+     */
+    private static function liquidacionDe(Manifiesto $manifiesto, ?User $usuario): Carga
+    {
+        return Carga::query()->where('manifiesto_id', $manifiesto->id)->first() ?? Carga::query()->create([
+            'bodega_id'     => $manifiesto->bodega_id,
+            'manifiesto_id' => $manifiesto->id,
+            'fecha'         => today()->toDateString(),
+            'estado'        => EstadoCarga::EnRuta,
+            'created_by'    => $usuario?->id,
+        ]);
+    }
+
+    /**
+     * Sube a la liquidación las facturas del manifiesto que van en camión.
+     * Las que iban en una carga de antes, sin liquidar, pasan a esta; la
+     * carga de antes que se queda sin nada se borra.
+     */
+    private static function subirFacturas(Carga $carga, int $manifiesto): void
+    {
+        /** @var list<int> $ids */
+        $ids = array_map(intval(...), self::facturasDe($manifiesto)->orderBy('facturas.id')->pluck('facturas.id')->all());
+
+        $deOtras = CargaFactura::query()
+            ->whereIn('factura_id', $ids)
+            ->where('carga_id', '!=', $carga->id)
+            ->where('estado', EntregaFactura::EnRuta->value)
+            ->with('carga')
+            ->get();
+
+        foreach ($deOtras as $renglon) {
+            $otra = $renglon->carga;
+            $renglon->delete();
+
+            if ($otra->manifiesto_id === null && $otra->enRuta() && ! $otra->renglones()->exists() && ! $otra->cambios()->exists() && ! $otra->devoluciones()->exists()) {
+                $otra->delete();
+
+                continue;
+            }
+
+            self::conTotal($otra);
+        }
+
+        $ya = array_map(intval(...), $carga->renglones()->pluck('factura_id')->all());
+
+        foreach (array_diff($ids, $ya) as $id) {
+            $carga->renglones()->create(['factura_id' => $id, 'estado' => EntregaFactura::EnRuta]);
+        }
     }
 
     /**

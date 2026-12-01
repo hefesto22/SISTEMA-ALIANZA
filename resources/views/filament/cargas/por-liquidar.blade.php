@@ -22,6 +22,8 @@
     $buscable = fn (array $f): string => mb_strtolower(\Illuminate\Support\Str::ascii(implode(' ', array_filter([
         $f['corto'], $f['numero'], $f['cliente'], $f['municipio'], $f['pedido'], $f['ruta'], $f['vendio'],
     ]))));
+    $boton = $d['carga']->empezada() ? 'Seguir liquidando' : 'Liquidar';
+    $faltan = $d['carga']->manifiesto === null ? 0 : \App\Domain\Cargas\LiquidacionDelManifiesto::sinImprimir($d['carga']->manifiesto);
     $menos = array_filter([
         'a crédito'                   => (float) $porTraer['credito'],
         'en devoluciones con crédito' => (float) $porTraer['devuelto'],
@@ -31,6 +33,7 @@
 <style>
     .pl-guia { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.7rem 0.9rem; font-size: 0.85rem; border: 1px solid var(--rp-borde); border-radius: 0.75rem; background: var(--rp-suave); color: var(--rp-tenue); }
     .pl-guia b { color: var(--rp-texto); font-weight: 600; }
+    .pl-guia b.pl-falta { color: var(--rp-mal); }
     .pl-guia svg { flex: none; width: 1.15rem; height: 1.15rem; margin-top: 0.05rem; color: var(--rp-acento); }
     .pl-cabeza { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; }
     .pl-cabeza .pl-buscar { flex: 1 1 18rem; max-width: 26rem; }
@@ -86,10 +89,13 @@
         <div>
             @if ($d['manifiesto'] !== null)
                 Lo que se subió al camión se revisa con las <b>hojas del manifiesto</b> (sublista de productos y sublista de facturas), en el botón «Hojas del manifiesto» de arriba.
-                Aquí van las facturas para registrar devoluciones; lo que se entregó y el dinero se anotan en <b>Seguir liquidando</b>.
+                Aquí van las facturas para registrar devoluciones; lo que se entregó y el dinero se anotan en <b>{{ $boton }}</b>.
             @else
                 Carga de antes: lo que llevaba el camión está en <b>Imprimir → Hoja de carga</b>.
-                Aquí van las facturas para registrar devoluciones; lo que se entregó y el dinero se anotan en <b>Seguir liquidando</b>.
+                Aquí van las facturas para registrar devoluciones; lo que se entregó y el dinero se anotan en <b>{{ $boton }}</b>.
+            @endif
+            @if ($faltan > 0)
+                <br><b class="pl-falta">{{ $faltan === 1 ? 'Falta 1 pedido' : 'Faltan '.$faltan.' pedidos' }} de este manifiesto por validar o imprimir:</b> termínelos (o anúlelos) para poder liquidar.
             @endif
         </div>
     </div>

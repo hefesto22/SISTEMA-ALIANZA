@@ -1,8 +1,8 @@
 {{--
-    Arriba de las hojas de una liquidación (o carga de antes: carga, cobro y
-    liquidación) y en pantalla: el manifiesto (o quién salió), cuántas
-    facturas (y cambios) y con cuánto salió. Trae los estilos que comparten
-    las tres hojas.
+    Arriba de la liquidación guardada en el panel (carga-liquidacion): el
+    manifiesto (o quién salió), cuántas facturas (y cambios) y con cuánto
+    salió. Trae sus estilos. Las hojas para imprimir van con el diseño de
+    las sublistas (reportes/sublistas/liquidacion-*).
     Datos: $d = App\Domain\Cargas\HojaDeCarga::datos(); $pantalla (en el panel, sin firmas).
 --}}
 @php
