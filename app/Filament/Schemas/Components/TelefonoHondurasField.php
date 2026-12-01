@@ -8,8 +8,8 @@ use Filament\Forms\Components\TextInput;
 use Illuminate\Support\Str;
 
 /**
- * Componente Filament para teléfonos hondureños — 8 dígitos,
- * con prefijo +504 visible y máscara fija.
+ * Componente Filament para teléfonos hondureños — 8 dígitos que empiezan
+ * con 2 (fijo), 3, 8 o 9 (celular), con prefijo +504 visible y máscara fija.
  *
  * Uso:
  *   TelefonoHondurasField::make('telefono')
@@ -30,9 +30,9 @@ final class TelefonoHondurasField
             ->rules([
                 $required ? 'required' : 'nullable',
                 'string',
-                'regex:/^[239][0-9]{7}$/',
+                'regex:/^[2389][0-9]{7}$/',
             ])
             ->required($required)
-            ->helperText('8 dígitos. Empieza con 2, 3 o 9.');
+            ->helperText('8 dígitos. Empieza con 2, 3, 8 o 9.');
     }
 }

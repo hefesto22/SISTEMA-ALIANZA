@@ -92,8 +92,8 @@ class ClienteForm
                     TelefonoHondurasField::make('telefono', 'Teléfono')
                         ->helperText(null)
                         ->validationMessages([
-                            'regex' => '8 dígitos que empiecen con 2, 3 o 9.',
-                            'min'   => '8 dígitos que empiecen con 2, 3 o 9.',
+                            'regex' => '8 dígitos que empiecen con 2, 3, 8 o 9.',
+                            'min'   => '8 dígitos que empiecen con 2, 3, 8 o 9.',
                         ]),
                     UbicacionFields::municipio(soloSusRutas: true)
                         ->columnSpanFull(),

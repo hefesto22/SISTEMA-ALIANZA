@@ -96,7 +96,7 @@ abstract class BaseFormRequest extends FormRequest
         return [
             $required ? 'required' : 'nullable',
             'string',
-            'regex:/^(\+?504[\s-]?)?[239][0-9]{7}$/',
+            'regex:/^(\+?504[\s-]?)?[2389][0-9]{7}$/',
         ];
     }
 
