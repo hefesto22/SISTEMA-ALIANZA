@@ -50,7 +50,8 @@ class QuitarBodega extends Command
 
     public function handle(): int
     {
-        $bodega = Bodega::query()->where('codigo', mb_strtoupper(trim((string) $this->argument('codigo'))))->first();
+        $codigo = $this->argument('codigo');
+        $bodega = is_string($codigo) ? Bodega::query()->where('codigo', mb_strtoupper(trim($codigo)))->first() : null;
 
         if ($bodega === null) {
             $this->error('No existe esa bodega.');
