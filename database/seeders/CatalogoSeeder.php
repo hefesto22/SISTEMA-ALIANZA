@@ -11,6 +11,7 @@ use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\Proveedor;
 use App\Models\UnidadMedida;
+use App\Support\Texto;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -30,13 +31,18 @@ use Illuminate\Support\Facades\File;
  *
  * Solo CREA lo que no existe: si se vuelve a correr no pisa precios que
  * ya se cambiaron en el sistema.
+ *
+ * Hosana carga el suyo (CatalogoHosanaSeeder, data/hosana/catalogo.json).
  */
 class CatalogoSeeder extends Seeder
 {
+    /** El catálogo normalizado, dentro de database/. */
+    protected string $archivo = 'seeders/data/catalogo.json';
+
     public function run(): void
     {
         /** @var array<string, array{archivo: string, categorias: list<array{nombre: string, margen: float}>, productos: list<array{codigo: string, descripcion: string, unidades_por_caja: int, categoria: string, gravado: bool, costo_unidad: float, precio_unidad: float, margen: float|null}>}> $catalogo */
-        $catalogo = json_decode(File::get(database_path('seeders/data/catalogo.json')), true, flags: JSON_THROW_ON_ERROR);
+        $catalogo = json_decode(File::get(database_path($this->archivo)), true, flags: JSON_THROW_ON_ERROR);
 
         $creados = 0;
         $caja = (int) UnidadMedida::query()->where('codigo', 'CJ')->valueOrFail('id');
@@ -58,9 +64,10 @@ class CatalogoSeeder extends Seeder
 
                 $categorias = [];
 
+                // Se guardan en mayúsculas: así se buscan, para poder correrlo otra vez.
                 foreach ($datos['categorias'] as $c) {
                     $categorias[$c['nombre']] = Categoria::query()->firstOrCreate(
-                        ['proveedor_id' => $proveedor->id, 'nombre' => $c['nombre']],
+                        ['proveedor_id' => $proveedor->id, 'nombre' => Texto::mayusculas($c['nombre'])],
                         ['margen' => $c['margen']],
                     );
                 }

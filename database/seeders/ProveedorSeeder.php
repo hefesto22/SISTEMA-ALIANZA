@@ -12,14 +12,25 @@ use Illuminate\Support\Facades\File;
  * Proveedores desde database/seeders/data/proveedores.json: solo los que
  * tienen Excel de cálculo de precios (Unilever, MERHONSA, DCASA, Intercosmo,
  * Surtidora y DiLImport). Los demás se agregan desde el panel cuando
- * empiecen a manejarse.
+ * empiecen a manejarse. Hosana tiene los suyos (CatalogoHosanaSeeder).
  */
 class ProveedorSeeder extends Seeder
 {
     public function run(): void
     {
+        $cuantos = self::desde('seeders/data/proveedores.json');
+
+        $this->command?->info('✓ Proveedores: '.$cuantos);
+    }
+
+    /**
+     * Crea (o pone al día, por código) los proveedores del archivo dentro de
+     * database/. Devuelve cuántos trae el archivo.
+     */
+    public static function desde(string $archivo): int
+    {
         /** @var list<array{codigo: string, nombre: string, razon_social: string|null, direccion: string|null, rtn: string|null, telefono: string|null}> $proveedores */
-        $proveedores = json_decode(File::get(database_path('seeders/data/proveedores.json')), true, flags: JSON_THROW_ON_ERROR);
+        $proveedores = json_decode(File::get(database_path($archivo)), true, flags: JSON_THROW_ON_ERROR);
 
         foreach ($proveedores as $p) {
             Proveedor::query()->updateOrCreate(
@@ -35,6 +46,6 @@ class ProveedorSeeder extends Seeder
             );
         }
 
-        $this->command?->info('✓ Proveedores: '.count($proveedores));
+        return count($proveedores);
     }
 }
