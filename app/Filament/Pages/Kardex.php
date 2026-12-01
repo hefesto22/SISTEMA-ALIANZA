@@ -39,6 +39,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -223,7 +224,7 @@ class Kardex extends Page implements HasTable
                         return null;
                     }
 
-                    return Excel::download(self::hojaDePlantilla($bodega, $usuario), 'conteo-'.mb_strtolower($bodega->codigo).'-'.now()->format('Y-m-d').'.xlsx');
+                    return Excel::download(self::hojaDePlantilla($bodega, $usuario), self::archivoDePlantilla($bodega));
                 }),
             Action::make('subirConteo')
                 ->label('Subir conteo')
@@ -291,6 +292,20 @@ class Kardex extends Page implements HasTable
     public static function hojaDePlantilla(Bodega $bodega, User $usuario): PlantillaConteo
     {
         return new PlantillaConteo(ConteoDeInventario::encabezado($bodega, $usuario), ConteoDeInventario::plantilla($bodega));
+    }
+
+    /**
+     * El nombre del Excel: de qué sistema (lo primero de su dominio:
+     * alianza.hozana.cloud → alianza, hosana.hozana.cloud → hosana, para no
+     * confundir las plantillas de los dos), de qué bodega y de qué día:
+     * alianza-conteo-sb-2026-12-01.xlsx.
+     */
+    public static function archivoDePlantilla(Bodega $bodega): string
+    {
+        $dominio = parse_url(config()->string('app.url'), PHP_URL_HOST);
+        $sistema = Str::slug(Str::before(is_string($dominio) ? $dominio : '', '.'));
+
+        return ($sistema === '' ? '' : $sistema.'-').'conteo-'.mb_strtolower($bodega->codigo).'-'.now()->format('Y-m-d').'.xlsx';
     }
 
     /**

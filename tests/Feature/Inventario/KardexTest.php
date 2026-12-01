@@ -478,15 +478,16 @@ test('en el kárdex se busca un producto y se ajusta su existencia; el motivo es
     $this->get(Kardex::getUrl())->assertForbidden();
 });
 
-test('la plantilla se descarga por bodega', function (): void {
+test('la plantilla se descarga por bodega, con el nombre del sistema (lo primero de su dominio)', function (): void {
     Excel::fake();
+    config(['app.url' => 'https://alianza.hozana.cloud']);
     $this->actingAs($this->admin);
 
     Livewire::test(Kardex::class)
         ->callAction('plantilla', data: ['bodega_id' => $this->otra->id])
         ->assertHasNoActionErrors();
 
-    Excel::assertDownloaded('conteo-oco-'.now()->format('Y-m-d').'.xlsx', fn (PlantillaConteo $hoja): bool => str_starts_with((string) ($hoja->array()[1][0] ?? ''), 'Bodega: OCO'));
+    Excel::assertDownloaded('alianza-conteo-oco-'.now()->format('Y-m-d').'.xlsx', fn (PlantillaConteo $hoja): bool => str_starts_with((string) ($hoja->array()[1][0] ?? ''), 'Bodega: OCO'));
 });
 
 test('el kárdex lo ven administración (todas las bodegas) y el encargado (la suya); el vendedor no', function (): void {
