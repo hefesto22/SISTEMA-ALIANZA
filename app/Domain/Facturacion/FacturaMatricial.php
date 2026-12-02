@@ -271,9 +271,9 @@ final class FacturaMatricial
         $ruta = $pedido->ruta ?? Ruta::delPedido($pedido);
 
         $lineas = [...$lineas, ...$this->renglon(self::juntar([
+            'Ruta: '.($ruta?->codigo() ?? 'SIN RUTA'),
             'Pago: '.$pago,
             'Vendedor: '.($pedido->vendedor->codigo ?: $pedido->vendedor->name),
-            $ruta !== null ? 'Ruta: '.$ruta->codigo() : null,
             $factura !== null ? "Pedido: {$pedido->numero} del ".$pedido->fecha->format('d/m/Y') : null,
         ]))];
 

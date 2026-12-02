@@ -117,6 +117,24 @@ test('la factura dice el código de la ruta del pedido y queda fijo aunque despu
         ->assertDontSee('CO30');
 });
 
+test('si el vendedor no tiene rutas, la factura lleva la ruta que cubre el municipio del cliente', function (): void {
+    $cliente = Cliente::factory()->create(['bodega_id' => $this->bodega->id]);
+    $otro = User::factory()->create(['bodega_id' => $this->bodega->id]);
+    $otro->assignRole(Rol::Vendedor->value);
+    $ruta = Ruta::factory()->cubre($cliente->municipio)->para($otro)->create(['bodega_id' => $this->bodega->id, 'numero' => 5]);
+    $pedido = pedidoDeRuta($this, $cliente);
+
+    expect(Ruta::delPedido($pedido)?->id)->toBe($ruta->id);
+
+    $this->actingAs($this->encargado);
+
+    $this->get(imprimir($pedido, $this->encargado)->url())
+        ->assertOk()
+        ->assertSee('Ruta: CO5');
+
+    expect($pedido->fresh()?->ruta_id)->toBe($ruta->id);
+});
+
 test('en Facturas se ve y se filtra por ruta, y en la sublista del manifiesto salen por ruta', function (): void {
     $marlon = User::factory()->create(['bodega_id' => $this->bodega->id, 'name' => 'MARLON']);
     $marlon->assignRole(Rol::Vendedor->value);

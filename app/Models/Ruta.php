@@ -152,7 +152,9 @@ class Ruta extends Model
     /**
      * La ruta del pedido, para la factura: la del vendedor que lleva el
      * municipio del cliente; si ninguna lo lleva (fuera de ruta), la primera
-     * del vendedor; si no tiene, ninguna.
+     * del vendedor. Si el vendedor no tiene rutas, la que lleva el
+     * municipio del cliente (primero las de la bodega del pedido); si
+     * ninguna lo lleva, ninguna.
      */
     public static function delPedido(Pedido $pedido): ?self
     {
@@ -163,7 +165,19 @@ class Ruta extends Model
             ->orderBy('nombre')
             ->get();
 
-        return $rutas->first(fn (self $ruta): bool => $ruta->municipios->contains('id', $pedido->cliente->municipio_id)) ?? $rutas->first();
+        $municipio = $pedido->cliente->municipio_id;
+        $delVendedor = $rutas->first(fn (self $ruta): bool => $ruta->municipios->contains('id', $municipio)) ?? $rutas->first();
+
+        if ($delVendedor !== null || $municipio === null) {
+            return $delVendedor;
+        }
+
+        return self::query()
+            ->where('activa', true)
+            ->whereHas('municipios', fn (Builder $municipios): Builder => $municipios->whereKey($municipio))
+            ->orderByRaw('bodega_id <> ?', [$pedido->bodega_id])
+            ->orderBy('nombre')
+            ->first();
     }
 
     /**
@@ -184,6 +198,14 @@ class Ruta extends Model
                 LEFT JOIN ruta_municipio ON ruta_municipio.ruta_id = rutas.id AND ruta_municipio.municipio_id = clientes.municipio_id
                 WHERE rutas.activa
                 ORDER BY (ruta_municipio.municipio_id IS NULL), rutas.nombre
+                LIMIT 1
+            ), (
+                SELECT rutas.id
+                FROM rutas
+                JOIN ruta_municipio ON ruta_municipio.ruta_id = rutas.id
+                JOIN clientes ON clientes.id = pedidos.cliente_id AND clientes.municipio_id = ruta_municipio.municipio_id
+                WHERE rutas.activa
+                ORDER BY (rutas.bodega_id <> pedidos.bodega_id), rutas.nombre
                 LIMIT 1
             ))
             SQL;
