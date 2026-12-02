@@ -46,13 +46,15 @@ class VistaPreviaFacturaController extends Controller
             }
         }
 
-        return response()->view('pedidos.imprimir', [
+        $formato = FormatoFactura::para($request->query('hoja'), $pedido->bodega);
+
+        return response()->view($formato->vista(), [
             'pedidos'    => collect([$pedido]),
             'titulo'     => 'Vista previa',
             'fiscales'   => DatosFiscales::actual(),
             'firmado'    => true,
             'originales' => $copia ? [] : [$pedido->id],
-            'formato'    => FormatoFactura::para($request->query('hoja'), $pedido->bodega),
+            'formato'    => $formato,
             'previa'     => true,
         ]);
     }
@@ -93,13 +95,15 @@ class VistaPreviaFacturaController extends Controller
             }
         }
 
-        return response()->view('pedidos.imprimir', [
+        $formato = FormatoFactura::para($request->query('hoja'), $pedidos->firstOrFail()->bodega);
+
+        return response()->view($formato->vista(), [
             'pedidos'    => $pedidos,
             'titulo'     => 'Vista previa',
             'fiscales'   => DatosFiscales::actual(),
             'firmado'    => true,
             'originales' => $pedidos->pluck('id')->all(),
-            'formato'    => FormatoFactura::para($request->query('hoja'), $pedidos->firstOrFail()->bodega),
+            'formato'    => $formato,
             'previa'     => true,
         ]);
     }

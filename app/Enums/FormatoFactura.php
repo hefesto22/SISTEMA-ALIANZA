@@ -31,7 +31,7 @@ enum FormatoFactura: string implements HasDescription, HasLabel
     public function getDescription(): string
     {
         return match ($this) {
-            self::Continuo => 'Matriciales como la LX-350, en papel continuo de 8.5 × 5.5 pulgadas: una factura por media hoja.',
+            self::Continuo => 'Matriciales como la LX-350, en papel continuo de 8.5 × 5.5 pulgadas: la factura sale en texto directo a la impresora con QZ Tray.',
             self::Carta    => 'Láser o de tinta, en hoja carta: una factura por hoja, con espacio para muchos productos.',
         };
     }
@@ -66,6 +66,17 @@ enum FormatoFactura: string implements HasDescription, HasLabel
         return match ($this) {
             self::Continuo => '8.5in 5.5in',
             self::Carta    => '8.5in 11in',
+        };
+    }
+
+    /**
+     * La hoja: en la LX-350, texto ESC/P por QZ Tray (FacturaMatricial); en carta, la de la impresora normal.
+     */
+    public function vista(): string
+    {
+        return match ($this) {
+            self::Continuo => 'pedidos.imprimir-matricial',
+            self::Carta    => 'pedidos.imprimir',
         };
     }
 

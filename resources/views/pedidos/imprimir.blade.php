@@ -33,6 +33,10 @@
 
     Desde el panel se carga en un iframe oculto y se imprime ahí mismo
     (resources/views/filament/imprimir-hoja.blade.php).
+
+    Desde el 2026-12-02 la LX-350 (continuo) usa pedidos/imprimir-matricial:
+    texto ESC/P directo a la impresora con QZ Tray (FormatoFactura::vista()).
+    Esta queda para carta.
 --}}
 @php
     $formato ??= \App\Enums\FormatoFactura::Continuo;

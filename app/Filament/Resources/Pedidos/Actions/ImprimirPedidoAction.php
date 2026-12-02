@@ -25,7 +25,8 @@ use Livewire\Component;
 
 /**
  * Imprimir facturas ahí mismo (diálogo de imprimir del navegador, sin otra
- * pestaña). Las acciones corren en el servidor (ImprimirFacturas: emite la
+ * pestaña; en la Epson LX-350, texto directo a la impresora con QZ Tray:
+ * FacturaMatricial). Las acciones corren en el servidor (ImprimirFacturas: emite la
  * factura y cuenta la impresión, con candados) y después mandan el evento
  * "imprimir-hoja" con el enlace firmado de la hoja; lo atiende
  * resources/views/filament/imprimir-hoja.blade.php.

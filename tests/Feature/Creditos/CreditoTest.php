@@ -17,6 +17,7 @@ use App\Domain\Pedidos\ValidarDespacho;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
 use App\Enums\FormaDePago;
+use App\Enums\FormatoFactura;
 use App\Enums\Rol;
 use App\Enums\TipoDevolucion;
 use App\Filament\Pages\CuentasPorCobrar;
@@ -118,7 +119,7 @@ test('sin marcar es al contado; a crédito la factura vence a los 30 días y el 
         ->and(CuentaDelCliente::saldo($this->cliente->id))->toBe(300.0);
 
     $this->actingAs($this->encargado)
-        ->get($resultado->url())
+        ->get($resultado->url(FormatoFactura::Carta))
         ->assertOk()
         ->assertSee('CRÉDITO 30 DÍAS')
         ->assertSee('Vence: 10/12/2026');

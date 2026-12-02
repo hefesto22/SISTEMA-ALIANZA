@@ -110,11 +110,11 @@ test('el botón Imprimir emite y cuenta; la hoja firmada sale original y sin fir
         ->assertDontSee('SIN VALOR FISCAL');
 
     // Abrir la hoja no cambia nada; sin firma (o con la firma alterada) sale como copia.
-    $this->get(route('pedidos.imprimir', $pedido))->assertOk()->assertSeeText('COPIA · SIN VALOR FISCAL');
+    $this->get(route('pedidos.imprimir', $pedido))->assertOk()->assertSeeText('COPIA - SIN VALOR FISCAL');
     $this->get(route('pedidos.imprimir-lote', ['ids' => $pedido->id, 'originales' => $pedido->id]))
         ->assertOk()
-        ->assertSeeText('COPIA · SIN VALOR FISCAL');
-    $this->get(str_replace('originales='.$pedido->id, 'originales=0', (string) $url))->assertOk()->assertSeeText('COPIA · SIN VALOR FISCAL');
+        ->assertSeeText('COPIA - SIN VALOR FISCAL');
+    $this->get(str_replace('originales='.$pedido->id, 'originales=0', (string) $url))->assertOk()->assertSeeText('COPIA - SIN VALOR FISCAL');
 
     expect($pedido->fresh()?->impresiones)->toBe(1)
         ->and($factura->fresh()?->impresiones)->toBe(1)
@@ -433,7 +433,7 @@ test('corregir un pedido impreso: anula la factura, vuelve a por imprimir y al r
 
     $this->get($nueva->url())
         ->assertOk()
-        ->assertSee('Sustituye a la factura N° '.$anulada->numero)
+        ->assertSee('Sustituye a la factura No. '.$anulada->numero)
         ->assertDontSee('REIMPRESIÓN');
 
     $facturas = $pedido->facturas()->get();

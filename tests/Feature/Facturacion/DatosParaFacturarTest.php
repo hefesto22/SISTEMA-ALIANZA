@@ -8,6 +8,7 @@ use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Enums\EstadoPedido;
+use App\Enums\FormatoFactura;
 use App\Enums\ModoImpresion;
 use App\Enums\Rol;
 use App\Filament\Resources\Clientes\ClienteResource;
@@ -87,7 +88,7 @@ test('sin RTN: hasta L 10,000 sale a consumidor final y arriba a nombre del clie
         ->and(Receptor::deFactura($factura($grande))->documento)->toBe('DNI 0401-1985-01234');
 
     $this->actingAs($this->encargado)
-        ->get($resultado->url())
+        ->get($resultado->url(FormatoFactura::Carta))
         ->assertOk()
         ->assertSeeInOrder(['Cliente:', 'CONSUMIDOR FINAL', 'Entregar a:', 'PULPERIA LA FE · MARÍA ELENA LÓPEZ'])
         ->assertSeeInOrder(['Cliente:', 'MARÍA ELENA LÓPEZ', 'Entregar a:', 'R.T.N.:', 'DNI 0401-1985-01234'])
@@ -98,7 +99,7 @@ test('sin RTN: hasta L 10,000 sale a consumidor final y arriba a nombre del clie
     // Con RTN no lleva "Entregar a": la factura ya dice a quién.
     expect(Receptor::deFactura($factura($conRtn))->entregarA)->toBeNull();
 
-    $this->get(imprimir($conRtn->fresh(), $this->encargado, ModoImpresion::Copia)->url())
+    $this->get(imprimir($conRtn->fresh(), $this->encargado, ModoImpresion::Copia)->url(FormatoFactura::Carta))
         ->assertSee('SUPER EL REY')
         ->assertDontSee('Entregar a:')
         ->assertDontSee('JOSÉ PAZ');
@@ -106,7 +107,7 @@ test('sin RTN: hasta L 10,000 sale a consumidor final y arriba a nombre del clie
     // La copia sale igual aunque después le cambien los datos al cliente.
     $pulperia->update(['propietario' => 'OTRA PERSONA', 'identidad' => '0501199900111']);
 
-    $this->get(imprimir($grande->fresh(), $this->encargado, ModoImpresion::Copia)->url())
+    $this->get(imprimir($grande->fresh(), $this->encargado, ModoImpresion::Copia)->url(FormatoFactura::Carta))
         ->assertSee('DNI 0401-1985-01234')
         ->assertDontSee('OTRA PERSONA');
 });
@@ -203,7 +204,7 @@ test('si no da RTN ni DNI el pedido se guarda igual: la factura sale a consumido
 
     expect(Factura::query()->where('pedido_id', $pedido->id)->sole()->consumidor_final)->toBeTrue();
 
-    $this->get($resultado->url())
+    $this->get($resultado->url(FormatoFactura::Carta))
         ->assertOk()
         ->assertSeeInOrder(['Cliente:', 'CONSUMIDOR FINAL', 'Entregar a:', 'ABARROTERÍA BELÉN', 'R.T.N.:'])
         ->assertDontSee($belen->codigo);

@@ -38,14 +38,15 @@ class ImprimirPedidoController extends Controller
         Gate::authorize('view', $pedido);
 
         $pedido->load(self::RELACIONES);
+        $formato = FormatoFactura::para($request->query('hoja'), $pedido->bodega);
 
-        return response()->view('pedidos.imprimir', [
+        return response()->view($formato->vista(), [
             'pedidos'    => collect([$pedido]),
             'titulo'     => $pedido->factura !== null ? "Factura {$pedido->factura->numero}" : "Pedido {$pedido->numero}",
             'fiscales'   => DatosFiscales::actual(),
             'firmado'    => false,
             'originales' => [],
-            'formato'    => FormatoFactura::para($request->query('hoja'), $pedido->bodega),
+            'formato'    => $formato,
             'enlaces'    => FormatoFactura::enlaces($request),
         ]);
     }

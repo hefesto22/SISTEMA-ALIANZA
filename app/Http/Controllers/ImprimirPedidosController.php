@@ -44,13 +44,15 @@ class ImprimirPedidosController extends Controller
 
         abort_if($pedidos->isEmpty(), 404, 'No hay pedidos para imprimir.');
 
-        return response()->view('pedidos.imprimir', [
+        $formato = FormatoFactura::para($request->query('hoja'), $pedidos->firstOrFail()->bodega);
+
+        return response()->view($formato->vista(), [
             'pedidos'    => $pedidos,
             'titulo'     => $pedidos->count() === 1 ? 'Pedido '.$pedidos->firstOrFail()->numero : $pedidos->count().' facturas',
             'fiscales'   => DatosFiscales::actual(),
             'firmado'    => $firmado,
             'originales' => $firmado ? self::ids($request->string('originales')->toString()) : [],
-            'formato'    => FormatoFactura::para($request->query('hoja'), $pedidos->firstOrFail()->bodega),
+            'formato'    => $formato,
             'enlaces'    => FormatoFactura::enlaces($request),
         ]);
     }

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Facturacion\FacturaMatricial;
 use App\Domain\Facturacion\RenglonFactura;
 use App\Domain\Pedidos\CorregirPedido;
 use App\Domain\Pedidos\RecalcularPedido;
@@ -31,6 +32,7 @@ use App\Models\Ruta;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 /**
@@ -115,7 +117,7 @@ test('al imprimir se emite la factura con el CAI de la bodega; las copias usan e
         ->assertSee($cai->fecha_limite->format('d/m/Y'))
         ->assertSee('05019000123456')
         ->assertSee('ALIANZA HOZANA')
-        ->assertSee('Total: SETECIENTOS TREINTA LEMPIRAS CON 00/100')
+        ->assertSee('SON: SETECIENTOS TREINTA LEMPIRAS CON 00/100')
         ->assertDontSee('REIMPRESIÓN');
 
     $this->get(imprimir($primero, $this->encargados['COP'], ModoImpresion::Copia)->url())
@@ -253,7 +255,7 @@ test('corregir un impreso anula su factura; la nueva la sustituye y todo queda e
     $this->get(imprimir($pedido, $this->encargados['COP'], ModoImpresion::Originales)->url())
         ->assertOk()
         ->assertSee('000-001-01-00000002')
-        ->assertSee('Sustituye a la factura N° 000-001-01-00000001');
+        ->assertSee('Sustituye a la factura No. 000-001-01-00000001');
 
     $nueva = Factura::query()->where('pedido_id', $pedido->id)->where('estado', EstadoFactura::Vigente)->sole();
 
@@ -519,7 +521,93 @@ test('en la factura las cajas y las unidades de un producto van en un renglón (
         ->and($renglones[2]->notas())->toBe(["Gratis por la promoción {$promo->codigo}"]);
 
     $this->actingAs($this->encargados['COP'])
-        ->get(route('pedidos.imprimir', $pedido))
+        ->get(route('pedidos.imprimir', ['pedido' => $pedido, 'hoja' => 'carta']))
         ->assertOk()
         ->assertSeeInOrder(['CJ', 'UN', 'Código', $this->exento->descripcion, $toalla->descripcion, "Gratis por la promoción {$promo->codigo}", $this->gravado->descripcion]);
+});
+
+test('en la LX-350 la factura sale en texto para QZ Tray: lo mismo en pantalla y en el ESC/P, con un salto de página por forma', function (): void {
+    $cai = Cai::factory()->para($this->cop)->rango(1, 50)->create();
+    $pedido = pedidoValidado($this->cop, $this->vendedores['COP'], $this->gravado, $this->exento);
+
+    $this->actingAs($this->encargados['COP']);
+    $resultado = imprimir($pedido, $this->encargados['COP'], ModoImpresion::Originales);
+    $factura = Factura::query()->where('pedido_id', $pedido->id)->sole();
+
+    $html = $this->get($resultado->url())
+        ->assertOk()
+        ->assertSee('size: 8.5in 5.5in', false)
+        ->assertSee('id="escp"', false)
+        ->assertSee('qz-tray', false)
+        ->assertSee('CAI: '.$cai->cai)
+        ->assertSee('SON: SETECIENTOS TREINTA LEMPIRAS CON 00/100')
+        ->getContent();
+
+    $bytes = (string) base64_decode(trim(Str::between((string) $html, 'data-impresora="LX-350">', '</script>')), true);
+    $paginas = (new FacturaMatricial(DatosFiscales::actual()))->paginas($pedido->fresh(ImprimirPedidoController::RELACIONES) ?? $pedido);
+
+    // El mismo texto: arranca con ESC @, cada forma termina con su salto de página.
+    expect($bytes)->toStartWith("\x1B@")
+        ->and($bytes)->toEndWith("\x0C\x1B@")
+        ->and(substr_count($bytes, "\x0C"))->toBe(1)
+        ->and($paginas)->toHaveCount(1)
+        ->and($bytes)->toContain(implode("\r\n", $paginas[0]))
+        ->and($bytes)->toContain($factura->numero)
+        ->and(count($paginas[0]))->toBeLessThanOrEqual(42)
+        ->and(max(array_map(strlen(...), $paginas[0])))->toBeLessThanOrEqual(92);
+
+    // En carta (impresora normal) no lleva ESC/P: se imprime con el diálogo del navegador.
+    $this->get($resultado->url(FormatoFactura::Carta))->assertOk()->assertDontSee('id="escp"', false);
+
+    // La vista previa del modal muestra el texto, sin mandar nada a la impresora.
+    $this->get(route('pedidos.vista-previa', ['pedido' => $pedido->id, 'modo' => 'copia', 'hoja' => 'continuo']))
+        ->assertOk()
+        ->assertSee($factura->numero)
+        ->assertDontSee('id="escp"', false);
+});
+
+test('en la LX-350 una factura larga sigue en otra forma: el encabezado en la primera, "Pagina X de Y" y los totales en la última', function (): void {
+    $pedido = Pedido::query()->create([
+        'bodega_id'   => $this->cop->id,
+        'cliente_id'  => Cliente::factory()->create(['bodega_id' => $this->cop->id])->id,
+        'vendedor_id' => $this->vendedores['COP']->id,
+        'fecha'       => now(),
+    ]);
+    $codigos = [];
+
+    foreach (range(1, 30) as $i) {
+        $producto = Producto::factory()->precio(80.0, 100.0)->create();
+        $pedido->items()->create(['producto_id' => $producto->id, 'presentacion_id' => presentacion($producto)->id, 'cantidad' => $i]);
+        $codigos[] = $producto->codigo;
+    }
+
+    app(RecalcularPedido::class)->ejecutar($pedido);
+
+    $paginas = (new FacturaMatricial(DatosFiscales::actual()))->paginas($pedido->fresh(ImprimirPedidoController::RELACIONES) ?? $pedido);
+    $todas = count($paginas);
+    $primera = implode("\n", $paginas[0]);
+    $ultima = implode("\n", $paginas[$todas - 1]);
+    $texto = implode("\n", array_merge(...$paginas));
+
+    expect($todas)->toBeGreaterThan(1)
+        ->and($primera)->toContain('PEDIDO')->toContain('Pagina 1 de '.$todas)->not->toContain('TOTAL:')
+        ->and($ultima)->toContain('(continuacion)')->toContain("Pagina {$todas} de {$todas}")->toContain('TOTAL:')->not->toContain('Establecimiento:');
+
+    foreach ($paginas as $lineas) {
+        expect(count($lineas))->toBeLessThanOrEqual(42)
+            ->and(max(array_map(strlen(...), $lineas)))->toBeLessThanOrEqual(92);
+    }
+
+    // Cada producto sale una sola vez.
+    foreach ($codigos as $codigo) {
+        expect(substr_count($texto, $codigo))->toBe(1);
+    }
+
+    $bytes = (new FacturaMatricial(DatosFiscales::actual()))->escp($paginas);
+
+    expect(substr_count($bytes, "\x0C"))->toBe($todas);
+});
+
+test('en la LX-350 el texto va sin tildes ni eñes', function (): void {
+    expect(FacturaMatricial::ascii('PULPERÍA LA PEÑA · N° 5, ¿Qué? ¡Sí!'))->toBe('PULPERIA LA PENA - No. 5, Que? Si!');
 });

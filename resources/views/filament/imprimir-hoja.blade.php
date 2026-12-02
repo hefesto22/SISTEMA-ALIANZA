@@ -6,7 +6,13 @@
     (evento "imprimir-hoja" con { url }). Al cerrar el diálogo se manda
     "hoja-impresa" para que la lista o el pedido se actualicen.
     Se carga en todo el panel desde AdminPanelProvider (BODY_END).
+
+    La factura de la LX-350 (pedidos/imprimir-matricial) trae el texto
+    ESC/P en #escp: ese se manda directo a la impresora con QZ Tray, sin
+    diálogo. Si QZ Tray no responde, se avisa y se abre el diálogo de
+    imprimir con la misma hoja.
 --}}
+@include('pedidos.partes.qz')
 <script>
     (() => {
         if (window.imprimirHoja) {
@@ -47,11 +53,35 @@
                     return;
                 }
 
-                ventana.focus();
-                ventana.print();
+                const conDialogo = () => {
+                    ventana.focus();
+                    ventana.print();
 
-                // Al abrir la hoja ya quedó como impreso: se refresca lo que está en pantalla.
-                setTimeout(() => window.Livewire?.dispatch('hoja-impresa'), 300);
+                    // Al abrir la hoja ya quedó como impreso: se refresca lo que está en pantalla.
+                    setTimeout(() => window.Livewire?.dispatch('hoja-impresa'), 300);
+                };
+
+                const escp = marco.contentDocument.getElementById('escp');
+
+                if (! escp || ! window.imprimirMatricial) {
+                    conDialogo();
+
+                    return;
+                }
+
+                window.imprimirMatricial(escp.textContent.trim(), escp.dataset.impresora)
+                    .then(() => window.Livewire?.dispatch('hoja-impresa'))
+                    .catch((error) => {
+                        if (window.FilamentNotification) {
+                            new window.FilamentNotification()
+                                .title('QZ Tray no respondió')
+                                .body('Se abrió el diálogo de imprimir (' + (error?.message ?? error) + '). Para que salga directo en la LX-350, abra QZ Tray en esta computadora.')
+                                .warning()
+                                .send();
+                        }
+
+                        conDialogo();
+                    });
             }, { once: true });
 
             marco.src = url;
