@@ -177,7 +177,7 @@ final class FacturaMatricial
     {
         $s = self::ESC.'@';
         $s .= self::ESC.'x'.(config('escp.quality', 'lq') === 'draft' ? "\x00" : "\x01");
-        $s .= self::ESC.'k'.chr(max(0, (int) config('escp.font', 0)));
+        $s .= self::ESC.'k'.chr(max(0, min(255, (int) config('escp.font', 0))));
 
         $s .= match (config('escp.pitch', '12cpi')) {
             '10cpi'     => self::ESC.'P',
@@ -196,7 +196,7 @@ final class FacturaMatricial
         $s .= config('escp.line_spacing', '8lpi') === '6lpi' ? self::ESC.'2' : self::ESC.'0';
         $s .= self::ESC.'C'.chr(max(1, min(127, (int) config('escp.page_length_lines', 44))));
 
-        $margen = max(0, (int) config('escp.left_margin', 4));
+        $margen = max(0, min(255, (int) config('escp.left_margin', 4)));
 
         if ($margen > 0) {
             $s .= self::ESC.'l'.chr($margen);
@@ -244,7 +244,7 @@ final class FacturaMatricial
                 ...$this->ladoALado("CAI: {$factura->cai}   Fecha limite de emision: ".$factura->fecha_limite->format('d/m/Y'), 'FACTURA'),
                 ...$this->renglon("Rango autorizado: del {$factura->rango_desde} al {$factura->rango_hasta}"),
                 ...$this->ladoALado(
-                    "Factura: {$factura->numero}".($factura->exists ? '' : ' (se confirma al imprimir)').'   Fecha: '.$factura->fecha_emision->copy()->locale('es')->isoFormat('DD/MM/YYYY hh:mm a'),
+                    "Factura: {$factura->numero}".($factura->exists ? '' : ' (se confirma al imprimir)').'   Fecha: '.$factura->fecha_emision->format('d/m/Y h:i A'),
                     $sello,
                 ),
             ];

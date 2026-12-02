@@ -543,7 +543,7 @@ test('en la LX-350 la factura sale en texto para QZ Tray: lo mismo en pantalla y
         ->assertSee('SON: SETECIENTOS TREINTA LEMPIRAS CON 00/100')
         ->getContent();
 
-    $bytes = (string) base64_decode(trim(Str::between((string) $html, 'data-impresora="LX-350">', '</script>')), true);
+    $bytes = (string) base64_decode(trim(Str::between(Str::after((string) $html, 'id="escp"'), '>', '</script>')), true);
     $paginas = (new FacturaMatricial(DatosFiscales::actual()))->paginas($pedido->fresh(ImprimirPedidoController::RELACIONES) ?? $pedido);
 
     // El mismo texto: arranca con ESC @, cada forma termina con su salto de página.
@@ -554,7 +554,7 @@ test('en la LX-350 la factura sale en texto para QZ Tray: lo mismo en pantalla y
         ->and($bytes)->toContain(implode("\r\n", $paginas[0]))
         ->and($bytes)->toContain($factura->numero)
         ->and(count($paginas[0]))->toBeLessThanOrEqual(42)
-        ->and(max(array_map(strlen(...), $paginas[0])))->toBeLessThanOrEqual(92);
+        ->and(max(0, ...array_map(strlen(...), $paginas[0])))->toBeLessThanOrEqual(92);
 
     // En carta (impresora normal) no lleva ESC/P: se imprime con el diálogo del navegador.
     $this->get($resultado->url(FormatoFactura::Carta))->assertOk()->assertDontSee('id="escp"', false);
@@ -595,7 +595,7 @@ test('en la LX-350 una factura larga sigue en otra forma: el encabezado en la pr
 
     foreach ($paginas as $lineas) {
         expect(count($lineas))->toBeLessThanOrEqual(42)
-            ->and(max(array_map(strlen(...), $lineas)))->toBeLessThanOrEqual(92);
+            ->and(max(0, ...array_map(strlen(...), $lineas)))->toBeLessThanOrEqual(92);
     }
 
     // Cada producto sale una sola vez.
