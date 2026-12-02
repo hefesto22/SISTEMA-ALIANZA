@@ -543,7 +543,7 @@ test('en la LX-350 la factura sale en texto para QZ Tray: lo mismo en pantalla y
         ->assertSee('SON: SETECIENTOS TREINTA LEMPIRAS CON 00/100')
         ->getContent();
 
-    $bytes = (string) base64_decode(trim(Str::between(Str::after((string) $html, 'id="escp"'), '>', '</script>')), true);
+    $bytes = (string) base64_decode(trim(Str::betweenFirst(Str::after((string) $html, 'id="escp"'), '>', '</script>')), true);
     $paginas = (new FacturaMatricial(DatosFiscales::actual()))->paginas($pedido->fresh(ImprimirPedidoController::RELACIONES) ?? $pedido);
 
     // El mismo texto: arranca con ESC @, cada forma termina con su salto de página.
