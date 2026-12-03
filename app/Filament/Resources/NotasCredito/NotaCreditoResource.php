@@ -101,7 +101,7 @@ class NotaCreditoResource extends Resource
                     ->size(TextSize::Small)
                     ->weight(FontWeight::SemiBold)
                     ->searchable(query: fn (Builder $query, string $search): Builder => self::buscar($query, $search))
-                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('devoluciones.id', $direction)),
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('devoluciones.id', $direction === 'desc' ? 'desc' : 'asc')),
                 // En una línea: toma el espacio que sobra y lo largo se corta con "…".
                 TextColumn::make('cliente_nombre')
                     ->label('Cliente')
