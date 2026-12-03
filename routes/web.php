@@ -25,11 +25,17 @@ use App\Http\Controllers\ImprimirOrdenDeCambioController;
 use App\Http\Controllers\ImprimirPedidoController;
 use App\Http\Controllers\ImprimirPedidosController;
 use App\Http\Controllers\ImprimirReporteController;
+use App\Http\Controllers\InstalarAppController;
 use App\Http\Controllers\ManifiestoController;
 use App\Http\Controllers\VistaPreviaFacturaController;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
+
+// Link para instalar el sistema en el celular (Android o iPhone): {dominio}/instalar.
+// Públicas: se abren antes de entrar. El manifest lo leen Chrome y Safari para instalar.
+Route::get('instalar', [InstalarAppController::class, 'pagina'])->name('app.instalar');
+Route::get('manifest.webmanifest', [InstalarAppController::class, 'manifest'])->name('app.manifest');
 
 // Hojas para imprimir. Solo muestran (no emiten facturas): eso lo hace la
 // acción Imprimir. Pasan por el mismo acceso que el panel, así un usuario

@@ -177,6 +177,8 @@ class AdminPanelProvider extends PanelProvider
             ->sidebarCollapsibleOnDesktop()
             // Todo se guarda en MAYÚSCULAS (GuardaEnMayusculas): se escribe ya en mayúsculas.
             ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => self::ESTILO_MAYUSCULAS.self::ESTILO_MODALES.self::ESTILO_LISTADOS.self::ESTILO_INTERRUPTORES.self::ESTILO_PLANES.view('filament.menu.estilos')->render())
+            // Para instalarlo como app en el celular (/instalar): manifest, ícono y service worker.
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => view('pwa.cabeza')->render())
             // Abajo del menú: quién entró, su rol y su bodega.
             ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn (): string => view('filament.menu.pie')->render())
             // Imprimir hojas de pedidos ahí mismo, sin abrir otra pestaña.

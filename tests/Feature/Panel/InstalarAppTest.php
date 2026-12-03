@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * El link para instalar el sistema en el celular ({dominio}/instalar).
+ */
+test('la página para instalar abre sin entrar y el panel enlaza el manifest', function (): void {
+    $this->get('/instalar')
+        ->assertOk()
+        ->assertSee('/manifest.webmanifest', false)
+        ->assertSee('/sw.js', false);
+
+    $this->get('/login')
+        ->assertOk()
+        ->assertSee('/manifest.webmanifest', false);
+});
+
+test('el manifest trae lo que Chrome pide y sus íconos existen', function (): void {
+    $respuesta = $this->get('/manifest.webmanifest')->assertOk();
+
+    expect($respuesta->headers->get('Content-Type'))->toStartWith('application/manifest+json')
+        ->and($respuesta->json('start_url'))->toBe('/')
+        ->and($respuesta->json('display'))->toBe('standalone')
+        ->and($respuesta->json('name'))->not->toBe('');
+
+    $iconos = collect($respuesta->json('icons'));
+
+    expect($iconos->pluck('sizes')->all())->toContain('192x192', '512x512');
+
+    foreach ($iconos->pluck('src') as $src) {
+        expect(public_path(ltrim((string) $src, '/')))->toBeFile();
+    }
+});
