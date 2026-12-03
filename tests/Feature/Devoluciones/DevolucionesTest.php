@@ -13,6 +13,7 @@ use App\Enums\Rol;
 use App\Enums\TipoDevolucion;
 use App\Enums\TipoMovimiento;
 use App\Filament\Resources\Devoluciones\Pages\ListDevoluciones;
+use App\Filament\Resources\NotasCredito\Pages\ListNotasCredito;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
 use App\Filament\Resources\Pedidos\Pages\ViewPedido;
 use App\Models\Bodega;
@@ -27,6 +28,7 @@ use App\Models\MovimientoInventario;
 use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
 use Livewire\Livewire;
@@ -257,4 +259,52 @@ test('el formulario dice en qué salió cada producto y la caja se anota en caja
 
     expect(Devolucion::query()->sole()->items->map(fn (DevolucionItem $item): array => [$item->presentacion_id, $item->cantidad, $item->danado])->all())
         ->toBe([[$this->un->id, 3, true]]);
+});
+
+test('la nota de crédito sale como la factura (CAI 07, la factura que modifica, motivo, detalle con ISV y firmas), está en Notas de crédito y se imprime en la misma página', function (): void {
+    Configuracion::actual()->update(['notas_credito' => true]);
+    Cai::query()->create([
+        'cai'             => 'ABCDEF-123456-ABCDEF-123456-ABCDEF-07',
+        'establecimiento' => '001',
+        'punto_emision'   => '001',
+        'tipo_documento'  => Cai::NOTA_CREDITO,
+        'rango_desde'     => 1,
+        'rango_hasta'     => 100,
+        'fecha_limite'    => today()->addYear(),
+    ]);
+
+    $nota = app(RegistrarDevolucion::class)->ejecutar($this->pedido, TipoDevolucion::Credito, [$this->lineaUn->id => ['danadas' => 2]], $this->encargado, 'venían golpeados');
+    $cambio = app(RegistrarDevolucion::class)->ejecutar($this->pedido, TipoDevolucion::Cambio, [$this->lineaUn->id => ['danadas' => 1]], $this->encargado);
+    $factura = $this->pedido->factura()->firstOrFail();
+
+    $this->actingAs($this->encargado);
+
+    $this->get(route('devoluciones.imprimir', $nota))
+        ->assertOk()
+        ->assertSee('NOTA DE CRÉDITO')
+        ->assertSee('001-001-07-00000001')
+        ->assertSee('ABCDEF-123456-ABCDEF-123456-ABCDEF-07')
+        ->assertSee('Factura que modifica')
+        ->assertSee($factura->numero)
+        ->assertSee($factura->cai)
+        ->assertSee('VENÍAN GOLPEADOS')
+        ->assertSee('Regresó dañado')
+        ->assertSee('23.00')
+        ->assertSee('Original: Cliente - Copia: Emisor')
+        ->assertSee('Firma de recibido')
+        ->assertDontSee('SIN VALOR FISCAL');
+
+    // En carta y como vista previa del modal: sin la barra de arriba.
+    $this->get(route('devoluciones.imprimir', ['devolucion' => $nota->id, 'hoja' => 'carta', 'previa' => 1]))
+        ->assertOk()
+        ->assertSee('class="carta previa"', false)
+        ->assertDontSee('class="barra"', false);
+
+    // Solo las que tienen nota; "Imprimir" la manda en la misma página.
+    Livewire::test(ListNotasCredito::class)
+        ->assertCanSeeTableRecords([$nota])
+        ->assertCanNotSeeTableRecords([$cambio])
+        ->callAction(TestAction::make('imprimirDevolucion')->table($nota), data: ['papel' => 'carta'])
+        ->assertHasNoActionErrors()
+        ->assertDispatched('imprimir-hoja');
 });

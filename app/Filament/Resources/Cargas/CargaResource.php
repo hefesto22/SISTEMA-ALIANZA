@@ -11,7 +11,6 @@ use App\Enums\EstadoPedido;
 use App\Filament\Resources\Cargas\Pages\Liquidacion;
 use App\Filament\Resources\Cargas\Pages\ListCargas;
 use App\Filament\Resources\Cargas\Pages\ViewCarga;
-use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
 use App\Filament\Support\Acceso;
 use App\Models\Carga;
 use App\Models\Pedido;
@@ -173,7 +172,6 @@ class CargaResource extends Resource
                     ->visible(fn (): bool => Acceso::veTodo()),
             ])
             ->recordActions([
-                DevolucionAction::enLaLista(),
                 Action::make('liquidar')
                     ->label(fn (Carga $record): string => $record->empezada() ? 'Seguir liquidando' : 'Liquidar')
                     ->icon(Heroicon::OutlinedBanknotes)

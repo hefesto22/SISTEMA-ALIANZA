@@ -2,11 +2,14 @@
     Vista previa de la factura en el modal de Imprimir
     (App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction::conVistaPrevia):
     la hoja tal como va a salir, en el papel de la impresora escogida.
-    Datos: $url (ruta pedidos.vista-previa) y $formato (FormatoFactura).
+    Datos: $url (ruta pedidos.vista-previa) y $formato (FormatoFactura);
+    $aviso, lo que dice abajo (de fábrica, la descripción del papel). La usa
+    también la nota de crédito (ImprimirDevolucionAction).
 --}}
 @php
     $url ??= null;
     $formato ??= \App\Enums\FormatoFactura::Continuo;
+    $aviso ??= $formato->getDescription();
 @endphp
 
 <style>
@@ -24,6 +27,6 @@
         <div class="vpf {{ $formato->value }}">
             <iframe src="{{ $url }}" title="Vista previa de la factura" wire:key="vista-previa-{{ md5($url) }}"></iframe>
         </div>
-        <p class="vpf-nota">{{ $formato->getDescription() }}</p>
+        <p class="vpf-nota">{{ $aviso }}</p>
     @endif
 </div>

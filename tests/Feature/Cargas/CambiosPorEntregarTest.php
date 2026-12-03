@@ -383,54 +383,16 @@ test('la devolución se registra al liquidar, por factura: en Ver liquidación y
         ->and(CuentaCarga::de($carga->fresh() ?? $carga, [], 0.0, [], [])['devuelto'])->toBe($credito->total);
 });
 
-test('en la lista de liquidaciones, Devolución va al lado de Seguir liquidando: se escoge la factura (con una sola, directo) y abre la devolución', function (): void {
-    // Dos manifiestos: el de ayer (dos facturas) y el de hoy (una).
-    $this->travelTo(now()->subDay());
+test('en la lista de liquidaciones ya no sale Devolución: solo Liquidar (la devolución va en Ver liquidación y al liquidar)', function (): void {
     $bendicion = pedidoDeCambios($this, 4, 'PULPERIA LA BENDICION');
-    $roca = pedidoDeCambios($this, 3, 'PULPERIA LA ROCA');
-    $this->travelBack();
-    $sola = pedidoDeCambios($this, 2, 'PULPERIA EL SOL');
-    $dos = liquidacionDe($this, $bendicion);
-    $una = liquidacionDe($this, $sola);
-    $facturaDe = fn (Pedido $pedido): Factura => Factura::query()->where('pedido_id', $pedido->id)->where('estado', EstadoFactura::Vigente)->sole();
-
-    expect(array_keys(DevolucionAction::facturasDe($dos)))->toBe([$facturaDe($bendicion)->id, $facturaDe($roca)->id])
-        ->and(DevolucionAction::facturasDe($una)[$facturaDe($sola)->id])->toStartWith('PULPERIA EL SOL · ');
+    $carga = liquidacionDe($this, $bendicion);
 
     $this->actingAs($this->encargado);
-    $undoRepeaterFake = Repeater::fake();
-
-    // Con dos facturas se escoge cuál; luego, el mismo formulario de la devolución.
-    Livewire::test(ListCargas::class)
-        ->assertActionVisible(TestAction::make('devolver')->table($dos))
-        ->callAction(TestAction::make('devolver')->table($dos), data: ['factura' => $facturaDe($roca)->id])
-        ->assertActionMounted('devolucion')
-        ->fillForm([
-            'tipo'   => TipoDevolucion::Credito->value,
-            'lineas' => [['id' => $roca->items()->sole()->id, 'un' => 1]],
-        ])
-        ->callMountedAction()
-        ->assertHasNoActionErrors()
-        ->assertNotified();
-
-    $credito = Devolucion::query()->sole();
-
-    expect([$credito->pedido_id, $credito->tipo, $credito->carga_id])->toBe([$roca->id, TipoDevolucion::Credito, $dos->id]);
-
-    // Con una sola factura va directo a la devolución.
-    Livewire::test(ListCargas::class)
-        ->callAction(TestAction::make('devolver')->table($una))
-        ->assertActionMounted('devolucion');
-
-    $undoRepeaterFake();
-
-    // Liquidada, ya no.
-    app(LiquidarCarga::class)->ejecutar($una, ['entregas' => [], 'efectivo' => $una->total_carga, 'cheques' => [], 'transferencias' => []], $this->encargado);
 
     Livewire::test(ListCargas::class)
-        ->set('activeTab', 'todas')
-        ->assertActionHidden(TestAction::make('devolver')->table($una->fresh()))
-        ->assertActionVisible(TestAction::make('devolver')->table($dos));
+        ->assertCanSeeTableRecords([$carga])
+        ->assertActionDoesNotExist(TestAction::make('devolver')->table($carga))
+        ->assertActionVisible(TestAction::make('liquidar')->table($carga));
 });
 
 test('del camión y faltante: lo que se dio del camión le faltó a otro; el faltante no regresa a la bodega ni es pérdida y al liquidar se revisa que cuadre', function (): void {

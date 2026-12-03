@@ -6,8 +6,6 @@ namespace App\Filament\Resources\Cargas\Pages;
 
 use App\Enums\EstadoCarga;
 use App\Filament\Resources\Cargas\CargaResource;
-use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
-use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
@@ -49,15 +47,5 @@ class ListCargas extends ListRecords
     public function getDefaultActiveTab(): string
     {
         return CargaResource::getEloquentQuery()->where('estado', EstadoCarga::EnRuta)->exists() ? 'en_ruta' : 'liquidadas';
-    }
-
-    /**
-     * La devolución de una factura de una liquidación sin guardar: la abre
-     * "Devolución" de la fila (DevolucionAction::enLaLista), ya con la
-     * factura escogida.
-     */
-    public function devolucionAction(): Action
-    {
-        return DevolucionAction::deUnaCarga();
     }
 }

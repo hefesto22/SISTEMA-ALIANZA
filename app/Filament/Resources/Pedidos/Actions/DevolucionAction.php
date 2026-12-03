@@ -8,10 +8,9 @@ use App\Domain\Cargas\HojaDeCarga;
 use App\Domain\Devoluciones\OrdenesDeCambio;
 use App\Domain\Devoluciones\RegistrarDevolucion;
 use App\Domain\Exceptions\ReglaNegocioException;
-use App\Enums\EntregaFactura;
 use App\Enums\EstadoPedido;
 use App\Enums\TipoDevolucion;
-use App\Filament\Resources\Cargas\Pages\ListCargas;
+use App\Filament\Resources\Devoluciones\Actions\ImprimirDevolucionAction;
 use App\Filament\Support\Acceso;
 use App\Models\Carga;
 use App\Models\CargaFactura;
@@ -24,7 +23,6 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Repeater\TableColumn;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
@@ -60,10 +58,10 @@ use Livewire\Component;
  *
  * Lo hace RegistrarDevolucion.
  *
- * Sale en Ver pedido; por cada factura, al liquidar el manifiesto y en Ver
- * liquidación (deLaCarga()); y en la lista de liquidaciones sin guardar
- * (enLaLista(): se escoge la factura y abre esta misma con deUnaCarga()):
- * lo que el cliente regresó o lo que le faltó.
+ * Sale en Ver pedido y, por cada factura, al liquidar el manifiesto y en
+ * Ver liquidación (deLaCarga()): lo que el cliente regresó o lo que le
+ * faltó. En la lista de liquidaciones ya no (2026-12-03, pedido del
+ * cliente: la tabla queda solo con Liquidar).
  */
 final class DevolucionAction
 {
@@ -269,9 +267,8 @@ final class DevolucionAction
                     })
                     ->success()
                     ->actions([
-                        Action::make('imprimirDevolucion')
-                            ->label($devolucion->conNota() ? 'Imprimir nota de crédito' : 'Imprimir constancia')
-                            ->url(route('devoluciones.imprimir', $devolucion), shouldOpenInNewTab: true),
+                        // Se imprime ahí mismo, sin abrir otra pestaña.
+                        ImprimirDevolucionAction::enNotificacion($devolucion),
                     ])
                     ->persistent()
                     ->send();
@@ -287,93 +284,6 @@ final class DevolucionAction
     {
         return self::make()
             ->record(fn (array $arguments): ?Pedido => self::pedidoDe($carga, $arguments));
-    }
-
-    /**
-     * La misma, desde la lista de cargas (argumentos "carga" y "factura"):
-     * solo de una carga en ruta que el usuario ve y de una factura que lleva.
-     */
-    public static function deUnaCarga(): Action
-    {
-        return self::make()
-            ->record(function (array $arguments): ?Pedido {
-                $usuario = Acceso::usuario();
-                $carga = $usuario !== null && is_numeric($arguments['carga'] ?? null)
-                    ? Carga::query()->visiblesPara($usuario)->whereKey((int) $arguments['carga'])->first()
-                    : null;
-
-                return $carga instanceof Carga && $carga->enRuta() ? self::pedidoDe($carga, $arguments) : null;
-            });
-    }
-
-    /**
-     * "Devolución" en la lista de cargas, al lado de Liquidar (solo en ruta):
-     * se escoge la factura del cliente que devolvió (si lleva una sola, va
-     * directo) y se abre el formulario de la devolución de esa factura
-     * ("devolucion" de la página, deUnaCarga()).
-     */
-    public static function enLaLista(): Action
-    {
-        return Action::make('devolver')
-            ->label('Devolución')
-            ->icon(Heroicon::OutlinedArrowUturnLeft)
-            ->color('gray')
-            ->button()
-            ->size('sm')
-            ->visible(fn (Carga $record): bool => $record->enRuta()
-                && (Acceso::usuario()?->can('create', Devolucion::class) ?? false)
-                && self::facturasDe($record) !== [])
-            ->modalHeading(fn (Carga $record): string => 'Devolución · '.$record->nombre())
-            ->modalDescription('Escoja la factura del cliente que devolvió o al que le faltó: escriba el cliente o el número de factura.')
-            ->modalWidth(Width::Large)
-            ->modalSubmitActionLabel('Siguiente')
-            ->modalHidden(fn (Carga $record): bool => count(self::facturasDe($record)) === 1)
-            ->fillForm(function (Carga $record): array {
-                $facturas = self::facturasDe($record);
-
-                return ['factura' => count($facturas) === 1 ? array_key_first($facturas) : null];
-            })
-            ->schema([
-                Select::make('factura')
-                    ->label('Factura')
-                    ->options(fn (Carga $record): array => self::facturasDe($record))
-                    ->searchable()
-                    ->required(),
-            ])
-            ->action(function (Carga $record, array $data, ListCargas $livewire): void {
-                $factura = is_numeric($data['factura'] ?? null) ? (int) $data['factura'] : null;
-
-                if ($factura === null || ! array_key_exists($factura, self::facturasDe($record))) {
-                    Notification::make()->title('Esa factura ya no está por liquidar.')->warning()->send();
-
-                    return;
-                }
-
-                $livewire->replaceMountedAction('devolucion', ['carga' => $record->id, 'factura' => $factura]);
-            });
-    }
-
-    /**
-     * Las facturas que lleva la carga y se pueden devolver (en ruta, vigentes,
-     * de un pedido impreso): [factura_id => "PULPERIA LA ROCA · Fact. 1234 · L. 500.00"].
-     *
-     * @return array<int, string>
-     */
-    public static function facturasDe(Carga $carga): array
-    {
-        $opciones = [];
-
-        foreach ($carga->renglones()->where('estado', EntregaFactura::EnRuta->value)->with('factura.pedido.cliente')->get() as $renglon) {
-            $factura = $renglon->factura;
-
-            if ($factura->estaAnulada() || $factura->pedido->estado !== EstadoPedido::Impreso) {
-                continue;
-            }
-
-            $opciones[$factura->id] = implode(' · ', [$factura->pedido->cliente->nombre, 'Fact. '.HojaDeCarga::corto($factura->numero), lempiras($factura->total)]);
-        }
-
-        return $opciones;
     }
 
     /**

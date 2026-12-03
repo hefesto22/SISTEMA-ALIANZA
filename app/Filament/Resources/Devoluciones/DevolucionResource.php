@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Devoluciones;
 
 use App\Enums\EstadoReposicion;
 use App\Enums\TipoDevolucion;
+use App\Filament\Resources\Devoluciones\Actions\ImprimirDevolucionAction;
 use App\Filament\Resources\Devoluciones\Pages\ListDevoluciones;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
@@ -14,7 +15,6 @@ use App\Models\DevolucionItem;
 use App\Models\Manifiesto;
 use App\Support\Busqueda;
 use BackedEnum;
-use Filament\Actions\Action;
 use Filament\Resources\Resource;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\FontWeight;
@@ -58,7 +58,7 @@ class DevolucionResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $usuario = Acceso::usuario();
-        $query = Devolucion::query()->with(['pedido:id,numero', 'factura:id,manifiesto_id', 'factura.manifiesto:id,codigo,fecha', 'cliente:id,nombre', 'bodega:id,nombre', 'items.producto:id,descripcion', 'items.presentacion.unidadMedida', 'reposicion.cliente:id,nombre']);
+        $query = Devolucion::query()->with(['pedido:id,numero', 'factura:id,manifiesto_id', 'factura.manifiesto:id,codigo,fecha', 'cliente:id,nombre', 'bodega:id,nombre,formato_factura', 'items.producto:id,descripcion', 'items.presentacion.unidadMedida', 'reposicion.cliente:id,nombre']);
 
         return $usuario === null ? $query->whereRaw('1 = 0') : $query->visiblesPara($usuario);
     }
@@ -161,12 +161,8 @@ class DevolucionResource extends Resource
             ])
             ->recordUrl(fn (Devolucion $record): string => PedidoResource::getUrl('view', ['record' => $record->pedido_id]))
             ->recordActions([
-                Action::make('imprimir')
-                    ->label(fn (Devolucion $record): string => $record->conNota() ? 'Imprimir nota' : 'Imprimir constancia')
-                    ->icon(Heroicon::OutlinedPrinter)
-                    ->iconButton()
-                    ->tooltip(fn (Devolucion $record): string => $record->conNota() ? 'Imprimir nota de crédito' : 'Imprimir constancia')
-                    ->url(fn (Devolucion $record): string => route('devoluciones.imprimir', $record), shouldOpenInNewTab: true),
+                // La nota o la constancia, con vista previa, sin abrir otra pestaña.
+                ImprimirDevolucionAction::make(),
             ]);
     }
 
