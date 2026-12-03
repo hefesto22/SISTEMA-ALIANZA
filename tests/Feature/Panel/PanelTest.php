@@ -8,7 +8,10 @@ use App\Enums\EstadoPedido;
 use App\Enums\MotivoCambioPrecio;
 use App\Enums\Rol;
 use App\Filament\Pages\Auth\Login;
+use App\Filament\Resources\ActivityLogResource;
+use App\Filament\Resources\ActivityLogResource\Pages\ListActivityLogs;
 use App\Filament\Resources\Bodegas\Pages\ManageBodegas;
+use App\Filament\Resources\Cais\CaiResource;
 use App\Filament\Resources\Cais\Pages\ManageCais;
 use App\Filament\Resources\CambiosPrecio\Pages\ListCambiosPrecio;
 use App\Filament\Resources\Clientes\Pages\ManageClientes;
@@ -20,6 +23,7 @@ use App\Filament\Resources\Pedidos\Pages\ViewPedido;
 use App\Filament\Resources\Productos\Pages\CreateProducto;
 use App\Filament\Resources\Productos\Pages\ListProductos;
 use App\Filament\Resources\Productos\Pages\ViewProducto;
+use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Resources\Proveedores\Pages\EditProveedor;
 use App\Filament\Resources\Proveedores\Pages\ListProveedores;
 use App\Filament\Resources\Rutas\Pages\ManageRutas;
@@ -221,12 +225,20 @@ test('un % fuera de 0 a 99.99 o un fijo sin precio no se guardan y el modal sigu
         ->and(presentacion($this->producto)->precio)->toBe(59.5238);
 });
 
-test('el vendedor no ve costos ni puede cambiar precios', function (): void {
+test('quién ve qué: el vendedor no ve Productos y precios ni Registros de actividad; el encargado no ve Registros de actividad ni CAI y datos fiscales', function (): void {
     $this->actingAs($this->vendedor);
+    $this->get(ProductoResource::getUrl('index'))->assertForbidden();
+    $this->get(ProductoResource::getUrl('view', ['record' => $this->producto]))->assertForbidden();
+    $this->get(ActivityLogResource::getUrl('index'))->assertForbidden();
 
-    Livewire::test(ViewProducto::class, ['record' => $this->producto->getRouteKey()])
-        ->assertOk()
-        ->assertActionHidden('actualizarPrecio');
+    $this->actingAs($this->encargado);
+    $this->get(ActivityLogResource::getUrl('index'))->assertForbidden();
+    $this->get(CaiResource::getUrl('index'))->assertForbidden();
+    Livewire::test(ListProductos::class)->assertOk();
+
+    $this->actingAs($this->admin);
+    Livewire::test(ListActivityLogs::class)->assertOk();
+    Livewire::test(ManageCais::class)->assertOk();
 });
 
 test('el vendedor levanta la preventa y bodega la despacha', function (): void {
@@ -258,12 +270,16 @@ test('el vendedor levanta la preventa y bodega la despacha', function (): void {
         ->and($pedido->subtotal)->toBe(297.62)
         ->and($pedido->total)->toBe(342.26);
 
+    // En su pedido el vendedor ve Cambiar y Anular, no "Más" (vista previa).
     Livewire::test(ViewPedido::class, ['record' => $pedido->getRouteKey()])
-        ->assertActionHidden('validarDespacho');
+        ->assertActionHidden('validarDespacho')
+        ->assertActionVisible('anular')
+        ->assertActionHidden('hoja');
 
     $this->actingAs($this->encargado);
 
     Livewire::test(ViewPedido::class, ['record' => $pedido->getRouteKey()])
+        ->assertActionVisible('hoja')
         ->assertActionVisible('validarDespacho')
         ->callAction('validarDespacho')
         ->assertHasNoActionErrors();

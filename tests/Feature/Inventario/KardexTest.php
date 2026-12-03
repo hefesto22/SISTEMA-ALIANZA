@@ -256,10 +256,10 @@ test('en Productos y precios se enciende el stock infinito de un producto o de v
 
     expect([$this->jabon->fresh()?->stock_infinito, $suave->fresh()?->stock_infinito])->toBe([false, false]);
 
+    // El vendedor no entra a Productos y precios (2026-12-03).
     $this->actingAs($this->vendedor);
 
-    Livewire::test(ListProductos::class)
-        ->assertTableColumnHidden('stock_infinito');
+    Livewire::test(ListProductos::class)->assertForbidden();
 });
 
 test('con stock infinito la compra y el conteo sí mueven la existencia; al apagarlo vuelve a controlar y a descontar', function (): void {

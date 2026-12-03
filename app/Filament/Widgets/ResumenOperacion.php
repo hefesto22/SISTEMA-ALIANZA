@@ -90,10 +90,13 @@ class ResumenOperacion extends StatsOverviewWidget
                 ->url(CambioPrecioResource::getUrl('index'));
         }
 
-        $stats[] = Stat::make('Productos activos', Producto::query()->activos()->count())
-            ->description(Proveedor::query()->whereHas('productos')->count().' proveedores')
-            ->descriptionIcon(Heroicon::OutlinedTag)
-            ->url(ProductoResource::getUrl('index'));
+        // El vendedor no ve Productos y precios (2026-12-03).
+        if (Acceso::puede('ViewAny:Producto')) {
+            $stats[] = Stat::make('Productos activos', Producto::query()->activos()->count())
+                ->description(Proveedor::query()->whereHas('productos')->count().' proveedores')
+                ->descriptionIcon(Heroicon::OutlinedTag)
+                ->url(ProductoResource::getUrl('index'));
+        }
 
         return $stats;
     }

@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Listeners\RecordUserLogin;
+use App\Policies\ActivityPolicy;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Support\Facades\FilamentView;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use Spatie\Activitylog\Models\Activity;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -50,5 +53,11 @@ class AppServiceProvider extends ServiceProvider
 
         // ─── Eventos ────────────────────────────────────────────────────
         Event::listen(Login::class, RecordUserLogin::class);
+
+        // ─── Políticas de modelos de paquetes ───────────────────────────
+        // Laravel no encuentra sola la política del Activity de
+        // spatie/laravel-activitylog (no está en App\Models): sin esto,
+        // Registros de actividad lo veía cualquiera (2026-12-03).
+        Gate::policy(Activity::class, ActivityPolicy::class);
     }
 }

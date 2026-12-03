@@ -14,9 +14,9 @@ use Spatie\Permission\PermissionRegistrar;
 /**
  * Roles de trabajo con sus permisos (formato Shield "Accion:Modelo").
  *
- *  administrador → todo el catálogo, precios, márgenes, promociones, rutas, pedidos, facturación (CAI), compras e inventario de todas las bodegas, reportes y KPIs de todas, comisiones (grupos, metas, cierre y periodo de pago), y usuarios.
- *  bodega        → actualiza precios, ve historial, arma las rutas y las promociones de su bodega, valida e imprime (factura), registra compras, ajusta la existencia, saca los reportes y KPIs de su bodega, ve las comisiones de sus vendedores y les pone metas.
- *  vendedor      → consulta precios y promociones vigentes, maneja los clientes de sus rutas, su preventa y ve sus metas.
+ *  administrador → todo el catálogo, precios, márgenes, promociones, rutas, pedidos, facturación (CAI), compras e inventario de todas las bodegas, reportes y KPIs de todas, comisiones (grupos, metas, cierre y periodo de pago), usuarios y los registros de actividad.
+ *  bodega        → actualiza precios, ve historial, arma las rutas y las promociones de su bodega, valida e imprime (factura), registra compras, ajusta la existencia, saca los reportes y KPIs de su bodega, ve las comisiones de sus vendedores y les pone metas. No ve CAI y datos fiscales ni los registros de actividad (2026-12-03).
+ *  vendedor      → ve las promociones vigentes, maneja los clientes de sus rutas, su preventa (ahí ve los precios) y sus metas. No ve Productos y precios ni los registros de actividad (2026-12-03).
  *
  * Ojo: al correrlo de nuevo, los permisos de estos tres roles vuelven a
  * estos valores. Los cambios finos se hacen después desde Roles en el panel.
@@ -55,6 +55,8 @@ class RolesSistemaSeeder extends Seeder
                 'View:Comisiones',
                 'Cerrar:Comisiones',
                 'Configurar:Comisiones',
+                // Registros de actividad: solo administración.
+                ...$this->permisos('Activity', ['viewAny', 'view']),
             ],
             Rol::Bodega->value => [
                 ...$this->permisos('Producto', ['viewAny', 'view', 'update', 'ajustarExistencia']),
@@ -66,7 +68,6 @@ class RolesSistemaSeeder extends Seeder
                 ...$this->permisos('Pedido', ['viewAny', 'view', 'create', 'update', 'delete', 'validar']),
                 ...$this->permisos('Promocion', ['viewAny', 'view', 'create', 'update', 'delete']),
                 ...$this->permisos('Ruta', ['viewAny', 'view', 'create', 'update', 'delete']),
-                ...$this->permisos('Cai', ['viewAny', 'view']),
                 ...$this->permisos('Factura', ['viewAny', 'view']),
                 ...$this->permisos('Devolucion', ['viewAny', 'view', 'create']),
                 ...self::REPORTES,
@@ -76,7 +77,6 @@ class RolesSistemaSeeder extends Seeder
                 'View:Comisiones',
             ],
             Rol::Vendedor->value => [
-                ...$this->permisos('Producto', ['viewAny', 'view']),
                 ...$this->permisos('Cliente', ['viewAny', 'view', 'create', 'update']),
                 ...$this->permisos('Pedido', ['viewAny', 'view', 'create', 'update', 'delete']),
                 ...$this->permisos('Promocion', ['viewAny', 'view']),

@@ -526,10 +526,10 @@ test('el encargado ajusta la existencia de su bodega por conteo; el vendedor no 
         ->and($ajustes->pluck('nota')->unique()->all())->toBe(['CONTEO INICIAL'])
         ->and($this->caja->fresh()?->costo)->toBe(960.0);
 
+    // El vendedor no entra a Productos y precios (2026-12-03).
     $this->actingAs($this->vendedor);
 
-    Livewire::test(ListProductos::class)
-        ->assertTableActionHidden('ajustarExistencia', $this->producto);
+    Livewire::test(ListProductos::class)->assertForbidden();
 });
 
 test('el super admin escoge en Configuración el costo, el precio al despachar y el control de existencia', function (): void {

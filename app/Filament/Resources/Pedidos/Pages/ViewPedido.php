@@ -11,6 +11,7 @@ use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarDespachoAction;
 use App\Filament\Resources\Pedidos\PedidoResource;
+use App\Filament\Support\Acceso;
 use App\Models\Pedido;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -46,10 +47,13 @@ class ViewPedido extends ViewRecord
                 ->icon(Heroicon::OutlinedPencilSquare),
             AnularPedidoAction::make()
                 ->outlined(),
+            // El vendedor no ve "Más" (2026-12-03, pedido del cliente): en su
+            // pedido solo Cambiar o Anular.
             ActionGroup::make([
                 ImprimirPedidoAction::vistaPrevia(),
                 ImprimirPedidoAction::noSalio(),
             ])
+                ->visible(fn (): bool => ! Acceso::esVendedor())
                 ->label('Más')
                 ->icon(Heroicon::EllipsisHorizontal)
                 ->button()
