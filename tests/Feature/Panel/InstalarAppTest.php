@@ -24,11 +24,13 @@ test('el manifest trae lo que Chrome pide y sus íconos existen', function (): v
         ->and($respuesta->json('display'))->toBe('standalone')
         ->and($respuesta->json('name'))->not->toBe('');
 
-    $iconos = collect($respuesta->json('icons'));
+    /** @var array<int, array{src: string, sizes: string}> $lista */
+    $lista = $respuesta->json('icons');
+    $iconos = collect($lista);
 
     expect($iconos->pluck('sizes')->all())->toContain('192x192', '512x512');
 
-    foreach ($iconos->pluck('src') as $src) {
-        expect(public_path(ltrim((string) $src, '/')))->toBeFile();
+    foreach ($lista as $icono) {
+        expect(public_path(ltrim($icono['src'], '/')))->toBeFile();
     }
 });
