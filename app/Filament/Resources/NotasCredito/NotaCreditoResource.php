@@ -10,6 +10,7 @@ use App\Filament\Resources\NotasCredito\Pages\ListNotasCredito;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Devolucion;
+use App\Models\DevolucionItem;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Support\Busqueda;
@@ -20,6 +21,7 @@ use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -51,6 +53,8 @@ class NotaCreditoResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Notas de crédito';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?int $navigationSort = 2;
 
     public static function getNavigationGroup(): ?string
@@ -80,8 +84,11 @@ class NotaCreditoResource extends Resource
     }
 
     /**
-     * Una nota por renglón: número, fecha, cliente, la factura que modifica,
-     * el total. En el teléfono quedan número, cliente y total.
+     * Una nota por renglón, en una línea como Facturas (2026-12-03, pedido
+     * del cliente): número y cuándo se emitió, cliente, la factura que
+     * modifica, el motivo (con lo que se acreditó al pasar el mouse), el ISV
+     * y el total; abajo, lo que suman las de la lista. En el teléfono quedan
+     * número, cliente y total.
      */
     public static function table(Table $table): Table
     {
@@ -89,21 +96,17 @@ class NotaCreditoResource extends Resource
             ->columns([
                 TextColumn::make('nota_numero')
                     ->label('Nota de crédito')
+                    ->description(fn (Devolucion $record): ?string => $record->created_at?->format('d/m/Y h:i a'))
                     ->fontFamily(FontFamily::Mono)
                     ->size(TextSize::Small)
                     ->weight(FontWeight::SemiBold)
-                    ->searchable(query: fn (Builder $query, string $search): Builder => self::buscar($query, $search)),
-                TextColumn::make('created_at')
-                    ->label('Emitida')
-                    ->dateTime('d/m/Y H:i')
-                    ->size(TextSize::Small)
-                    ->color('gray')
-                    ->sortable()
-                    ->visibleFrom('md'),
+                    ->searchable(query: fn (Builder $query, string $search): Builder => self::buscar($query, $search))
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('devoluciones.id', $direction)),
                 // En una línea: toma el espacio que sobra y lo largo se corta con "…".
                 TextColumn::make('cliente_nombre')
                     ->label('Cliente')
                     ->state(fn (Devolucion $record): string => $record->cliente_nombre ?? $record->cliente->nombre)
+                    ->description(fn (Devolucion $record): string => 'Pedido '.$record->pedido->numero)
                     ->tooltip(fn (Devolucion $record): string => $record->cliente_nombre ?? $record->cliente->nombre)
                     ->extraCellAttributes(['class' => 'celda-recortada']),
                 TextColumn::make('factura.numero')
@@ -113,18 +116,18 @@ class NotaCreditoResource extends Resource
                     ->fontFamily(FontFamily::Mono)
                     ->size(TextSize::ExtraSmall)
                     ->visibleFrom('md'),
-                TextColumn::make('numero')
-                    ->label('Devolución')
-                    ->description(fn (Devolucion $record): string => $record->falto ? 'Le faltó' : 'Pedido '.$record->pedido->numero)
-                    ->size(TextSize::Small)
-                    ->color('gray')
+                TextColumn::make('motivo_nota')
+                    ->label('Motivo')
+                    ->state(fn (Devolucion $record): string => self::motivo($record))
+                    ->badge()
+                    ->color(fn (Devolucion $record): string => match (self::motivo($record)) {
+                        'Producto dañado' => 'danger',
+                        'Le faltó'        => 'warning',
+                        default           => 'gray',
+                    })
+                    ->description(fn (Devolucion $record): string => (string) $record->numero)
+                    ->tooltip(fn (Devolucion $record): string => 'Se acreditó: '.DevolucionResource::productos($record))
                     ->visibleFrom('lg'),
-                TextColumn::make('productos')
-                    ->label('Qué se acreditó')
-                    ->state(fn (Devolucion $record): string => DevolucionResource::productos($record))
-                    ->size(TextSize::ExtraSmall)
-                    ->wrap()
-                    ->visibleFrom('xl'),
                 TextColumn::make('factura.manifiesto.codigo')
                     ->label('Manifiesto')
                     ->placeholder('—')
@@ -138,11 +141,21 @@ class NotaCreditoResource extends Resource
                     ->color('gray')
                     ->visible(fn (): bool => Acceso::veTodo())
                     ->visibleFrom('xl'),
+                TextColumn::make('isv')
+                    ->label('ISV')
+                    ->formatStateUsing(fn (float $state): string => lempiras($state))
+                    ->size(TextSize::Small)
+                    ->color('gray')
+                    ->alignEnd()
+                    ->summarize(Sum::make()->label('ISV')->formatStateUsing(fn (mixed $state): string => lempiras((float) $state)))
+                    ->visibleFrom('md'),
                 TextColumn::make('total')
+                    ->label('Total')
                     ->formatStateUsing(fn (float $state): string => lempiras($state))
                     ->weight(FontWeight::SemiBold)
                     ->alignEnd()
-                    ->sortable(),
+                    ->sortable()
+                    ->summarize(Sum::make()->label('Total')->formatStateUsing(fn (mixed $state): string => lempiras((float) $state))),
             ])
             ->defaultSort('id', 'desc')
             ->striped()
@@ -200,6 +213,18 @@ class NotaCreditoResource extends Resource
         return [
             'index' => ListNotasCredito::route('/'),
         ];
+    }
+
+    /**
+     * Por qué se emitió, corto: "Producto dañado", "Le faltó" o "Devolución".
+     */
+    public static function motivo(Devolucion $devolucion): string
+    {
+        return match (true) {
+            $devolucion->falto                                                          => 'Le faltó',
+            $devolucion->items->every(fn (DevolucionItem $item): bool => $item->danado) => 'Producto dañado',
+            default                                                                     => 'Devolución',
+        };
     }
 
     /**

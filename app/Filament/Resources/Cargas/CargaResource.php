@@ -144,14 +144,12 @@ class CargaResource extends Resource
                     ->formatStateUsing(fn (float $state): string => lempiras($state))
                     ->weight(FontWeight::SemiBold)
                     ->alignEnd(),
+                // Sin columna Cuadre (2026-12-03, pedido del cliente): el cuadre se ve al
+                // abrir la liquidación. Sin liquidar, debajo del estado: si le faltan
+                // pedidos por imprimir o si ya se empezó y falta guardarla.
                 TextColumn::make('estado')
-                    ->badge(),
-                // Sin liquidar: si le faltan pedidos por imprimir, o si ya se empezó y falta guardarla.
-                TextColumn::make('diferencia')
-                    ->label('Cuadre')
-                    ->state(fn (Carga $record): string => $record->enRuta() ? self::porLiquidar($record) : $record->diferenciaTexto())
-                    ->color(fn (Carga $record): string => $record->enRuta() ? (self::sinImprimir($record) > 0 ? 'warning' : 'gray') : $record->colorDiferencia())
-                    ->weight(fn (Carga $record): ?FontWeight => $record->enRuta() ? null : FontWeight::SemiBold),
+                    ->badge()
+                    ->description(fn (Carga $record): ?string => $record->enRuta() ? self::porLiquidar($record) : null),
                 TextColumn::make('bodega.nombre')
                     ->label('Bodega')
                     ->size(TextSize::Small)
@@ -194,10 +192,10 @@ class CargaResource extends Resource
     }
 
     /**
-     * El cuadre de una sin liquidar: cuántos pedidos faltan por imprimir, o
-     * «Sin guardar» si ya se empezó.
+     * Lo que le falta a una sin liquidar: cuántos pedidos faltan por
+     * imprimir, o «Sin guardar» si ya se empezó (null si nada).
      */
-    private static function porLiquidar(Carga $carga): string
+    private static function porLiquidar(Carga $carga): ?string
     {
         $faltan = self::sinImprimir($carga);
 
@@ -205,7 +203,7 @@ class CargaResource extends Resource
             $faltan === 1      => 'Falta 1 pedido por imprimir',
             $faltan > 1        => "Faltan {$faltan} pedidos por imprimir",
             $carga->empezada() => 'Sin guardar',
-            default            => '—',
+            default            => null,
         };
     }
 

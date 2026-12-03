@@ -1,7 +1,9 @@
 {{--
     Una liquidación sin guardar, en el panel (ViewCarga, por ver.blade.php):
-    arriba el manifiesto, cuántas facturas y cuánto debe traer si todas se
-    entregan; luego las facturas, con buscador (cliente, número, pedido,
+    arriba el resumen a simple vista (2026-12-03, pedido del cliente): la
+    cuenta del dinero (total cargado − a crédito − devoluciones = debe
+    traer, si todas se entregan) y lo que lleva (manifiesto, facturas,
+    clientes, productos, devoluciones y órdenes de cambio); luego las facturas, con buscador (cliente, número, pedido,
     ruta o vendedor) y el botón Devolución de cada una (abre
     ViewCarga::devolucionAction con esa factura), y las órdenes de cambio
     que van.
@@ -16,7 +18,6 @@
     /** @var array<string, mixed> $porTraer */
     $facturas = $d['facturas'];
     $cambios = $d['cambios'];
-    $conDevolucion = count(array_filter($facturas, fn (array $f): bool => $f['devoluciones'] !== []));
     $plural = fn (int $n, string $uno, string $varios): string => $n === 1 ? "1 {$uno}" : number_format($n)." {$varios}";
     // Lo que se busca de cada factura, sin tildes y en minúsculas (el buscador hace lo mismo con lo que se escribe).
     $buscable = fn (array $f): string => mb_strtolower(\Illuminate\Support\Str::ascii(implode(' ', array_filter([
@@ -24,10 +25,20 @@
     ]))));
     $boton = $d['carga']->empezada() ? 'Seguir liquidando' : 'Liquidar';
     $faltan = $d['carga']->manifiesto === null ? 0 : \App\Domain\Cargas\LiquidacionDelManifiesto::sinImprimir($d['carga']->manifiesto);
-    $menos = array_filter([
-        'a crédito'                   => (float) $porTraer['credito'],
-        'en devoluciones con crédito' => (float) $porTraer['devuelto'],
-    ], fn (float $monto): bool => $monto > 0);
+
+    // El resumen: solo las facturas vigentes (las anuladas no cuentan).
+    $vigentes = array_values(array_filter($facturas, fn (array $f): bool => $f['vigente']));
+    $aCredito = count(array_filter($vigentes, fn (array $f): bool => $f['credito']));
+    $clientes = count(array_unique(array_map(fn (array $f): string => (string) $f['cliente'], $vigentes)));
+    $rutas = array_values(array_unique(array_filter(array_map(fn (array $f): ?string => $f['ruta'], $vigentes))));
+    $vendedores = count(array_unique(array_map(fn (array $f): string => (string) $f['vendio'], $vigentes)));
+    $productos = $d['productos'];
+    $cajas = array_sum(array_map(fn (array $p): int => array_sum(array_column($p['cajas'], 'cantidad')), $productos));
+    $unidades = array_sum(array_map(fn (array $p): int => $p['unidades'], $productos));
+    $devoluciones = $d['devoluciones'];
+    $conCredito = count(array_filter($devoluciones, fn (array $dev): bool => $dev['credito']));
+    $deCambio = count($devoluciones) - $conCredito;
+    $devuelto = (float) $porTraer['devuelto'];
 @endphp
 
 <style>
@@ -48,39 +59,107 @@
     .rp .pl-cambios li + li { margin-top: 0.15rem; }
     .rp .pl-cambios td.dia small { display: block; }
     .rp td.pl-vacio { padding: 1.25rem; text-align: center; color: var(--rp-tenue); }
+
+    /* Resumen: la cuenta del dinero en una franja y, abajo, lo que lleva. */
+    .pl-resumen { display: grid; gap: 0.75rem; }
+    .pl-cuenta { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1.2fr; border: 1px solid var(--rp-borde); border-radius: 0.9rem; background: var(--rp-tarjeta); overflow: hidden; }
+    .pl-cifra { min-width: 0; display: grid; align-content: start; gap: 0.2rem; padding: 1rem 1.1rem; }
+    .pl-cifra span { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--rp-tenue); }
+    .pl-cifra strong { font-size: 1.5rem; line-height: 1.15; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .pl-cifra strong.menos { color: var(--rp-mal); }
+    .pl-cifra small { font-size: 0.78rem; color: var(--rp-tenue); }
+    .pl-cifra.principal { background: color-mix(in oklab, var(--rp-acento) 9%, transparent); box-shadow: inset 3px 0 0 var(--rp-acento); }
+    .pl-cifra.principal strong { color: var(--rp-acento); font-size: 1.75rem; }
+    .pl-signo { display: grid; place-items: center; padding: 0 0.15rem; font-size: 1.35rem; font-weight: 500; color: var(--rp-tenue); }
+    .pl-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem; }
+    .pl-dato { min-width: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.7rem; align-items: center; padding: 0.75rem 0.9rem; border: 1px solid var(--rp-borde); border-radius: 0.75rem; background: var(--rp-tarjeta); }
+    .pl-dato svg { grid-row: span 3; width: 1.35rem; height: 1.35rem; padding: 0.45rem; box-sizing: content-box; border-radius: 0.6rem; color: var(--rp-acento); background: color-mix(in oklab, var(--rp-acento) 10%, transparent); }
+    .pl-dato span { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--rp-tenue); }
+    .pl-dato b { font-size: 1.15rem; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
+    .pl-dato small { font-size: 0.75rem; color: var(--rp-tenue); }
+    @media (max-width: 900px) {
+        .pl-cuenta { grid-template-columns: 1fr 1fr; }
+        .pl-signo { display: none; }
+        .pl-cifra { border-top: 1px solid var(--rp-borde); }
+        .pl-cifra:nth-of-type(-n+2) { border-top: 0; }
+        .pl-cifra strong, .pl-cifra.principal strong { font-size: 1.2rem; }
+    }
 </style>
 
 <div class="rp">
-    <section class="rp-kpis">
-        <div class="rp-kpi">
-            @if ($d['manifiesto'] !== null)
-                <span>Manifiesto</span>
-                <strong>{{ $d['manifiesto'] }}</strong>
-                <small>los pedidos del {{ mb_strtolower($d['fecha']) }}</small>
-            @else
-                <span>Carga de antes</span>
-                <strong>{{ $d['numero'] }}</strong>
-                <small>{{ $d['sale'] !== null ? 'salió '.$d['sale'] : $d['fecha'] }}</small>
-            @endif
-        </div>
-        <div class="rp-kpi">
-            <span>Facturas</span>
-            <strong>{{ number_format($d['cuantas']) }}</strong>
-            <small>{{ $conDevolucion > 0 ? $plural($conDevolucion, 'con devolución', 'con devolución') : $d['bodega'] }}</small>
-        </div>
-        @if ($cambios !== [])
-            <div class="rp-kpi">
-                <span>Órdenes de cambio</span>
-                <strong>{{ number_format(count($cambios)) }}</strong>
-                <small>van con {{ $d['manifiesto'] !== null ? 'este manifiesto' : 'esta carga' }}</small>
+    {{-- Resumen a simple vista: la cuenta del dinero y lo que lleva el camión. --}}
+    <section class="pl-resumen" aria-label="Resumen de la liquidación">
+        <div class="pl-cuenta">
+            <div class="pl-cifra">
+                <span>Total cargado</span>
+                <strong>{{ lempiras((float) $porTraer['entregado']) }}</strong>
+                <small>{{ $plural(count($vigentes), 'factura', 'facturas') }}{{ count($vigentes) !== $d['cuantas'] ? ' vigentes' : '' }}</small>
             </div>
-        @endif
-        <div class="rp-kpi principal">
-            <span>Debe traer</span>
-            <strong>{{ lempiras((float) $porTraer['debe_traer']) }}</strong>
-            <small>
-                si se entregan todas: facturado {{ lempiras((float) $porTraer['entregado']) }}@foreach ($menos as $que => $monto), menos {{ lempiras($monto) }} {{ $que }}@endforeach
-            </small>
+            <div class="pl-signo" aria-hidden="true">−</div>
+            <div class="pl-cifra">
+                <span>A crédito</span>
+                <strong @class(['menos' => (float) $porTraer['credito'] > 0])>{{ lempiras((float) $porTraer['credito']) }}</strong>
+                <small>{{ $aCredito === 0 ? 'ninguna factura a crédito' : $plural($aCredito, 'factura', 'facturas').': no traen efectivo' }}</small>
+            </div>
+            <div class="pl-signo" aria-hidden="true">−</div>
+            <div class="pl-cifra">
+                <span>Devoluciones</span>
+                <strong @class(['menos' => $devuelto > 0])>{{ lempiras($devuelto) }}</strong>
+                <small>{{ $conCredito === 0 ? 'ninguna con nota de crédito' : $plural($conCredito, 'con nota de crédito', 'con nota de crédito') }}</small>
+            </div>
+            <div class="pl-signo" aria-hidden="true">=</div>
+            <div class="pl-cifra principal">
+                <span>Debe traer</span>
+                <strong>{{ lempiras((float) $porTraer['debe_traer']) }}</strong>
+                <small>en efectivo, cheques o transferencias, si se entregan todas</small>
+            </div>
+        </div>
+
+        <div class="pl-datos">
+            <div class="pl-dato">
+                @svg('heroicon-o-truck')
+                @if ($d['manifiesto'] !== null)
+                    <span>Manifiesto</span>
+                    <b>{{ $d['manifiesto'] }}</b>
+                    <small>pedidos del {{ mb_strtolower($d['fecha']) }}</small>
+                @else
+                    <span>Carga de antes</span>
+                    <b>{{ $d['numero'] }}</b>
+                    <small>{{ $d['sale'] !== null ? 'salió '.$d['sale'] : $d['fecha'] }}</small>
+                @endif
+            </div>
+            <div class="pl-dato">
+                @svg('heroicon-o-document-text')
+                <span>Facturas</span>
+                <b>{{ number_format(count($vigentes)) }}</b>
+                <small>{{ number_format(count($vigentes) - $aCredito) }} de contado · {{ number_format($aCredito) }} a crédito</small>
+            </div>
+            <div class="pl-dato">
+                @svg('heroicon-o-user-group')
+                <span>Clientes</span>
+                <b>{{ number_format($clientes) }}</b>
+                <small>{{ $rutas === [] ? $plural($vendedores, 'vendedor', 'vendedores') : (count($rutas) === 1 ? 'ruta '.$rutas[0] : count($rutas).' rutas') }}</small>
+            </div>
+            <div class="pl-dato">
+                @svg('heroicon-o-cube')
+                <span>Productos</span>
+                <b>{{ number_format(count($productos)) }}</b>
+                <small>{{ implode(' · ', array_filter([$cajas > 0 ? $plural($cajas, 'caja', 'cajas') : null, $unidades > 0 ? $plural($unidades, 'unidad', 'unidades') : null])) ?: 'nada cargado' }}</small>
+            </div>
+            <div class="pl-dato">
+                @svg('heroicon-o-arrow-uturn-left')
+                <span>Devoluciones</span>
+                <b>{{ number_format(count($devoluciones)) }}</b>
+                <small>{{ count($devoluciones) === 0 ? 'ninguna' : number_format($conCredito).' con crédito · '.number_format($deCambio).' de cambio' }}</small>
+            </div>
+            @if ($cambios !== [])
+                <div class="pl-dato">
+                    @svg('heroicon-o-arrow-path')
+                    <span>Órdenes de cambio</span>
+                    <b>{{ number_format(count($cambios)) }}</b>
+                    <small>van con {{ $d['manifiesto'] !== null ? 'este manifiesto' : 'esta carga' }}</small>
+                </div>
+            @endif
         </div>
     </section>
 
