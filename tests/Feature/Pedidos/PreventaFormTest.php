@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Inventario\AjustarExistencia;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Enums\EstadoPedido;
 use App\Enums\Rol;
@@ -150,6 +151,8 @@ test('la preventa trae las promociones de hoy de su bodega, con lo que hay que a
     $suya->bodegas()->sync([$this->bodega->id]);
     $deOtra = Promocion::factory()->para($this->producto, $regalo)->create();
     $deOtra->bodegas()->sync([$otra->id]);
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, presentacion($this->producto), 50, $this->encargado);
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, presentacion($regalo), 5, $this->encargado);
 
     $this->actingAs($this->vendedor);
 
@@ -166,6 +169,44 @@ test('la preventa trae las promociones de hoy de su bodega, con lo que hay que a
         ])
         ->and(array_keys($hoy['productos']))->toEqualCanonicalizing([$this->producto->id, $regalo->id]);
 });
+
+test('sin existencia en la bodega para lo que pide (o para el regalo) la promoción no se ofrece; con stock infinito, sí', function (): void {
+    $regalo = Producto::factory()->precio(10.0, 20.0)->create(['descripcion' => 'JABON DE REGALO']);
+    $promo = Promocion::factory()->para($this->producto, $regalo, cantidad: 2)->create();
+    $this->actingAs($this->vendedor);
+
+    expect(promocionesOfrecidas())->toBe([]);
+
+    // Hay lo que pide, pero no el regalo.
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, presentacion($this->producto), 2, $this->encargado);
+
+    expect(promocionesOfrecidas())->toBe([]);
+
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, presentacion($regalo), 1, $this->encargado);
+
+    expect(promocionesOfrecidas())->toBe([$promo->id]);
+
+    // Con stock infinito en la bodega se ofrece aunque no haya nada.
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, presentacion($this->producto), 0, $this->encargado);
+    $this->bodega->update(['stock_infinito' => true]);
+
+    expect(promocionesOfrecidas())->toBe([$promo->id]);
+});
+
+/**
+ * Las promociones de hoy que la preventa ofrece a quien está en sesión.
+ *
+ * @return list<mixed>
+ */
+function promocionesOfrecidas(): array
+{
+    /** @var array{promos: list<array<string, mixed>>, productos: array<int, array<string, mixed>>} $hoy */
+    $hoy = Livewire::test(CreatePedido::class)
+        ->instance()
+        ->callSchemaComponentMethod('form.items', 'promocionesDeHoy', []);
+
+    return array_column($hoy['promos'], 'id');
+}
 
 test('un producto lleva varias presentaciones en el mismo pedido; si viene repetida se junta', function (): void {
     $this->actingAs($this->encargado);

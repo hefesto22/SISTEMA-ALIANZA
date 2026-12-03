@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Inventario\AjustarExistencia;
 use App\Enums\Rol;
 use App\Filament\Resources\Pedidos\Pages\CreatePedido;
 use App\Filament\Resources\Pedidos\Pages\EditPedido;
@@ -145,6 +146,8 @@ test('la preventa muestra las promociones y el pedido sale con el descuento', fu
     $municipio = Municipio::factory()->create();
     $cliente = Cliente::factory()->create(['bodega_id' => $this->bodega->id, 'municipio_id' => $municipio->id]);
     Ruta::factory()->cubre($municipio)->para($this->vendedor)->create(['bodega_id' => $this->bodega->id]);
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, presentacion($this->toffee), 10, $this->admin);
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, presentacion($this->nutrine), 10, $this->admin);
 
     $this->actingAs($this->vendedor);
     $undoRepeaterFake = Repeater::fake();

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Inventario\AjustarExistencia;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Promociones\AvancePlan;
 use App\Domain\Promociones\GuardarPlanPromocion;
@@ -535,6 +536,7 @@ test('las promociones del plan no se cambian sueltas: muestran su plan y lo que 
 test('en la preventa la línea del plan dice cuánto regalo queda y agrega la caja que completa', function (): void {
     planNectar($this, 3);
     preventaNectar($this, [[caja($this->manzana), 1]]);
+    app(AjustarExistencia::class)->ejecutar($this->bodega->id, presentacion($this->manzana), 100, $this->admin);
     $this->actingAs($this->vendedor);
 
     /** @var array{promos: list<array<string, mixed>>, productos: array<int, array<string, mixed>>} $hoy */

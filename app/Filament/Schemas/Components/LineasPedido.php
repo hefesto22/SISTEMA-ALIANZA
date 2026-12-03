@@ -277,6 +277,12 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
 
         $promos = [];
         $disponibles = UsoDePromociones::disponibles($promociones, $this->pedidoQueSeEdita(), $bodega);
+        $infinita = $bodega !== null && ModoInventario::stockInfinito($bodega);
+        $quedan = [];
+
+        foreach ($ids as $id) {
+            $quedan[$id] = ($hay[$id] ?? 0) - ($apartado[$id] ?? 0);
+        }
 
         foreach ($promociones as $promocion) {
             $lineas = [];
@@ -293,6 +299,11 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
                 if (! $promocion->esBonificacion()) {
                     self::sumarLinea($lineas, $promocion->producto_beneficio_id, $promocion->beneficio_presentacion_id, $promocion->cantidad_beneficio);
                 }
+            }
+
+            // Sin existencia en la bodega para lo que pide (o para el regalo), no se ofrece; con stock infinito, siempre.
+            if (! $infinita && ! self::hayPara($promocion, array_values($lineas), $opciones, $productos, $quedan)) {
+                continue;
             }
 
             $promos[] = [
@@ -651,6 +662,62 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
         }
 
         return null;
+    }
+
+    /**
+     * Hay en la bodega lo que se agrega para llevar la promoción (en las del
+     * plan, lo de alguno de sus productos) y, si es de regalo, el regalo.
+     *
+     * @param list<array{producto_id: int, presentacion_id: int, cantidad: int}> $lineas
+     * @param list<array{producto_id: int, nombre: string, agrega: string, lineas: list<array{producto_id: int, presentacion_id: int, cantidad: int}>}> $opciones
+     * @param array<int, Producto> $productos
+     * @param array<int, int> $quedan unidades disponibles de cada producto (existencia menos lo apartado)
+     */
+    private static function hayPara(Promocion $promocion, array $lineas, array $opciones, array $productos, array $quedan): bool
+    {
+        $regalo = $promocion->esBonificacion()
+            ? [['producto_id' => $promocion->producto_beneficio_id, 'presentacion_id' => $promocion->beneficio_presentacion_id, 'cantidad' => $promocion->cantidad_beneficio]]
+            : [];
+
+        foreach ($opciones === [] ? [$lineas] : array_column($opciones, 'lineas') as $pide) {
+            if (self::alcanza([...$pide, ...$regalo], $productos, $quedan)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Las líneas caben en lo disponible, contado en unidades (los productos
+     * con stock infinito siempre caben).
+     *
+     * @param list<array{producto_id: int, presentacion_id: int, cantidad: int}> $lineas
+     * @param array<int, Producto> $productos
+     * @param array<int, int> $quedan
+     */
+    private static function alcanza(array $lineas, array $productos, array $quedan): bool
+    {
+        $pide = [];
+
+        foreach ($lineas as $linea) {
+            $producto = $productos[$linea['producto_id']] ?? null;
+
+            if ($producto === null || $producto->stock_infinito) {
+                continue;
+            }
+
+            $contenido = $producto->presentaciones->firstWhere('id', $linea['presentacion_id'])->contenido ?? 1;
+            $pide[$linea['producto_id']] = ($pide[$linea['producto_id']] ?? 0) + $linea['cantidad'] * max(1, $contenido);
+        }
+
+        foreach ($pide as $id => $unidades) {
+            if (($quedan[$id] ?? 0) < $unidades) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
