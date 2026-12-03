@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\Rol;
 use BezhanSalleh\FilamentShield\Support\Utils;
 use Illuminate\Database\Migrations\Migration;
+use Spatie\Permission\Contracts\Permission as PermissionContract;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -73,10 +74,10 @@ return new class extends Migration
      *
      * @param list<string> $nombres
      *
-     * @return list<Permission>
+     * @return list<PermissionContract>
      */
     private function permisos(array $nombres): array
     {
-        return array_map(fn (string $nombre): Permission => Permission::findOrCreate($nombre, 'web'), $nombres);
+        return array_map(fn (string $nombre): PermissionContract => Permission::findOrCreate($nombre, 'web'), $nombres);
     }
 };
