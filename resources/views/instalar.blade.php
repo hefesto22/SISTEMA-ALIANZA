@@ -1,8 +1,10 @@
 {{--
     {dominio}/instalar (InstalarAppController::pagina): el link para mandar
-    a los vendedores. En Android sale el botón de instalar de Chrome (o los
-    pasos del menú si Chrome todavía no lo ofrece); en iPhone, los pasos de
-    Safari; si se abre dentro de WhatsApp/Facebook, cómo abrirlo afuera.
+    a los vendedores. En Android, un botón que abre el "Instalar app" de
+    Chrome (la primera vez Chrome pide que toquen la página y esperen unos
+    30 s; mientras, dice "Preparando…"); en iPhone, los pasos de Safari
+    (Apple no deja que una página lo haga sola); si se abre dentro de
+    WhatsApp/Facebook, cómo abrirlo afuera.
     Abierta ya desde el ícono, pasa directo al sistema.
 --}}
 <!DOCTYPE html>
@@ -11,7 +13,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Instalar {{ $nombre }}</title>
-    <link rel="icon" href="/pwa/icono-192.png">
+    <link rel="icon" href="{{ $iconos }}/icono-192.png">
     @include('pwa.cabeza')
     <script>
         if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true) {
@@ -39,32 +41,40 @@
         .link { margin: 0; padding: 0.75rem; border-radius: 0.65rem; background: var(--fondo); font-weight: 600; word-break: break-all; }
         .ok { margin: 0 0 1rem; font-size: 1.05rem; font-weight: 600; }
         .seguir { display: inline-block; margin-top: 1.25rem; color: var(--suave); font-size: 0.9rem; }
+        .btn:disabled { opacity: 0.75; cursor: default; }
+        .girando { width: 1.1rem; height: 1.1rem; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 999px; animation: girar 0.8s linear infinite; }
+        @keyframes girar { to { transform: rotate(360deg); } }
+        details { margin-top: 1rem; text-align: left; }
+        summary { cursor: pointer; color: var(--suave); font-size: 0.9rem; text-align: center; }
+        details .pasos { margin-top: 0.75rem; }
         [hidden] { display: none !important; }
     </style>
 </head>
 <body>
 <main>
-    <img class="icono" src="/pwa/icono-192.png" alt="">
+    <img class="icono" src="{{ $iconos }}/icono-192.png" alt="">
     <h1>{{ $nombre }}</h1>
     <p class="sub">Instale el sistema en su celular y ábralo desde un ícono, como cualquier app.</p>
 
     {{-- Chrome (Android o computadora) ya ofrece instalar: un solo toque. --}}
     <section data-paso="boton" hidden>
         <button type="button" class="btn" id="instalar">Instalar app</button>
-        <p class="nota">Queda en la pantalla de inicio. No hay que bajar nada de la Play Store.</p>
+        <p class="nota" id="nota-boton">Queda en la pantalla de inicio. No hay que bajar nada de la Play Store.</p>
     </section>
 
     <section data-paso="android" hidden>
         <div id="otra-app" hidden>
             <p class="aviso">Lo abrió dentro de otra app (WhatsApp, Facebook…). Para instalarlo, ábralo en Chrome:</p>
             <a class="btn" id="abrir-chrome" href="#">Abrir en Chrome</a>
-            <p class="nota">Y ahí siga estos pasos:</p>
         </div>
-        <ol class="pasos">
-            <li><span>Toque el menú <span class="tecla">&#8942;</span> arriba a la derecha.</span></li>
-            <li><span>Toque <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.</span></li>
-            <li><span>Confirme con <b>Instalar</b>.</span></li>
-        </ol>
+        <details id="menu-android">
+            <summary>¿No le funciona el botón? Hágalo desde el menú</summary>
+            <ol class="pasos">
+                <li><span>Toque el menú <span class="tecla">&#8942;</span> arriba a la derecha.</span></li>
+                <li><span>Toque <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.</span></li>
+                <li><span>Confirme con <b>Instalar</b>.</span></li>
+            </ol>
+        </details>
     </section>
 
     <section data-paso="iphone" hidden>
@@ -133,26 +143,56 @@
         } else if (esAndroid) {
             document.getElementById('abrir-chrome').href = 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end';
             document.getElementById('otra-app').hidden = !enOtraApp;
+            document.getElementById('menu-android').open = enOtraApp;
+            mostrar('boton', !enOtraApp);
             mostrar('android', true);
         } else {
             mostrar('compu', true);
         }
 
         // Chrome avisa cuando ya se puede instalar (puede tardar si es la primera vez que abren el sistema).
+        var boton = document.getElementById('instalar');
+        var notaBoton = document.getElementById('nota-boton');
+        var espera = null;
+
+        // Chrome todavía no deja instalar (primera vez): el toque ya cuenta;
+        // falta que la página quede abierta unos 30 s. Si no llega, el menú.
+        function preparar() {
+            boton.disabled = true;
+            boton.innerHTML = '<span class="girando"></span> Preparando…';
+            notaBoton.textContent = 'La primera vez tarda unos 30 segundos. No cierre esta pantalla.';
+            espera = setTimeout(function () {
+                boton.disabled = false;
+                boton.textContent = 'Instalar app';
+                notaBoton.textContent = 'Chrome no dejó instalar con el botón. Hágalo desde el menú:';
+                document.getElementById('menu-android').open = true;
+            }, 45000);
+        }
+
         window.addEventListener('beforeinstallprompt', function (e) {
+            var estabaPreparando = espera !== null;
+
             evento = e;
-            document.getElementById('instalar').textContent = esAndroid ? 'Instalar app' : 'Instalar en esta computadora';
+            clearTimeout(espera);
+            espera = null;
+            boton.disabled = false;
+            boton.textContent = esAndroid ? 'Instalar app' : 'Instalar en esta computadora';
+            notaBoton.textContent = estabaPreparando ? '¡Ya está! Toque el botón otra vez para instalar.' : 'Queda en la pantalla de inicio. No hay que bajar nada de la Play Store.';
             mostrar('boton', true);
-            mostrar('android', false);
         });
 
         document.getElementById('instalar').addEventListener('click', function () {
             var e = evento;
-            evento = null;
 
             if (!e) {
+                if (esAndroid && espera === null) {
+                    preparar();
+                }
+
                 return;
             }
+
+            evento = null;
 
             Promise.resolve()
                 .then(function () { return e.prompt(); })
@@ -162,12 +202,12 @@
                         listo();
                     } else {
                         mostrar('boton', false);
-                        mostrar('android', esAndroid);
+                        document.getElementById('menu-android').open = true;
                     }
                 })
                 .catch(function () {
                     mostrar('boton', false);
-                    mostrar('android', esAndroid);
+                    document.getElementById('menu-android').open = true;
                 });
         });
 

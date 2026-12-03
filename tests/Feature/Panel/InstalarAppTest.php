@@ -34,3 +34,11 @@ test('el manifest trae lo que Chrome pide y sus íconos existen', function (): v
         expect(public_path(ltrim($icono['src'], '/')))->toBeFile();
     }
 });
+
+test('cada dominio tiene sus íconos: A para Alianza, H para Hosana', function (): void {
+    foreach (['a', 'h'] as $letra) {
+        foreach (['icono-192.png', 'icono-512.png', 'icono-maskable-512.png', 'apple-touch-icon.png'] as $archivo) {
+            expect(public_path("pwa/{$letra}/{$archivo}"))->toBeFile();
+        }
+    }
+});

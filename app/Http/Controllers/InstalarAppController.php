@@ -22,7 +22,7 @@ class InstalarAppController extends Controller
      */
     public function pagina(): View
     {
-        return view('instalar', ['nombre' => self::nombre()]);
+        return view('instalar', ['nombre' => self::nombre(), 'iconos' => self::carpetaIconos()]);
     }
 
     /**
@@ -32,6 +32,7 @@ class InstalarAppController extends Controller
     public function manifest(): JsonResponse
     {
         $nombre = self::nombre();
+        $iconos = self::carpetaIconos();
 
         return response()->json([
             'id'               => '/',
@@ -44,9 +45,9 @@ class InstalarAppController extends Controller
             'background_color' => '#ffffff',
             'theme_color'      => '#ffffff',
             'icons'            => [
-                ['src' => '/pwa/icono-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
-                ['src' => '/pwa/icono-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
-                ['src' => '/pwa/icono-maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
+                ['src' => $iconos.'/icono-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
+                ['src' => $iconos.'/icono-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
+                ['src' => $iconos.'/icono-maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
             ],
         ], 200, ['Content-Type' => 'application/manifest+json'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
@@ -59,5 +60,17 @@ class InstalarAppController extends Controller
         $marca = filament()->getBrandName();
 
         return trim(strip_tags($marca instanceof Htmlable ? $marca->toHtml() : $marca));
+    }
+
+    /**
+     * Íconos de este dominio, por la primera letra del nombre ("Alianza…" →
+     * /pwa/a con una A, "Hosana" → /pwa/h con una H), para que en el celular
+     * no se confundan. Si no hay íconos de esa letra, los de la H.
+     */
+    public static function carpetaIconos(): string
+    {
+        $letra = mb_strtolower(mb_substr(self::nombre(), 0, 1));
+
+        return preg_match('/^[a-z]$/', $letra) === 1 && is_dir(public_path('pwa/'.$letra)) ? '/pwa/'.$letra : '/pwa/h';
     }
 }

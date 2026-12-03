@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="{{ \App\Http\Controllers\InstalarAppController::nombre() }}">
-<link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">
+<link rel="apple-touch-icon" href="{{ \App\Http\Controllers\InstalarAppController::carpetaIconos() }}/apple-touch-icon.png">
 <script>
     if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
