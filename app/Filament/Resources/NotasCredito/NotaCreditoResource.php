@@ -21,7 +21,6 @@ use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -87,8 +86,8 @@ class NotaCreditoResource extends Resource
      * Una nota por renglón, en una línea como Facturas (2026-12-03, pedido
      * del cliente): número y cuándo se emitió, cliente, la factura que
      * modifica, el motivo (con lo que se acreditó al pasar el mouse), el ISV
-     * y el total; abajo, lo que suman las de la lista. En el teléfono quedan
-     * número, cliente y total.
+     * y el total, sin fila de resumen abajo (el cliente la quitó). En el
+     * teléfono quedan número, cliente y total.
      */
     public static function table(Table $table): Table
     {
@@ -147,15 +146,13 @@ class NotaCreditoResource extends Resource
                     ->size(TextSize::Small)
                     ->color('gray')
                     ->alignEnd()
-                    ->summarize(Sum::make()->label('ISV')->formatStateUsing(fn (mixed $state): string => lempiras((float) $state)))
                     ->visibleFrom('md'),
                 TextColumn::make('total')
                     ->label('Total')
                     ->formatStateUsing(fn (float $state): string => lempiras($state))
                     ->weight(FontWeight::SemiBold)
                     ->alignEnd()
-                    ->sortable()
-                    ->summarize(Sum::make()->label('Total')->formatStateUsing(fn (mixed $state): string => lempiras((float) $state))),
+                    ->sortable(),
             ])
             ->defaultSort('id', 'desc')
             ->striped()
