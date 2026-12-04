@@ -8,6 +8,7 @@ use App\Domain\Inventario\Disponible;
 use App\Domain\Inventario\ModoInventario;
 use App\Domain\Pedidos\VentaEnBodega;
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Domain\Promociones\UsoDePromociones;
 use App\Enums\EstadoPedido;
 use App\Filament\Resources\Pedidos\Schemas\PedidoForm;
@@ -171,7 +172,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
 
         // Con lo que hay en la bodega y lo apartado en pedidos pendientes, para
         // ordenar (y filtrar) por lo disponible.
-        $conDisponible = Disponible::conColumnas(Producto::query()->activos()->buscar($buscar), $bodega, $this->pedidoQueSeEdita());
+        $conDisponible = Disponible::conColumnas(Producto::query()->activos()->seVendeEn($bodega)->buscar($buscar), $bodega, $this->pedidoQueSeEdita());
 
         $productos = Producto::query()
             ->fromSub($conDisponible, 'productos')
@@ -182,6 +183,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
             ->with('presentaciones.unidadMedida')
             ->get();
 
+        PreciosDeBodega::aProductos($productos, $bodega);
         $porPresentacion = Disponible::porPresentacion($bodega, $productos->modelKeys(), $this->pedidoQueSeEdita());
 
         return array_values($productos
@@ -266,6 +268,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
         }
 
         $ids = array_keys($productos);
+        PreciosDeBodega::aProductos($productos, $bodega);
         $hay = Disponible::existencia($bodega, $ids);
         $apartado = Disponible::apartado($bodega, $ids, $this->pedidoQueSeEdita());
         $porPresentacion = Disponible::porPresentacion($bodega, $ids, $this->pedidoQueSeEdita());
@@ -373,6 +376,10 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
         $apartado = Disponible::apartado($bodega, $ids, $this->pedidoQueSeEdita());
         $porPresentacion = Disponible::porPresentacion($bodega, $ids, $this->pedidoQueSeEdita());
 
+        // Con los precios de la bodega del pedido de ahora (y si ahí se venden).
+        PreciosDeBodega::aProductos($pedido->items->map(fn (PedidoItem $item): Producto => $item->producto), $bodega);
+        PreciosDeBodega::aplicar($pedido->items->map(fn (PedidoItem $item): Presentacion => $item->presentacion), $bodega);
+
         foreach ($pedido->items as $item) {
             $enBodega = $hay[$item->producto_id] ?? 0;
             $disponible = $enBodega - ($apartado[$item->producto_id] ?? 0);
@@ -436,7 +443,10 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
         // Las que ya lleva el pedido salen aunque ya no se vendan, para poder verlas y quitarlas.
         $enLineas = array_column($lineas, 'presentacion_id');
 
-        foreach (Producto::query()->whereKey($ids)->with('presentaciones.unidadMedida')->get() as $producto) {
+        $deLineas = Producto::query()->whereKey($ids)->with('presentaciones.unidadMedida')->get();
+        PreciosDeBodega::aProductos($deLineas, $bodega);
+
+        foreach ($deLineas as $producto) {
             $productos[$producto->id] = self::datosDe($producto, $hay[$producto->id] ?? 0, $apartado[$producto->id] ?? 0, $enLineas, $porPresentacion[$producto->id] ?? []);
         }
 
@@ -501,11 +511,12 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
     }
 
     /**
-     * Se puede vender en esa presentación: activa y con precio.
+     * Se puede vender en esa presentación: activa, con precio y (con los
+     * precios de una bodega puestos: PreciosDeBodega) su producto se vende ahí.
      */
     public static function seVende(Presentacion $presentacion): bool
     {
-        return $presentacion->activo && $presentacion->precio > 0;
+        return $presentacion->activo && $presentacion->precio > 0 && $presentacion->seVendeEnBodega;
     }
 
     /**
@@ -640,6 +651,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
             : collect();
 
         $presentaciones = Presentacion::query()->with(['producto', 'unidadMedida'])->whereKey(array_column($lineas, 'presentacion_id'))->get()->keyBy('id');
+        PreciosDeBodega::aplicar($presentaciones, $this->bodegaDelPedido());
 
         foreach ($lineas as $linea) {
             $presentacion = $presentaciones->get($linea['presentacion_id']);
@@ -655,9 +667,11 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
             }
 
             if (! self::seVende($presentacion)) {
-                return $presentacion->activo
-                    ? "{$presentacion->producto->descripcion} no tiene precio en {$presentacion->sigla()}."
-                    : "{$presentacion->producto->descripcion} ya no se vende en {$presentacion->sigla()}.";
+                return match (true) {
+                    ! $presentacion->activo          => "{$presentacion->producto->descripcion} ya no se vende en {$presentacion->sigla()}.",
+                    ! $presentacion->seVendeEnBodega => "{$presentacion->producto->descripcion} no se vende en esta bodega.",
+                    default                          => "{$presentacion->producto->descripcion} no tiene precio en {$presentacion->sigla()}.",
+                };
             }
         }
 

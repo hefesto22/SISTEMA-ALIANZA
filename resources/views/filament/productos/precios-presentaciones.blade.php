@@ -14,6 +14,9 @@
     solo el precio (el % muestra lo que deja). El que sale de la cuenta es de
     solo lectura y se ve apagado; se cambia con los botones Con % / Fijo.
 
+    Costos, precios y existencia son los de la bodega escogida (o los de
+    base); al escoger otra se vuelve a armar (wire:key).
+
     Las cuentas son las de CalculadoraPrecio (4 decimales sin ISV, 2 en
     pantalla) y pasan aquí mientras se escribe; al servidor solo va el
     estado al guardar. Los estilos van aquí mismo, sin compilar.
@@ -134,8 +137,10 @@
         </style>
     @endonce
 
+    {{-- La clave cambia con la bodega escogida: así se vuelve a armar con los datos de ella. --}}
     <div
         wire:ignore
+        wire:key="ap-{{ $statePath }}-{{ $datos['bodega'] ?? 'base' }}"
         class="ap"
         x-data="{
             estado: $wire.$entangle(@js($statePath)),
@@ -432,7 +437,7 @@
             <div class="ap-dato">
                 <span class="ap-eyebrow">Existencia</span>
                 <strong x-text="datos.existencia"></strong>
-                <small>todas las bodegas</small>
+                <small x-text="datos.dondeHay"></small>
             </div>
 
             <button type="button" class="ap-enlace" x-show="! estado.corregir" x-on:click="abrirCorreccion()">Corregir costos</button>
@@ -511,6 +516,6 @@
             </template>
         </div>
 
-        <p class="ap-ayuda">Con %: usted escribe el % y el precio sale solo. Fijo: usted escribe el precio y el % muestra lo que deja. Aplica en todas las bodegas y queda en el historial.</p>
+        <p class="ap-ayuda">Con %: usted escribe el % y el precio sale solo. Fijo: usted escribe el precio y el % muestra lo que deja. {{ $datos['aplica'] ?? '' }} Queda en el historial.</p>
     </div>
 </x-dynamic-component>

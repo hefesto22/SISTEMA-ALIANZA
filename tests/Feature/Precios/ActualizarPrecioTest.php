@@ -38,7 +38,8 @@ test('los costos nuevos recalculan el precio de cada presentación y dejan histo
         ->and($cambios[1]->costo_nuevo)->toBe(720.0)
         ->and($cambios[1]->precio_nuevo)->toBe(857.1429)
         ->and($cambios[0]->user_id)->toBe($usuario->id)
-        ->and($cambios[0]->bodega_id)->toBe($bodega->id)
+        // Sin bodega son los de base: el historial no lleva bodega.
+        ->and($cambios[0]->bodega_id)->toBeNull()
         ->and($cambios[0]->motivo)->toBe(MotivoCambioPrecio::Compra);
 });
 

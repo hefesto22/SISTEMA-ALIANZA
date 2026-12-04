@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Productos\RelationManagers;
 
 use App\Filament\Resources\Productos\ProductoResource;
+use App\Filament\Support\Acceso;
 use App\Models\CambioPrecio;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
@@ -12,7 +13,9 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Historial de precios del producto: quién, cuándo, desde qué bodega y de cuánto a cuánto.
+ * Historial de precios del producto: quién, cuándo, de qué bodega (vacía: los
+ * de base del catálogo) y de cuánto a cuánto. El encargado ve los de su
+ * bodega y los de base.
  */
 class CambiosPrecioRelationManager extends RelationManager
 {
@@ -30,7 +33,10 @@ class CambiosPrecioRelationManager extends RelationManager
         $verCostos = ProductoResource::puedeVerCostos();
 
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['presentacion.unidadMedida', 'usuario', 'bodega']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query
+                ->with(['presentacion.unidadMedida', 'usuario', 'bodega'])
+                // El encargado, los de su bodega y los de base.
+                ->when(! Acceso::veTodo(), fn (Builder $q): Builder => $q->where(fn (Builder $w): Builder => $w->whereNull('bodega_id')->orWhere('bodega_id', Acceso::usuario()->bodega_id ?? 0))))
             ->columns([
                 TextColumn::make('created_at')
                     ->label('Fecha')
@@ -65,8 +71,8 @@ class CambiosPrecioRelationManager extends RelationManager
                     ->label('Quién')
                     ->placeholder('Sistema'),
                 TextColumn::make('bodega.nombre')
-                    ->label('Desde')
-                    ->placeholder('—'),
+                    ->label('Bodega')
+                    ->placeholder('Base'),
                 TextColumn::make('nota')
                     ->placeholder('—')
                     ->wrap()

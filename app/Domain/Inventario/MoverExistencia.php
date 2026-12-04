@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Inventario;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\TipoMovimiento;
 use App\Models\Existencia;
 use App\Models\MovimientoInventario;
@@ -27,7 +28,7 @@ final class MoverExistencia
 {
     /**
      * @param int $cantidad en la presentación: positivo entra, negativo sale
-     * @param float|null $costo de una de la presentación, sin ISV (null = su costo de hoy)
+     * @param float|null $costo de una de la presentación, sin ISV (null = su costo de hoy en la bodega)
      */
     public function ejecutar(
         int $bodegaId,
@@ -63,7 +64,7 @@ final class MoverExistencia
             'tipo'            => $tipo,
             'cantidad'        => $cantidad,
             'existencia'      => $queda,
-            'costo_unidad'    => round($costo ?? $presentacion->costo, 4),
+            'costo_unidad'    => round($costo ?? PreciosDeBodega::costo($presentacion, $bodegaId), 4),
             'compra_id'       => $compraId,
             'pedido_id'       => $pedidoId,
             'user_id'         => $usuario?->id,

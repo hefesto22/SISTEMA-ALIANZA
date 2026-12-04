@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Compras\Pages;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Filament\Resources\Compras\CompraResource;
 use App\Filament\Resources\Compras\Schemas\CompraForm;
 use App\Filament\Support\Acceso;
@@ -81,13 +82,17 @@ class CreateCompra extends CreateRecord
             return;
         }
 
-        $bajoCosto = Presentacion::query()
+        $compradas = Presentacion::query()
             ->with(['producto', 'unidadMedida'])
             ->whereIn('id', $compra->items()->pluck('presentacion_id'))
             ->where('activo', true)
-            ->where('precio_fijo', true)
-            ->get()
-            ->filter(fn (Presentacion $presentacion): bool => $presentacion->precio < $presentacion->costo)
+            ->get();
+
+        // Con los de la bodega de la compra.
+        PreciosDeBodega::aplicar($compradas, $compra->bodega_id);
+
+        $bajoCosto = $compradas
+            ->filter(fn (Presentacion $presentacion): bool => $presentacion->precio_fijo && $presentacion->precio < $presentacion->costo)
             ->sortBy(fn (Presentacion $presentacion): string => $presentacion->producto->descripcion);
 
         if ($bajoCosto->isEmpty()) {

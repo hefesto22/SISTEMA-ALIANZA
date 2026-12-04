@@ -7,15 +7,21 @@ namespace App\Filament\Resources\Productos\Actions;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Precios\ActualizarPrecioProducto;
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\MotivoCambioPrecio;
+use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Schemas\Components\PreciosPresentaciones;
+use App\Filament\Support\Acceso;
+use App\Models\Bodega;
 use App\Models\CambioPrecio;
 use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
@@ -33,8 +39,12 @@ use Illuminate\Support\Facades\Auth;
  *
  * La pantalla es App\Filament\Schemas\Components\PreciosPresentaciones (las
  * cuentas pasan en el navegador mientras se escribe). Aquí se revisa lo que
- * llega y se guarda con ActualizarPrecioProducto (sin ISV, historial, todas
- * las bodegas).
+ * llega y se guarda con ActualizarPrecioProducto (sin ISV, historial).
+ *
+ * Son los de una bodega (cada bodega maneja los suyos: PreciosDeBodega): el
+ * encargado cambia los de la suya; administración escoge en «Precios de»
+ * (de entrada, la del filtro «Precios» de la lista) o deja los de base del
+ * catálogo, que usan las bodegas que todavía no tienen los suyos.
  */
 final class ActualizarPrecioAction
 {
@@ -51,8 +61,19 @@ final class ActualizarPrecioAction
             ->modalDescription(fn (Producto $record): string => self::ficha($record))
             ->modalWidth(Width::FiveExtraLarge)
             ->modalSubmitActionLabel('Guardar precios')
-            ->fillForm(fn (Producto $record): array => ['precios' => PreciosPresentaciones::estadoInicial($record)])
+            ->fillForm(function (Producto $record, mixed $livewire): array {
+                $bodega = ProductoResource::bodegaDePrecios($livewire);
+
+                return ['bodega_precios' => $bodega, 'precios' => PreciosPresentaciones::estadoInicial($record, $bodega)];
+            })
             ->schema([
+                Select::make('bodega_precios')
+                    ->label('Precios de')
+                    ->options(fn (): array => Bodega::query()->activas()->orderBy('nombre')->pluck('nombre', 'id')->all())
+                    ->placeholder('Base del catálogo (las bodegas que no tienen los suyos)')
+                    ->live()
+                    ->afterStateUpdated(fn (Set $set, mixed $state, Producto $record): mixed => $set('precios', PreciosPresentaciones::estadoInicial($record, ProductoResource::bodegaDe($state))))
+                    ->visible(Acceso::veTodo()),
                 PreciosPresentaciones::make('precios'),
                 TextInput::make('nota')
                     ->hiddenLabel()
@@ -62,7 +83,19 @@ final class ActualizarPrecioAction
             ->action(function (array $data, Producto $record, Action $action): void {
                 /** @var User|null $usuario */
                 $usuario = Auth::user();
+                $bodega = ProductoResource::bodegaDe($data['bodega_precios'] ?? null);
+
+                if ($bodega === null && ! Acceso::veTodo()) {
+                    Notification::make()->title('No tiene bodega asignada')->body('Pida a administración que le asigne su bodega en Usuarios.')->danger()->send();
+
+                    $action->halt();
+
+                    return;
+                }
+
                 $record->loadMissing(['categoria', 'presentaciones.unidadMedida']);
+                // Lo de hoy en esa bodega (o los de base), para comparar.
+                PreciosDeBodega::producto($record, $bodega);
                 $precios = is_array($data['precios'] ?? null) ? $data['precios'] : [];
                 $antes = collect(PreciosPresentaciones::presentaciones($record))->mapWithKeys(fn (Presentacion $presentacion): array => [$presentacion->id => $presentacion->precioConIsv()])->all();
 
@@ -74,6 +107,7 @@ final class ActualizarPrecioAction
                         self::preciosAGuardar($precios, $record),
                         filled($data['nota'] ?? null) ? (string) $data['nota'] : null,
                         self::costosAGuardar($precios, $record),
+                        $bodega,
                     );
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();
@@ -94,7 +128,7 @@ final class ActualizarPrecioAction
                 }
 
                 Notification::make()
-                    ->title('Precios actualizados en todas las bodegas')
+                    ->title($bodega === null ? 'Precios base actualizados' : 'Precios actualizados en '.ProductoResource::nombreDePrecios($bodega))
                     ->body(collect($cambios)
                         ->filter(fn (CambioPrecio $cambio): bool => $cambio->presentacion !== null)
                         ->map(fn (CambioPrecio $cambio): string => $cambio->presentacion?->sigla().': '.lempiras($antes[$cambio->presentacion_id] ?? 0).' → '.lempiras(CalculadoraPrecio::conIsv($cambio->precio_nuevo, $record->gravado)))
@@ -201,7 +235,8 @@ final class ActualizarPrecioAction
     }
 
     /**
-     * "MERHONSA · Código 740100167992 · se cuenta en UN · gravado · utilidad del producto 14%".
+     * "MERHONSA · Código 740100167992 · se cuenta en UN · gravado · utilidad
+     * del producto 14%" y, al encargado, de qué bodega son los precios.
      */
     private static function ficha(Producto $producto): string
     {
@@ -211,6 +246,7 @@ final class ActualizarPrecioAction
             'se cuenta en '.$producto->presentacionBase()->sigla(),
             $producto->gravado ? 'gravado (paga ISV)' : 'exento',
             'utilidad del producto '.rtrim(rtrim(number_format($producto->margenAplicado() * 100, 2), '0'), '.').'%',
+            Acceso::veTodo() ? null : 'precios de '.ProductoResource::nombreDePrecios(ProductoResource::bodegaDe(null)),
         ])->filter()->implode(' · ');
     }
 }

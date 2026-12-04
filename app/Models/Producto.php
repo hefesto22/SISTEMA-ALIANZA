@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use LogicException;
 
@@ -320,6 +321,28 @@ class Producto extends Model
     public function scopeActivos(Builder $query): Builder
     {
         return $query->where('activo', true);
+    }
+
+    /**
+     * Los que se venden en esa bodega (los que no tienen "no se vende" en
+     * ella; sin bodega, todos).
+     *
+     * @param Builder<Producto> $query
+     *
+     * @return Builder<Producto>
+     */
+    public function scopeSeVendeEn(Builder $query, ?int $bodegaId): Builder
+    {
+        if ($bodegaId === null) {
+            return $query;
+        }
+
+        return $query->whereNotExists(fn (QueryBuilder $q): QueryBuilder => $q
+            ->selectRaw('1')
+            ->from('producto_bodega')
+            ->whereColumn('producto_bodega.producto_id', 'productos.id')
+            ->where('producto_bodega.bodega_id', $bodegaId)
+            ->where('producto_bodega.se_vende', false));
     }
 
     /**

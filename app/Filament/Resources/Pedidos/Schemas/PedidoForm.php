@@ -10,6 +10,7 @@ use App\Domain\Facturacion\Receptor;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\VentaEnBodega;
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Domain\Promociones\LineaPromocion;
 use App\Domain\Promociones\MotorPromociones;
 use App\Domain\Promociones\ResultadoPromociones;
@@ -696,6 +697,8 @@ class PedidoForm
         }
 
         $presentaciones = Presentacion::query()->with('producto')->whereKey(array_column($lineas, 'presentacion_id'))->get()->keyBy('id');
+        // Con los precios de la bodega (o los de base si no tiene los suyos).
+        PreciosDeBodega::aplicar($presentaciones, $bodegaId);
         $conProducto = [];
         $paraMotor = [];
 

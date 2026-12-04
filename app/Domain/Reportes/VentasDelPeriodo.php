@@ -343,10 +343,11 @@ final class VentasDelPeriodo
                 SELECT i.pedido_id, i.producto_id,
                     SUM(i.subtotal) AS bruto, SUM(i.descuento) AS descuento, SUM(i.descuento_mayoreo) AS mayoreo, SUM(i.isv) AS isv, SUM(i.total) AS total,
                     SUM(COALESCE(i.cantidad_despachada, i.cantidad) * GREATEST(i.contenido, 1)) AS unidades,
-                    SUM(COALESCE(i.cantidad_despachada, i.cantidad) * ps.costo) AS costo_hoy
+                    SUM(COALESCE(i.cantidad_despachada, i.cantidad) * COALESCE(psb.costo, ps.costo)) AS costo_hoy
                 FROM pedido_items i
                 JOIN ped ON ped.id = i.pedido_id
                 JOIN presentaciones ps ON ps.id = i.presentacion_id
+                LEFT JOIN precios_bodega psb ON psb.presentacion_id = ps.id AND psb.bodega_id = ped.bodega_id
                 JOIN productos pr ON pr.id = i.producto_id{$deProveedor}
                 GROUP BY i.pedido_id, i.producto_id
             ),

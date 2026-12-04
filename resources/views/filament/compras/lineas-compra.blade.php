@@ -495,7 +495,7 @@
                 return this.r4(gravado ? monto * (1 + @js($config['tasa'])) : monto)
             },
 
-            {{-- Costo sin ISV con que queda la presentación de la línea después de TODAS las líneas del producto en esta compra, en el orden de RegistrarCompra: el costo es uno por unidad (promedio con las unidades que hay del producto en todas las bodegas, en cualquier presentación, o el último) y la presentación cuesta ese × lo que trae. null si todavía no hay costo escrito. --}}
+            {{-- Costo sin ISV con que queda la presentación de la línea después de TODAS las líneas del producto en esta compra, en el orden de RegistrarCompra: el costo es uno por unidad (promedio con las unidades que hay del producto en la bodega de la compra, en cualquier presentación, o el último) y la presentación cuesta ese × lo que trae. null si todavía no hay costo escrito. --}}
             costoFinal(linea) {
                 const p = this.productos[linea.producto_id]
                 const pr = this.presentacion(linea)

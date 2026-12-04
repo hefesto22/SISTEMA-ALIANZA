@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Productos\Schemas;
 
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Existencia;
@@ -15,11 +16,13 @@ use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Ver producto: sus datos y, por presentación (UN, CJ12, FD6…), si se
  * vende, el precio de venta (calculado o fijo), cuánto hay (en su bodega o
- * en todas), su costo promedio y la utilidad.
+ * en todas), su costo promedio y la utilidad. Costos y precios de la bodega
+ * del encargado (PreciosDeBodega); administración ve los de base.
  */
 class ProductoInfolist
 {
@@ -29,6 +32,7 @@ class ProductoInfolist
         $usuario = Acceso::usuario();
         $todas = $usuario === null || $usuario->veTodasLasBodegas();
         $bodegaId = $usuario?->bodega_id;
+        $dePrecios = ProductoResource::bodegaDe(null);
 
         return $schema
             ->components([
@@ -67,14 +71,16 @@ class ProductoInfolist
                             ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
                     ]),
 
-                Section::make('Presentaciones y precios (todas las bodegas)')
+                Section::make('Presentaciones y precios ('.($dePrecios === null ? 'los de base del catálogo' : 'en '.ProductoResource::nombreDePrecios($dePrecios)).')')
                     ->description(fn (Producto $record): string => ($record->gravado
                         ? 'Precio de venta con ISV incluido. La utilidad es sobre el costo con ISV.'
-                        : 'Producto exento: el precio de venta no lleva ISV.').' Cada presentación lleva su existencia (las sueltas también se llenan al abrir una caja). El costo es uno por unidad, el promedio de lo que se ha comprado en cualquier presentación, y cada una cuesta ese × lo que trae.')
+                        : 'Producto exento: el precio de venta no lleva ISV.').' Cada presentación lleva su existencia (las sueltas también se llenan al abrir una caja). El costo es uno por unidad, el promedio de lo que se ha comprado en cualquier presentación, y cada una cuesta ese × lo que trae.'
+                        .($dePrecios === null ? ' Cada bodega puede tener los suyos (Productos y precios → filtro «Precios»).' : ''))
                     ->columns(3)
                     ->columnSpanFull()
                     ->schema([
                         RepeatableEntry::make('presentaciones')
+                            ->state(fn (Producto $record): Collection => PreciosDeBodega::producto($record, $dePrecios)->presentaciones)
                             ->hiddenLabel()
                             ->columnSpanFull()
                             ->table(array_values(array_filter([
@@ -91,9 +97,13 @@ class ProductoInfolist
                                     ->helperText(fn (Presentacion $record): string => $record->nombre())
                                     ->weight('bold'),
                                 TextEntry::make('activo')
+                                    ->state(fn (Presentacion $record): string => match (true) {
+                                        ! $record->activo          => 'No',
+                                        ! $record->seVendeEnBodega => 'No en la bodega',
+                                        default                    => 'Sí',
+                                    })
                                     ->badge()
-                                    ->formatStateUsing(fn (bool $state): string => $state ? 'Sí' : 'No')
-                                    ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
+                                    ->color(fn (string $state): string => $state === 'Sí' ? 'success' : 'gray'),
                                 TextEntry::make('precio')
                                     ->state(fn (Presentacion $record): string => $record->precio > 0 ? lempiras($record->precioConIsv()) : 'Sin precio')
                                     ->helperText(fn (Presentacion $record): string => ($verCostos && $record->precio_fijo ? 'fijo · ' : '').($record->producto->gravado ? 'sin ISV '.lempiras($record->precio) : 'exento'))

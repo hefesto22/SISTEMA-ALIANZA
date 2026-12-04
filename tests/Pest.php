@@ -3,8 +3,10 @@
 declare(strict_types=1);
 use App\Domain\Facturacion\ImprimirFacturas;
 use App\Domain\Facturacion\ResultadoImpresion;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Domain\ValueObjects\Monto;
 use App\Enums\ModoImpresion;
+use App\Models\Bodega;
 use App\Models\Cai;
 use App\Models\DatosFiscales;
 use App\Models\Pedido;
@@ -84,6 +86,19 @@ function caja(Producto $producto): Presentacion
         ->where('es_base', false)
         ->orderByDesc('contenido')
         ->firstOrFail();
+}
+
+/**
+ * La presentación como está en la base de datos, con el costo, el precio,
+ * el % y si es fijo que tiene en esa bodega (PreciosDeBodega; si la bodega
+ * no tiene los suyos, los de base).
+ */
+function enBodega(Presentacion $presentacion, Bodega|int $bodega): Presentacion
+{
+    $fresca = Presentacion::query()->findOrFail($presentacion->id);
+    PreciosDeBodega::aplicar([$fresca], $bodega instanceof Bodega ? $bodega->id : $bodega);
+
+    return $fresca;
 }
 
 function actingAsAdmin(): User

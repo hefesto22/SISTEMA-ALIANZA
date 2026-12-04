@@ -130,7 +130,8 @@ final class LineasPedido
 
     /**
      * Buscador de "Agregar otro producto" en Validar y Corregir: productos
-     * activos (que tengan alguna presentación que se venda) por código o
+     * activos (que tengan alguna presentación que se venda y que se vendan en
+     * la bodega del pedido) por código o
      * nombre, para mandar uno que el cliente no pidió. Primero los que hay en
      * la bodega del pedido, después el código exacto y luego por nombre.
      * Cada uno trae sus filas (una por presentación, sin id, "pidió 0"),
@@ -150,6 +151,7 @@ final class LineasPedido
 
         $conPresentacion = Producto::query()
             ->activos()
+            ->seVendeEn($pedido->bodega_id)
             ->buscar($buscar)
             ->whereHas('presentaciones', fn (Builder $presentaciones): Builder => $presentaciones->where('activo', true));
 

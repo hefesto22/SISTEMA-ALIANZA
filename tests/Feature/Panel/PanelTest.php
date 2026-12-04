@@ -118,15 +118,18 @@ test('actualizar precio: un precio escrito queda fijo y se guarda sin ISV', func
         ->callMountedAction()
         ->assertHasNoActionErrors();
 
-    $un = presentacion($this->producto);
+    // Son los de su bodega; los de base no cambian.
+    $un = enBodega(presentacion($this->producto), $this->bodega);
     $cambio = $this->producto->cambiosPrecio()->where('presentacion_id', $un->id)->sole();
 
     expect($un->costo)->toBe(50.0)
         ->and($un->precio)->toBe(70.0)
         ->and($un->precio_fijo)->toBeTrue()
         ->and(round($un->precioConIsv(), 2))->toBe(80.5)
-        ->and(presentacion($this->producto, 12)->precio)->toBe(714.2856)
-        ->and(presentacion($this->producto, 12)->precio_fijo)->toBeFalse()
+        ->and(enBodega(presentacion($this->producto, 12), $this->bodega)->precio)->toBe(714.2856)
+        ->and(enBodega(presentacion($this->producto, 12), $this->bodega)->precio_fijo)->toBeFalse()
+        ->and(presentacion($this->producto)->precio)->toBe(59.5238)
+        ->and(presentacion($this->producto)->precio_fijo)->toBeFalse()
         ->and($cambio->motivo)->toBe(MotivoCambioPrecio::Manual)
         ->and($cambio->margen)->toBe(0.2857)
         ->and($cambio->user_id)->toBe($this->encargado->id)
@@ -147,20 +150,21 @@ test('cada presentación con su %: la caja deja menos que la unidad y las dos si
         ->callMountedAction()
         ->assertHasNoActionErrors();
 
-    expect(presentacion($this->producto, 12)->precio)->toBe(666.6667)
-        ->and(presentacion($this->producto, 12)->margen)->toBe(0.1)
-        ->and(presentacion($this->producto)->precio)->toBe(59.5238)
-        ->and(presentacion($this->producto)->margen)->toBeNull();
+    // En la bodega el % queda escrito en cada presentación.
+    expect(enBodega(presentacion($this->producto, 12), $this->bodega)->precio)->toBe(666.6667)
+        ->and(enBodega(presentacion($this->producto, 12), $this->bodega)->margen)->toBe(0.1)
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->precio)->toBe(59.5238)
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->margen)->toBe(0.16);
 
     // Compran barato: una CJ12 a L 621 con ISV = 540 (45 la unidad). La CJ12 baja y deja su 10 %; la UN baja con su 16 %.
     app(RegistrarCompra::class)->ejecutar($this->bodega, $this->producto->proveedor, [
         ['producto_id' => $this->producto->id, 'presentacion_id' => presentacion($this->producto, 12)->id, 'cantidad' => 1, 'costo' => 621.0],
     ], $this->encargado);
 
-    expect(presentacion($this->producto, 12)->costo)->toBe(540.0)
-        ->and(presentacion($this->producto, 12)->precio)->toBe(600.0)
-        ->and(presentacion($this->producto)->costo)->toBe(45.0)
-        ->and(presentacion($this->producto)->precio)->toBe(53.5714);
+    expect(enBodega(presentacion($this->producto, 12), $this->bodega)->costo)->toBe(540.0)
+        ->and(enBodega(presentacion($this->producto, 12), $this->bodega)->precio)->toBe(600.0)
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->costo)->toBe(45.0)
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->precio)->toBe(53.5714);
 });
 
 test('corregir costos: el corregido de una presentación da el costo por unidad de todas y su precio "Con %" sale de él', function (): void {
@@ -174,10 +178,10 @@ test('corregir costos: el corregido de una presentación da el costo por unidad 
         ->callMountedAction()
         ->assertHasNoActionErrors();
 
-    expect($caja->fresh()?->costo)->toBe(521.7391)
-        ->and($caja->fresh()?->precio)->toBe(621.1180)
-        ->and(presentacion($this->producto)->costo)->toBe(43.4783)
-        ->and(presentacion($this->producto)->precio)->toBe(51.7599)
+    expect(enBodega($caja, $this->bodega)->costo)->toBe(521.7391)
+        ->and(enBodega($caja, $this->bodega)->precio)->toBe(621.1180)
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->costo)->toBe(43.4783)
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->precio)->toBe(51.7599)
         ->and($this->producto->cambiosPrecio()->pluck('motivo')->all())->toBe([MotivoCambioPrecio::Manual, MotivoCambioPrecio::Manual]);
 });
 
@@ -367,17 +371,17 @@ test('precio fijo: las compras no lo mueven; al abrir se ve lo que deja y con "C
         ->callMountedAction()
         ->assertHasNoActionErrors();
 
-    expect(presentacion($this->producto)->precio_fijo)->toBeTrue()
-        ->and(presentacion($this->producto)->precio)->toBe(56.5217);
+    expect(enBodega(presentacion($this->producto), $this->bodega)->precio_fijo)->toBeTrue()
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->precio)->toBe(56.5217);
 
-    // Suben los costos (60 la UN, 720 la CJ12): la UN fija se queda; la CJ12 sube con su %.
+    // Suben los costos en la bodega (60 la UN, 720 la CJ12): la UN fija se queda; la CJ12 sube con su %.
     app(ActualizarPrecioProducto::class)->ejecutar($this->producto->fresh() ?? $this->producto, MotivoCambioPrecio::Compra, costos: [
         presentacion($this->producto)->id     => 60.0,
         presentacion($this->producto, 12)->id => 720.0,
-    ]);
+    ], bodegaId: $this->bodega->id);
 
-    expect(presentacion($this->producto)->precio)->toBe(56.5217)
-        ->and(presentacion($this->producto, 12)->precio)->toBe(857.1429);
+    expect(enBodega(presentacion($this->producto), $this->bodega)->precio)->toBe(56.5217)
+        ->and(enBodega(presentacion($this->producto, 12), $this->bodega)->precio)->toBe(857.1429);
 
     // Al abrir: la UN fija deja −6.15 %. Con "Con %" (16 %) vuelve a salir del costo: 71.4286.
     Livewire::test(ViewProducto::class, ['record' => $this->producto->getRouteKey()])
@@ -387,8 +391,10 @@ test('precio fijo: las compras no lo mueven; al abrir se ve lo que deja y con "C
         ->callMountedAction()
         ->assertHasNoActionErrors();
 
-    expect(presentacion($this->producto)->precio_fijo)->toBeFalse()
-        ->and(presentacion($this->producto)->costo)->toBe(60.0)
-        ->and(presentacion($this->producto)->precio)->toBe(71.4286)
-        ->and(presentacion($this->producto, 12)->precio)->toBe(857.1429);
+    expect(enBodega(presentacion($this->producto), $this->bodega)->precio_fijo)->toBeFalse()
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->costo)->toBe(60.0)
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->precio)->toBe(71.4286)
+        ->and(enBodega(presentacion($this->producto, 12), $this->bodega)->precio)->toBe(857.1429)
+        // Los de base siguen como estaban.
+        ->and(presentacion($this->producto)->costo)->toBe(50.0);
 });

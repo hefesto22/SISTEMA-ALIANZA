@@ -8,6 +8,7 @@ use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\ModoInventario;
 use App\Domain\Inventario\MoverExistencia;
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Enums\TipoDevolucion;
@@ -328,7 +329,7 @@ final class RegistrarDevolucion
                     'subtotal'        => $subtotal,
                     'isv'             => $impuesto,
                     'total'           => round($subtotal + $impuesto, 2),
-                    'costo'           => round($presentacion->costo, 4),
+                    'costo'           => round(PreciosDeBodega::costo($presentacion, $devolucion->bodega_id), 4),
                 ]);
 
                 if ($item->gravado) {

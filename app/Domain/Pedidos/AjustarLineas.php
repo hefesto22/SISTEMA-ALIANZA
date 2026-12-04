@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Pedidos;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Presentacion;
@@ -109,6 +110,13 @@ final class AjustarLineas
 
         if (! in_array($producto->id, $delPedido, true) && ! $producto->activo) {
             throw new ReglaNegocioException("{$producto->descripcion} no está activo: no se puede agregar al pedido {$pedido->numero}.");
+        }
+
+        // Con el precio de la bodega del pedido (o el de base si no tiene el suyo).
+        PreciosDeBodega::aplicar([$presentacion], $pedido->bodega_id);
+
+        if (! in_array($producto->id, $delPedido, true) && ! $presentacion->seVendeEnBodega) {
+            throw new ReglaNegocioException("{$producto->descripcion} no se vende en esta bodega: no se puede agregar al pedido {$pedido->numero}.");
         }
 
         return $presentacion;

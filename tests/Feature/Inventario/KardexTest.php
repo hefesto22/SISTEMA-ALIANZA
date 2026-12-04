@@ -11,6 +11,8 @@ use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Domain\Pedidos\ValidarVarios;
+use App\Domain\Precios\ActualizarPrecioProducto;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\EstadoPedido;
 use App\Enums\MotivoCambioPrecio;
 use App\Enums\Rol;
@@ -338,23 +340,25 @@ test('la plantilla trae el costo y el precio de la caja y de la unidad con ISV; 
         ->and(array_map(fn (array $p): array => [$p['sigla'], $p['precio'], $p['precioNuevo'], $p['costoNuevo']], $revision['precios']))->toBe([['CJ12', 138.0, 150.0, null], ['UN', 11.5, 13.8, null]]);
 
     // Quien no puede editar productos no cambia precios.
-    expect(fn () => app(ConteoDeInventario::class)->aplicarPrecios($leido['precios'], $this->vendedor, 'CONTEO'))
+    expect(fn () => app(ConteoDeInventario::class)->aplicarPrecios($this->bodega, $leido['precios'], $this->vendedor, 'CONTEO'))
         ->toThrow(ReglaNegocioException::class, 'No tiene permiso para cambiar costos ni precios');
 
-    expect(app(ConteoDeInventario::class)->aplicarPrecios($leido['precios'], $this->encargado, 'CONTEO'))->toBe(1)
-        ->and([(float) $this->cj12->fresh()?->precio, (float) $this->un->fresh()?->precio])->toBe([130.4348, 12.0])
-        ->and($this->un->fresh()?->precio_fijo)->toBeTrue()
+    expect(app(ConteoDeInventario::class)->aplicarPrecios($this->bodega, $leido['precios'], $this->encargado, 'CONTEO'))->toBe(1)
+        ->and([enBodega($this->cj12, $this->bodega)->precio, enBodega($this->un, $this->bodega)->precio])->toBe([130.4348, 12.0])
+        ->and(enBodega($this->un, $this->bodega)->precio_fijo)->toBeTrue()
+        // Son los de esa bodega: los de base y los de la otra no cambian.
+        ->and([(float) $this->cj12->fresh()?->precio, enBodega($this->cj12, $this->otra)->precio])->toBe([120.0, 120.0])
         ->and(CambioPrecio::query()->where('producto_id', $this->jabon->id)->where('motivo', MotivoCambioPrecio::Manual->value)->count())->toBe(2)
         // Otra vez lo mismo: ya está así.
-        ->and(app(ConteoDeInventario::class)->aplicarPrecios($leido['precios'], $this->encargado, 'CONTEO'))->toBe(0);
+        ->and(app(ConteoDeInventario::class)->aplicarPrecios($this->bodega, $leido['precios'], $this->encargado, 'CONTEO'))->toBe(0);
 
     // Costo nuevo de la caja «L 138.00» (120 sin ISV): la unidad a 10; los precios fijos se quedan.
     $hoja->setCellValue('M7', null)->setCellValue('Q7', null)->setCellValue('K7', 'L 138.00');
     $guardar();
 
-    expect(app(ConteoDeInventario::class)->aplicarPrecios(ConteoDeInventario::leerTodo($ruta, $this->bodega)['precios'], $this->encargado, 'CONTEO'))->toBe(1)
-        ->and([(float) $this->cj12->fresh()?->costo, (float) $this->un->fresh()?->costo])->toBe([120.0, 10.0])
-        ->and((float) $this->un->fresh()?->precio)->toBe(12.0);
+    expect(app(ConteoDeInventario::class)->aplicarPrecios($this->bodega, ConteoDeInventario::leerTodo($ruta, $this->bodega)['precios'], $this->encargado, 'CONTEO'))->toBe(1)
+        ->and([enBodega($this->cj12, $this->bodega)->costo, enBodega($this->un, $this->bodega)->costo])->toBe([120.0, 10.0])
+        ->and(enBodega($this->un, $this->bodega)->precio)->toBe(12.0);
 
     // El costo es uno por unidad: el de la caja y el de la unidad tienen que cuadrar.
     $hoja->setCellValue('O7', 12);
@@ -506,4 +510,46 @@ test('el kárdex lo ven administración (todas las bodegas) y el encargado (la s
 
     $this->actingAs($this->vendedor);
     $this->get(Kardex::getUrl())->assertForbidden();
+});
+
+test('inventario completo de la bodega: lo que trae se vende en ella con sus propios costos y precios; lo que no trae ya no se vende ahí', function (): void {
+    $cafe = Producto::factory()->precio(20.0, 25.0)->create(['margen' => 0.20, 'codigo' => 'C1', 'descripcion' => 'CAFE MOLIDO']);
+    // El jabón estaba apagado en la bodega: vuelve a venderse.
+    PreciosDeBodega::marcar($this->bodega->id, [$this->jabon->id], false);
+
+    Storage::fake('local');
+    Storage::disk('local')->put('conteos/completo.xlsx', (string) file_get_contents(plantillaContada($this->bodega, $this->encargado, [$this->cj12->id => 2, $this->un->id => 7])));
+
+    $this->actingAs($this->encargado);
+
+    Livewire::test(Kardex::class)
+        ->mountAction('confirmarConteo', ['archivo' => 'conteos/completo.xlsx', 'bodega' => $this->bodega->id, 'nota' => Kardex::COMPLETO, 'completo' => true])
+        ->assertMountedActionModalSee(['Ya no se venderán aquí', 'CAFE MOLIDO', 'Vuelven a venderse'])
+        ->callMountedAction()
+        ->assertNotified('Conteo guardado: cambiaron 2');
+
+    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([2, 7])
+        ->and(PreciosDeBodega::noSeVendenEn($this->bodega->id))->toBe([$cafe->id])
+        ->and(PreciosDeBodega::noSeVendenEn($this->otra->id))->toBe([])
+        // El jabón queda con los suyos en la bodega (los de la plantilla); el café y la otra bodega, con los de base.
+        ->and(PreciosDeBodega::tienePropios($this->bodega->id, $this->jabon->id))->toBeTrue()
+        ->and(PreciosDeBodega::tienePropios($this->bodega->id, $cafe->id))->toBeFalse()
+        ->and(PreciosDeBodega::tienePropios($this->otra->id, $this->jabon->id))->toBeFalse()
+        ->and([enBodega($this->un, $this->bodega)->precio, enBodega($this->cj12, $this->bodega)->costo, enBodega($this->un, $this->bodega)->margen])->toBe([10.0, 96.0, 0.2]);
+
+    // Un cambio de los de base ya no la mueve: tiene los suyos.
+    app(ActualizarPrecioProducto::class)->ejecutar($this->jabon->fresh() ?? $this->jabon, MotivoCambioPrecio::Manual, costos: [$this->un->id => 9.0]);
+
+    expect(enBodega($this->un, $this->bodega)->costo)->toBe(8.0)
+        ->and(enBodega($this->un, $this->otra)->costo)->toBe(9.0);
+
+    // Un conteo para cuadrar no cambia lo que se vende.
+    Storage::disk('local')->put('conteos/cuadrar.xlsx', (string) file_get_contents(plantillaContada($this->bodega, $this->encargado, [$this->un->id => 9])));
+
+    Livewire::test(Kardex::class)
+        ->callAction('confirmarConteo', arguments: ['archivo' => 'conteos/cuadrar.xlsx', 'bodega' => $this->bodega->id, 'nota' => 'CONTEO'])
+        ->assertNotified('Conteo guardado: cambiaron 1');
+
+    expect(PreciosDeBodega::noSeVendenEn($this->bodega->id))->toBe([$cafe->id])
+        ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(9);
 });

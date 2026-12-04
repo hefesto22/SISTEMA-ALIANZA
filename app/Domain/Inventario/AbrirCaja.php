@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Inventario;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\TipoMovimiento;
 use App\Models\Presentacion;
 use App\Models\User;
@@ -48,6 +49,6 @@ final class AbrirCaja
         $nota ??= "SE ABREN {$cajas} {$caja->sigla()}";
 
         $this->mover->ejecutar($bodegaId, $caja, -$cajas, TipoMovimiento::Apertura, $usuario, pedidoId: $pedidoId, nota: $nota);
-        $this->mover->ejecutar($bodegaId, $base, $cajas * $caja->contenido, TipoMovimiento::Apertura, $usuario, pedidoId: $pedidoId, costo: $caja->costoPorUnidad(), nota: $nota);
+        $this->mover->ejecutar($bodegaId, $base, $cajas * $caja->contenido, TipoMovimiento::Apertura, $usuario, pedidoId: $pedidoId, costo: round(PreciosDeBodega::costo($caja, $bodegaId) / max(1, $caja->contenido), 4), nota: $nota);
     }
 }

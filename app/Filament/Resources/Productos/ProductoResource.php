@@ -14,12 +14,14 @@ use App\Filament\Resources\Productos\Schemas\ProductoForm;
 use App\Filament\Resources\Productos\Schemas\ProductoInfolist;
 use App\Filament\Resources\Productos\Tables\ProductosTable;
 use App\Filament\Support\Acceso;
+use App\Models\Bodega;
 use App\Models\Existencia;
 use App\Models\Producto;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -54,6 +56,42 @@ class ProductoResource extends Resource
     public static function puedeVerCostos(): bool
     {
         return Acceso::puede('Update:Producto');
+    }
+
+    /**
+     * De qué bodega son los costos y precios que se ven y se cambian: la
+     * del encargado (o del vendedor) o, para administración, la escogida
+     * (null: los de base del catálogo, que usan las bodegas que todavía no
+     * tienen los suyos).
+     */
+    public static function bodegaDe(mixed $escogida): ?int
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario !== null && ! $usuario->veTodasLasBodegas()) {
+            return $usuario->bodega_id;
+        }
+
+        return is_numeric($escogida) && (int) $escogida > 0 ? (int) $escogida : null;
+    }
+
+    /**
+     * La bodega de los precios en la lista: la del encargado o la escogida
+     * en el filtro «Precios» (fuera de la lista, sin escoger).
+     */
+    public static function bodegaDePrecios(mixed $livewire = null): ?int
+    {
+        $filtro = $livewire instanceof HasTable ? $livewire->getTableFilterState('precios') : null;
+
+        return self::bodegaDe($filtro['bodega'] ?? null);
+    }
+
+    /**
+     * "Base del catálogo" o el nombre de la bodega.
+     */
+    public static function nombreDePrecios(?int $bodegaId): string
+    {
+        return $bodegaId === null ? 'Base del catálogo' : (string) (Bodega::query()->whereKey($bodegaId)->value('nombre') ?? 'Bodega');
     }
 
     public static function form(Schema $schema): Schema

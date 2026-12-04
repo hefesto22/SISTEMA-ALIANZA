@@ -55,12 +55,12 @@ test('10 CJ48 a 312, 10 CJ32 a 315 y 5 UN a 9 en la misma compra: un costo por u
 
     // Las 805 unidades costaron 6,315: 7.8447 cada una, salgan de la caja que salgan.
     // Cada presentación cuesta eso × lo que trae y su precio sale de ahí con el 20 %.
-    expect($this->un->fresh()?->costo)->toBe(7.8447)
-        ->and($this->un->fresh()?->precio)->toBe(9.8059)
-        ->and($this->cj48->fresh()?->costo)->toBe(376.5465)
-        ->and($this->cj48->fresh()?->precio)->toBe(470.6831)
-        ->and($this->cj32->fresh()?->costo)->toBe(251.031)
-        ->and($this->cj32->fresh()?->precio)->toBe(313.7888)
+    expect(enBodega($this->un, $this->bodega)->costo)->toBe(7.8447)
+        ->and(enBodega($this->un, $this->bodega)->precio)->toBe(9.8059)
+        ->and(enBodega($this->cj48, $this->bodega)->costo)->toBe(376.5465)
+        ->and(enBodega($this->cj48, $this->bodega)->precio)->toBe(470.6831)
+        ->and(enBodega($this->cj32, $this->bodega)->costo)->toBe(251.031)
+        ->and(enBodega($this->cj32, $this->bodega)->precio)->toBe(313.7888)
         ->and(Existencia::de($this->bodega->id, $this->cj48->id))->toBe(10)
         ->and(Existencia::de($this->bodega->id, $this->cj32->id))->toBe(10)
         ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(5)
@@ -96,10 +96,10 @@ test('al despachar sueltas que no alcanzan se abre la caja que dio el modal: sus
     expect(Existencia::de($this->bodega->id, $this->cj48->id))->toBe(9)
         ->and(Existencia::de($this->bodega->id, $this->cj32->id))->toBe(10)
         ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(45)
-        ->and($this->un->fresh()?->costo)->toBe($costo)
-        ->and($this->un->fresh()?->precio)->toBe(CalculadoraPrecio::precioVenta($costo, 0.20))
-        ->and($this->cj48->fresh()?->costo)->toBe(376.5465)
-        ->and($this->cj32->fresh()?->costo)->toBe(251.031)
+        ->and(enBodega($this->un, $this->bodega)->costo)->toBe($costo)
+        ->and(enBodega($this->un, $this->bodega)->precio)->toBe(CalculadoraPrecio::precioVenta($costo, 0.20))
+        ->and(enBodega($this->cj48, $this->bodega)->costo)->toBe(376.5465)
+        ->and(enBodega($this->cj32, $this->bodega)->costo)->toBe(251.031)
         ->and(CambioPrecio::query()->count())->toBe($historial)
         // Al cliente se le cobra el precio que tenía la UN al validar.
         ->and($pedido->items()->sole()->precio)->toBe(9.8059)
@@ -149,8 +149,8 @@ test('con "último costo" la compra de una caja deja la unidad a lo que costó a
 
     app(AbrirCaja::class)->ejecutar($this->bodega->id, $this->cj32, 1, $this->encargado);
 
-    expect($this->un->fresh()?->costo)->toBe(10.0)
-        ->and($this->cj48->fresh()?->costo)->toBe(480.0)
+    expect(enBodega($this->un, $this->bodega)->costo)->toBe(10.0)
+        ->and(enBodega($this->cj48, $this->bodega)->costo)->toBe(480.0)
         ->and(Existencia::de($this->bodega->id, $this->cj32->id))->toBe(1)
         ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(32);
 });

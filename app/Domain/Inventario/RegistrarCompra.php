@@ -7,6 +7,7 @@ namespace App\Domain\Inventario;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Precios\ActualizarPrecioProducto;
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\MetodoCosto;
 use App\Enums\MotivoCambioPrecio;
 use App\Enums\TipoMovimiento;
@@ -31,8 +32,8 @@ use Illuminate\Support\Facades\DB;
  *    producto es gravado) se pasa a sin ISV, como se guarda.
  * 2. El costo es uno por unidad del producto (ActualizarPrecioProducto) y
  *    el nuevo sale según Configuración:
- *      - promedio: (las unidades que hay del producto en todas las bodegas,
- *        en cualquier presentación, × su costo + las que entran × lo que
+ *      - promedio: (las unidades que hay del producto en ESA bodega, en
+ *        cualquier presentación, × su costo ahí + las que entran × lo que
  *        costó cada una) ÷ total. Si no había (o no tenía costo), el de compra.
  *      - último: el de compra.
  *    Todas las presentaciones quedan con ese costo por unidad × lo que
@@ -43,8 +44,10 @@ use Illuminate\Support\Facades\DB;
  * 4. Suma a la existencia de esa presentación en ESA bodega y deja el
  *    renglón en el kárdex.
  *
- * El costo y el precio son los mismos para todas las bodegas; la
- * existencia y las compras son de cada bodega.
+ * Costo, precio, existencia y compras son de cada bodega
+ * (App\Domain\Precios\PreciosDeBodega): la que todavía no tiene los suyos
+ * de ese producto parte de los de base y desde esta compra queda con los
+ * suyos. Lo que se compra se vende en esa bodega.
  */
 final class RegistrarCompra
 {
@@ -105,7 +108,7 @@ final class RegistrarCompra
 
     /**
      * Costo (sin ISV) con que queda cuando entran $entran a $costoEntra y
-     * había $existencia (en todas las bodegas) a $costoActual. Las
+     * había $existencia (en la bodega) a $costoActual. Las
      * cantidades pesan igual en cualquier medida: unidades con costos de la
      * presentación completa dan el costo de la presentación completa.
      */
@@ -149,18 +152,24 @@ final class RegistrarCompra
         $unidades = $cantidad * $presentacion->contenido;
         $costoCompra = CalculadoraPrecio::aUnidadSinIsv($costoIngresado, $producto->gravado);
 
-        // Las unidades del producto en todas las bodegas y en todas sus
-        // presentaciones antes de esta línea (el costo por unidad es uno).
+        // Con el costo que tiene en esta bodega (o el de base si todavía no tiene el suyo).
+        PreciosDeBodega::aplicar([$presentacion], $bodega->id);
+
+        // Las unidades del producto en esta bodega, en todas sus
+        // presentaciones, antes de esta línea (el costo por unidad es uno).
         $hay = (int) Existencia::query()
             ->join('presentaciones', 'presentaciones.id', '=', 'existencias.presentacion_id')
             ->where('existencias.producto_id', $producto->id)
+            ->where('existencias.bodega_id', $bodega->id)
             ->sum(DB::raw('existencias.cantidad * presentaciones.contenido'));
         $costoAnterior = $producto->precio_actualizado_at === null ? null : $presentacion->costo;
         $costoNuevo = self::costoNuevo($metodo, $hay, $presentacion->costo, $unidades, $costoCompra);
 
-        $this->precios->ejecutar($producto, MotivoCambioPrecio::Compra, $usuario, nota: "COMPRA {$compra->numero} · {$bodega->nombre}", costos: [$presentacion->id => $costoNuevo]);
+        $this->precios->ejecutar($producto, MotivoCambioPrecio::Compra, $usuario, nota: "COMPRA {$compra->numero} · {$bodega->nombre}", costos: [$presentacion->id => $costoNuevo], bodegaId: $bodega->id);
         $presentacion->refresh();
+        PreciosDeBodega::aplicar([$presentacion], $bodega->id);
         $presentacion->setRelation('producto', $producto);
+        PreciosDeBodega::marcar($bodega->id, [$producto->id], true);
 
         $this->mover->ejecutar($bodega->id, $presentacion, $cantidad, TipoMovimiento::Compra, $usuario, compraId: $compra->id, costo: $costoCompra, nota: "COMPRA {$compra->numero}");
 

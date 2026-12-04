@@ -4,15 +4,23 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Productos\Pages;
 
+use App\Domain\Precios\PreciosDeBodega;
 use App\Filament\Resources\Productos\ProductoResource;
+use App\Models\Producto;
 use App\Models\Proveedor;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
+use Illuminate\Contracts\Pagination\CursorPaginator;
+use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 /**
- * Lista de precios con una pestaña por proveedor (cada uno por separado).
+ * Lista de precios con una pestaña por proveedor (cada uno por separado),
+ * con los costos y precios de la bodega del encargado o, para
+ * administración, de la escogida en el filtro «Precios» (sin escoger, los
+ * de base del catálogo).
  */
 class ListProductos extends ListRecords
 {
@@ -27,7 +35,33 @@ class ListProductos extends ListRecords
 
     public function getSubheading(): string
     {
-        return 'Precio de venta de cada presentación (con ISV si paga ISV). Son los mismos en todas las bodegas.';
+        $bodega = ProductoResource::bodegaDePrecios($this);
+
+        if ($bodega !== null) {
+            return 'Precio de venta de cada presentación (con ISV si paga ISV) en '.ProductoResource::nombreDePrecios($bodega).'.';
+        }
+
+        return 'Precio de venta de cada presentación (con ISV si paga ISV): los de base, que usan las bodegas que todavía no tienen los suyos. Para ver los de una bodega, escójala en el filtro «Precios».';
+    }
+
+    /**
+     * Los productos de la página con los costos y precios de la bodega que
+     * se ve (PreciosDeBodega; sin bodega, los de base).
+     */
+    public function getTableRecords(): Collection|Paginator|CursorPaginator
+    {
+        $registros = parent::getTableRecords();
+        $productos = [];
+
+        foreach ($registros instanceof Collection ? $registros->all() : $registros->items() as $registro) {
+            if ($registro instanceof Producto) {
+                $productos[] = $registro;
+            }
+        }
+
+        PreciosDeBodega::aProductos($productos, ProductoResource::bodegaDePrecios($this));
+
+        return $registros;
     }
 
     /**

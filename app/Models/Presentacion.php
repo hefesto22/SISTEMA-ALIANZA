@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use LogicException;
 
 /**
  * Una forma de vender un producto (mismo código): la base (UN, trae 1) o un
@@ -25,6 +27,10 @@ use Illuminate\Support\Carbon;
  * categoría; se recalcula cuando cambia su costo) o fijo (lo pone la
  * empresa a mano). Costo y precio se cambian por
  * App\Domain\Precios\ActualizarPrecioProducto, que deja el historial.
+ *
+ * Esos son los de base del catálogo: cada bodega puede tener los suyos
+ * (App\Domain\Precios\PreciosDeBodega). Puestos en memoria con
+ * PreciosDeBodega::aplicar(), la presentación no se deja guardar con ellos.
  *
  * Lo que trae no se cambia cuando ya se usó en pedidos o compras: se
  * desactiva y se crea otra. Una desactivada ya no se vende ni se compra.
@@ -48,6 +54,15 @@ use Illuminate\Support\Carbon;
 class Presentacion extends Model
 {
     protected $table = 'presentaciones';
+
+    /** En memoria: de qué bodega trae el costo y el precio (PreciosDeBodega::aplicar); null, los de base. */
+    public ?int $deBodega = null;
+
+    /** En memoria: si su producto se vende en esa bodega (PreciosDeBodega::aplicar). */
+    public bool $seVendeEnBodega = true;
+
+    /** @var array<string, mixed>|null En memoria: los de base mientras trae los de una bodega. */
+    public ?array $valoresBase = null;
 
     /** @var list<string> */
     protected $fillable = [
@@ -87,6 +102,19 @@ class Presentacion extends Model
             'es_base'          => 'boolean',
             'activo'           => 'boolean',
         ];
+    }
+
+    /**
+     * Con los precios de una bodega puestos (PreciosDeBodega::aplicar) no se
+     * guardan como si fueran los de base.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Presentacion $presentacion): void {
+            if ($presentacion->deBodega !== null && $presentacion->isDirty(PreciosDeBodega::CAMPOS)) {
+                throw new LogicException('La presentación trae los precios de una bodega: se cambian con ActualizarPrecioProducto.');
+            }
+        });
     }
 
     /**

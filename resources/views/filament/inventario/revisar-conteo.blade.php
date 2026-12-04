@@ -1,15 +1,20 @@
 {{--
     Lo que cambia con un conteo antes de guardarlo (Kardex::confirmarConteoAction):
     cuántas cambian (suben o bajan) y cuántas ya estaban así; la lista, de la
-    que más cambia a la que menos; y los costos y precios nuevos (con ISV, de
-    la caja o de la unidad), si el archivo trae.
+    que más cambia a la que menos; los costos y precios nuevos de la bodega
+    (con ISV, de la caja o de la unidad), si el archivo trae; y, si es el
+    inventario completo, qué productos ya no se venderán en la bodega y
+    cuáles vuelven a venderse.
     Datos: $bodega, $revision = App\Domain\Inventario\ConteoDeInventario::revisar(),
     $cambiaPrecios (el usuario puede cambiar costos y precios).
 --}}
 @php
-    /** @var array{cambios: list<array{codigo: string, producto: string, sigla: string, sistema: int, contado: int, diferencia: int}>, iguales: int, entran: int, salen: int, precios: list<array{codigo: string, producto: string, sigla: string, costo: float, costoNuevo: float|null, precio: float, precioNuevo: float|null}>} $revision */
+    /** @var array{cambios: list<array{codigo: string, producto: string, sigla: string, sistema: int, contado: int, diferencia: int}>, iguales: int, entran: int, salen: int, precios: list<array{codigo: string, producto: string, sigla: string, costo: float, costoNuevo: float|null, precio: float, precioNuevo: float|null}>, completo: bool, fuera: list<string>, vuelven: list<string>} $revision */
     $cambios = $revision['cambios'];
     $precios = $revision['precios'];
+    $fuera = $revision['fuera'];
+    $vuelven = $revision['vuelven'];
+    $nombres = 60;
     $cambiaPrecios ??= false;
     $tope = 400;
 @endphp
@@ -45,6 +50,16 @@
         .rc-titulo { margin: 0.4rem 0 0; font-size: 0.95rem; font-weight: 700; }
         .rc-aviso { margin: 0; padding: 0.6rem 0.85rem; border-radius: 0.6rem; font-size: 0.85rem; color: var(--danger-700); background: var(--danger-50); }
         .dark .rc-aviso { color: var(--danger-300); background: rgb(239 68 68 / 0.1); }
+        .rc-venta { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+        .rc-venta > div { padding: 0.65rem 0.85rem; border-radius: 0.6rem; border: 1px solid var(--gray-200); font-size: 0.85rem; }
+        .dark .rc-venta > div { border-color: rgb(255 255 255 / 0.1); }
+        .rc-venta strong { display: block; margin-bottom: 0.25rem; }
+        .rc-venta .fuera strong { color: var(--danger-600); }
+        .rc-venta .vuelven strong { color: var(--success-600); }
+        .dark .rc-venta .fuera strong { color: var(--danger-400); }
+        .dark .rc-venta .vuelven strong { color: var(--success-400); }
+        .rc-venta p { margin: 0; max-height: 9rem; overflow: auto; color: var(--gray-600); line-height: 1.45; }
+        .dark .rc-venta p { color: var(--gray-300); }
     </style>
 
     <div class="rc-cifras">
@@ -90,6 +105,33 @@
         @endif
     @endif
 
+    @if ($revision['completo'])
+        <h3 class="rc-titulo">Lo que se vende en {{ $bodega->nombre }}</h3>
+        <div class="rc-venta">
+            <div class="fuera">
+                <strong>Ya no se venderán aquí · {{ number_format(count($fuera)) }}</strong>
+                <p>
+                    @if ($fuera === [])
+                        Ninguno: todos los productos activos vienen en el archivo.
+                    @else
+                        {{ implode(' · ', array_slice($fuera, 0, $nombres)) }}{{ count($fuera) > $nombres ? ' · y '.number_format(count($fuera) - $nombres).' más' : '' }}
+                    @endif
+                </p>
+            </div>
+            <div class="vuelven">
+                <strong>Vuelven a venderse · {{ number_format(count($vuelven)) }}</strong>
+                <p>
+                    @if ($vuelven === [])
+                        Ninguno.
+                    @else
+                        {{ implode(' · ', array_slice($vuelven, 0, $nombres)) }}{{ count($vuelven) > $nombres ? ' · y '.number_format(count($vuelven) - $nombres).' más' : '' }}
+                    @endif
+                </p>
+            </div>
+        </div>
+        <p class="rc-nota">Los productos del archivo quedan en esta bodega con sus costos y precios: los de la plantilla o el «Nuevo…» que se escribió. Los que no vienen se pueden volver a vender desde Productos y precios.</p>
+    @endif
+
     @if ($precios !== [])
         <h3 class="rc-titulo">Costos y precios que cambian · {{ number_format(count($precios)) }} {{ count($precios) === 1 ? 'presentación' : 'presentaciones' }}</h3>
         @if (! $cambiaPrecios)
@@ -121,6 +163,6 @@
                 </tbody>
             </table>
         </div>
-        <p class="rc-nota">Con ISV (los exentos, sin ISV). El costo es uno por unidad: con el nuevo, todas las presentaciones del producto quedan con ese por unidad × lo que traen y su precio se recalcula con su % (salvo las de precio fijo). Un precio nuevo es el de esa presentación y queda fijo. Todo queda en el historial de precios.</p>
+        <p class="rc-nota">De esta bodega, con ISV (los exentos, sin ISV). El costo es uno por unidad: con el nuevo, todas las presentaciones del producto quedan con ese por unidad × lo que traen y su precio se recalcula con su % (salvo las de precio fijo). Un precio nuevo es el de esa presentación y queda fijo. Todo queda en el historial de precios.</p>
     @endif
 </div>

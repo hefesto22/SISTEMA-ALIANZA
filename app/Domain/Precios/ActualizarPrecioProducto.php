@@ -28,10 +28,15 @@ use Illuminate\Support\Facades\DB;
  * base si viene; si no, de la que trae más) y todas quedan con ese × lo que
  * traen. Sin $costos cada una se queda con el suyo.
  *
- * Lo guarda en las presentaciones —que son las mismas para todas las
- * bodegas— y deja en el historial un renglón por cada presentación que se
- * vende y le cambió el costo o el precio (todas la primera vez): quién,
- * cuándo, desde qué bodega y de cuánto a cuánto.
+ * Con $bodegaId cambia los de ESA bodega (PreciosDeBodega): parte de los
+ * que tiene ahí (o de los de base si todavía no tiene los suyos), los deja
+ * guardados para todas las presentaciones del producto y su % queda escrito
+ * (ya no sigue al del producto). Sin bodega cambia los de base del catálogo,
+ * en las presentaciones: los usan las bodegas que no tienen los suyos.
+ *
+ * Deja en el historial un renglón por cada presentación que se vende y le
+ * cambió el costo o el precio (todas la primera vez en base): quién,
+ * cuándo, de qué bodega (vacía: base) y de cuánto a cuánto.
  *
  * Si no cambió nada no escribe historial y devuelve [] (si solo cambió lo
  * de precio fijo o un % que no mueve el precio, lo guarda sin historial).
@@ -46,6 +51,7 @@ final class ActualizarPrecioProducto
     /**
      * @param array<int, array{precio?: float|null, fijo?: bool|null, margen?: float|null}> $precios por presentación (id): precio sin ISV de la presentación completa (null = el que le toca), si queda fijo (null = como está) y su % de utilidad propio (0.10 = 10 %; si viene null, el del producto; si no viene, el que tiene)
      * @param array<int, float> $costos por presentación (id): su costo nuevo sin ISV, de la presentación completa (con una basta: de ella sale el de todas)
+     * @param int|null $bodegaId los de esa bodega; null, los de base
      *
      * @return list<CambioPrecio> lo que quedó en el historial
      */
@@ -56,11 +62,18 @@ final class ActualizarPrecioProducto
         array $precios = [],
         ?string $nota = null,
         array $costos = [],
+        ?int $bodegaId = null,
     ): array {
-        $producto->loadMissing(['categoria', 'presentaciones.unidadMedida']);
+        if ($bodegaId === null) {
+            $producto->loadMissing(['categoria', 'presentaciones.unidadMedida']);
+        } else {
+            // Recién leídas, con los de esa bodega (o los de base si no tiene los suyos).
+            $producto->loadMissing('categoria')->load('presentaciones.unidadMedida');
+            PreciosDeBodega::aProductos([$producto], $bodegaId);
+        }
 
         $margenProducto = $producto->margenAplicado();
-        $primera = $producto->precio_actualizado_at === null;
+        $primera = $bodegaId === null && $producto->precio_actualizado_at === null;
         $costos = self::porUnidad($producto, $costos);
         $planes = [];
 
@@ -75,6 +88,12 @@ final class ActualizarPrecioProducto
             $dado = isset($pide['precio']) ? round($pide['precio'], 4) : null;
             $fijo = $pide['fijo'] ?? $presentacion->precio_fijo;
             $propio = array_key_exists('margen', $pide) ? ($pide['margen'] === null ? null : round($pide['margen'], 4)) : $presentacion->margen;
+
+            // En una bodega el % queda escrito: no sigue al del producto.
+            if ($bodegaId !== null) {
+                $propio ??= $margenProducto;
+            }
+
             $margen = $propio ?? $margenProducto;
 
             if ($margen < 0 || $margen >= 1) {
@@ -113,12 +132,22 @@ final class ActualizarPrecioProducto
                 'mantiene'     => $mantiene,
                 'cambiaCosto'  => abs($costo - $presentacion->costo) >= self::TOLERANCIA,
                 'cambia'       => abs($nuevo - $presentacion->precio) >= self::TOLERANCIA,
+                // Algo distinto de lo que tiene (también el % o si es fijo).
+                'distinto' => abs($costo - $presentacion->costo) >= self::TOLERANCIA
+                    || abs($nuevo - $presentacion->precio) >= self::TOLERANCIA
+                    || $fijo !== $presentacion->precio_fijo
+                    || abs($margen - ($presentacion->margen ?? $margenProducto)) >= self::TOLERANCIA,
             ];
         }
 
         $cambiaAlgo = collect($planes)->contains(fn (array $plan): bool => $plan['cambia'] || $plan['cambiaCosto']);
 
-        return DB::transaction(function () use ($producto, $motivo, $usuario, $nota, $planes, $primera, $cambiaAlgo): array {
+        // En una bodega se guardan si ya tiene los suyos o si algo cambia:
+        // abrir y guardar sin cambiar nada la deja con los de base.
+        $enBodega = $bodegaId !== null
+            && (PreciosDeBodega::tienePropios($bodegaId, $producto->id) || collect($planes)->contains(fn (array $plan): bool => $plan['distinto']));
+
+        return DB::transaction(function () use ($producto, $motivo, $usuario, $nota, $planes, $primera, $cambiaAlgo, $bodegaId, $enBodega): array {
             $cambios = [];
 
             foreach ($planes as $plan) {
@@ -134,7 +163,7 @@ final class ActualizarPrecioProducto
                         'producto_id'     => $producto->id,
                         'presentacion_id' => $presentacion->id,
                         'user_id'         => $usuario?->id,
-                        'bodega_id'       => $usuario?->bodega_id,
+                        'bodega_id'       => $bodegaId,
                         'motivo'          => $motivo,
                         'costo_anterior'  => $primera ? null : $presentacion->costo,
                         'costo_nuevo'     => $plan['costo'],
@@ -145,8 +174,13 @@ final class ActualizarPrecioProducto
                     ]);
                 }
 
-                if ($plan['cambia'] || $plan['cambiaCosto'] || $plan['fijo'] !== $presentacion->precio_fijo || $plan['propio'] !== $presentacion->margen) {
-                    $presentacion->forceFill(['precio' => $plan['precio'], 'costo' => $plan['costo'], 'precio_fijo' => $plan['fijo'], 'margen' => $plan['propio']])->save();
+                if ($bodegaId === null) {
+                    if ($plan['cambia'] || $plan['cambiaCosto'] || $plan['fijo'] !== $presentacion->precio_fijo || $plan['propio'] !== $presentacion->margen) {
+                        $presentacion->forceFill(['precio' => $plan['precio'], 'costo' => $plan['costo'], 'precio_fijo' => $plan['fijo'], 'margen' => $plan['propio']])->save();
+                    }
+                } elseif ($enBodega) {
+                    // Todas, aunque no cambien: la bodega queda con los suyos de este producto.
+                    PreciosDeBodega::guardar($presentacion, $bodegaId, $plan['costo'], $plan['precio'], $plan['margen'], $plan['fijo']);
                 }
             }
 

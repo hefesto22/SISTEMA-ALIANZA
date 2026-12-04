@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Domain\Pedidos;
 
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Domain\Promociones\LineaPromocion;
 use App\Domain\Promociones\MotorPromociones;
 use App\Domain\Promociones\RegaloPromocion;
 use App\Domain\Promociones\UsoDePromociones;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
+use App\Models\Presentacion;
 use App\Models\Promocion;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -67,6 +69,9 @@ final class RecalcularPedido
 
         /** @var Collection<int, PedidoItem> $items */
         $items = $pedido->items;
+
+        // Con el costo y el precio de la bodega del pedido (o los de base si no tiene los suyos).
+        PreciosDeBodega::aplicar($items->map(fn (PedidoItem $item): Presentacion => $item->presentacion), $pedido->bodega_id);
 
         foreach ($items as $item) {
             $costo = round($item->presentacion->costo, 4);
@@ -190,6 +195,7 @@ final class RecalcularPedido
             $item = $actuales->get($clave);
 
             if (! $item instanceof PedidoItem) {
+                PreciosDeBodega::aplicar([$regalo->presentacion], $pedido->bodega_id);
                 $item = new PedidoItem(['producto_id' => $regalo->presentacion->producto_id, 'presentacion_id' => $regalo->presentacion->id, 'cantidad' => 0]);
                 $item->pedido_id = $pedido->id;
                 $item->promocion_id = $regalo->promocion->id;

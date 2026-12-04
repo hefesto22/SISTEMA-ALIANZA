@@ -20,8 +20,8 @@ use Illuminate\Support\Facades\DB;
  * que Database\Seeders\Demo\LimpiarMovimientos: pedidos, facturas,
  * devoluciones, compras, kárdex, existencias, manifiestos, liquidaciones,
  * cierres de comisiones y bitácora), los abonos, las promociones y sus
- * planes, el catálogo (proveedores, categorías, productos, presentaciones e
- * historial de precios), los clientes y las rutas. La numeración vuelve a
+ * planes, el catálogo (proveedores, categorías, productos, presentaciones,
+ * precios de cada bodega e historial de precios), los clientes y las rutas. La numeración vuelve a
  * empezar en 1 y las bodegas quedan sin stock infinito: todo con stock 0.
  *
  * No toca usuarios, bodegas, configuración, datos fiscales, CAI ni grupos
@@ -41,6 +41,8 @@ class EmpezarDeCero extends Command
         'promociones',
         'planes_promocion',
         'cambios_precio',
+        'precios_bodega',
+        'producto_bodega',
         'presentaciones',
         'productos',
         'categorias',

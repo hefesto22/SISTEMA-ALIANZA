@@ -7,6 +7,7 @@ namespace App\Domain\Inventario;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Precios\ActualizarPrecioProducto;
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\MotivoCambioPrecio;
 use App\Models\Bodega;
 use App\Models\Existencia;
@@ -41,13 +42,21 @@ use Throwable;
  *  3. revisar(): qué cambia (lo del sistema → lo contado), para verlo antes.
  *  4. aplicar(): deja cada una en lo contado (AjustarExistencia: un
  *     "Ajuste por conteo" en el kárdex con la nota). Todo o nada.
- *  5. aplicarPrecios(): los costos y precios nuevos, con
+ *  5. aplicarPrecios(): los costos y precios nuevos de ESA bodega, con
  *     ActualizarPrecioProducto (queda el historial, motivo manual, con la
  *     nota). El costo es uno por unidad: con el de la caja o el de la
  *     unidad, todas sus presentaciones quedan con ese por unidad × lo que
  *     traen y su precio se recalcula con su % (salvo las de precio fijo).
  *     El precio nuevo es el de esa presentación (la caja o la unidad) y
  *     queda fijo. Solo quien puede editar productos (Update:Producto).
+ *  6. inventarioCompleto(): si el archivo es el inventario completo de la
+ *     bodega (no un conteo para cuadrar), los productos que trae se venden
+ *     en ella y quedan con sus propios costos y precios (los del archivo:
+ *     los de ahora o el «Nuevo…»; PreciosDeBodega), y los activos que no
+ *     trae ya no se venden ahí.
+ *
+ * Los costos y precios de la plantilla y de la revisión son los de la
+ * bodega (o los de base si todavía no tiene los suyos).
  *
  * El conteo mueve la existencia también en una bodega con stock infinito:
  * así se carga el inventario antes de apagarlo.
@@ -123,6 +132,9 @@ final class ConteoDeInventario
             ->with(['proveedor:id,nombre', 'presentaciones.unidadMedida'])
             ->get()
             ->sort(fn (Producto $a, Producto $b): int => [$a->proveedor->nombre, $a->descripcion] <=> [$b->proveedor->nombre, $b->descripcion]);
+
+        // Los costos y precios de esta bodega (o los de base si no tiene los suyos).
+        PreciosDeBodega::aProductos($productos, $bodega->id);
 
         $filas = [];
 
@@ -238,14 +250,16 @@ final class ConteoDeInventario
 
     /**
      * Qué cambia en la bodega con ese conteo, del producto con más diferencia
-     * al de menos.
+     * al de menos. Si es el inventario completo, también qué productos ya no
+     * se venderán en ella («fuera»: los activos que no vienen en el archivo)
+     * y cuáles vuelven a venderse («vuelven»), por nombre.
      *
      * @param list<ConteoFila> $filas
      * @param list<ConteoPrecio> $precios
      *
-     * @return array{cambios: list<ConteoCambio>, iguales: int, entran: int, salen: int, precios: list<ConteoCambioPrecio>}
+     * @return array{cambios: list<ConteoCambio>, iguales: int, entran: int, salen: int, precios: list<ConteoCambioPrecio>, completo: bool, fuera: list<string>, vuelven: list<string>}
      */
-    public static function revisar(Bodega $bodega, array $filas, array $precios = []): array
+    public static function revisar(Bodega $bodega, array $filas, array $precios = [], bool $completo = false): array
     {
         $hay = self::hay($bodega->id);
         $presentaciones = Presentacion::query()
@@ -297,9 +311,32 @@ final class ConteoDeInventario
             'costoNuevo'  => $c['costoNuevo'],
             'precio'      => $c['precio'],
             'precioNuevo' => $c['precioNuevo'],
-        ], self::preciosQueCambian($precios));
+        ], self::preciosQueCambian($precios, $bodega->id));
 
-        return ['cambios' => $cambios, 'iguales' => $iguales, 'entran' => $entran, 'salen' => $salen, 'precios' => $cambiosDePrecio];
+        $fuera = [];
+        $vuelven = [];
+
+        if ($completo) {
+            $enArchivo = self::productosDelArchivo($filas, $precios);
+            $noSeVenden = PreciosDeBodega::noSeVendenEn($bodega->id);
+
+            /** @var list<string> $fuera */
+            $fuera = Producto::query()
+                ->where('activo', true)
+                ->whereNotIn('id', [...$enArchivo, ...$noSeVenden])
+                ->orderBy('descripcion')
+                ->pluck('descripcion')
+                ->all();
+
+            /** @var list<string> $vuelven */
+            $vuelven = Producto::query()
+                ->whereKey(array_values(array_intersect($enArchivo, $noSeVenden)))
+                ->orderBy('descripcion')
+                ->pluck('descripcion')
+                ->all();
+        }
+
+        return ['cambios' => $cambios, 'iguales' => $iguales, 'entran' => $entran, 'salen' => $salen, 'precios' => $cambiosDePrecio, 'completo' => $completo, 'fuera' => $fuera, 'vuelven' => $vuelven];
     }
 
     /**
@@ -330,16 +367,16 @@ final class ConteoDeInventario
     }
 
     /**
-     * Los costos y precios nuevos (los que de verdad cambian). Devuelve
-     * cuántos productos cambiaron. Todo o nada.
+     * Los costos y precios nuevos de la bodega (los que de verdad cambian).
+     * Devuelve cuántos productos cambiaron. Todo o nada.
      *
      * @param list<ConteoPrecio> $precios
      *
      * @throws ReglaNegocioException
      */
-    public function aplicarPrecios(array $precios, User $usuario, string $nota): int
+    public function aplicarPrecios(Bodega $bodega, array $precios, User $usuario, string $nota): int
     {
-        $cambios = self::preciosQueCambian($precios);
+        $cambios = self::preciosQueCambian($precios, $bodega->id);
 
         if ($cambios === []) {
             return 0;
@@ -355,7 +392,7 @@ final class ConteoDeInventario
             $porProducto[$c['producto']->id][] = $c;
         }
 
-        return DB::transaction(function () use ($porProducto, $usuario, $nota): int {
+        return DB::transaction(function () use ($porProducto, $usuario, $nota, $bodega): int {
             $actualizar = app(ActualizarPrecioProducto::class);
 
             foreach ($porProducto as $suyos) {
@@ -376,7 +413,7 @@ final class ConteoDeInventario
                     }
                 }
 
-                $actualizar->ejecutar($producto, MotivoCambioPrecio::Manual, $usuario, $nuevos, $nota, $costos);
+                $actualizar->ejecutar($producto, MotivoCambioPrecio::Manual, $usuario, $nuevos, $nota, $costos, $bodega->id);
             }
 
             return count($porProducto);
@@ -384,22 +421,70 @@ final class ConteoDeInventario
     }
 
     /**
+     * El inventario completo de la bodega: los productos del archivo se
+     * venden en ella y quedan con sus propios costos y precios (los que ya
+     * tenían en ella o, si no tenían, los de base; los «Nuevo…» los pone
+     * aplicarPrecios()), y los activos que no vienen ya no se venden ahí.
+     * Lo contado lo deja aplicar(). Se llama dentro de la transacción.
+     *
+     * @param list<ConteoFila> $filas
+     * @param list<ConteoPrecio> $precios
+     *
+     * @return array{fuera: int, vuelven: int}
+     */
+    public function inventarioCompleto(Bodega $bodega, array $filas, array $precios): array
+    {
+        $enArchivo = self::productosDelArchivo($filas, $precios);
+
+        PreciosDeBodega::copiarBase($bodega->id, $enArchivo);
+
+        $vuelven = PreciosDeBodega::marcar($bodega->id, $enArchivo, true);
+        $fuera = PreciosDeBodega::marcar(
+            $bodega->id,
+            Producto::query()->where('activo', true)->whereNotIn('id', $enArchivo)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all(),
+            false,
+        );
+
+        return ['fuera' => $fuera, 'vuelven' => $vuelven];
+    }
+
+    /**
+     * Los productos que trae el archivo (contados o con un «Nuevo…»).
+     *
+     * @param list<ConteoFila> $filas
+     * @param list<ConteoPrecio> $precios
+     *
+     * @return list<int>
+     */
+    private static function productosDelArchivo(array $filas, array $precios): array
+    {
+        $contados = $filas === [] ? [] : Presentacion::query()
+            ->whereKey(array_column($filas, 'presentacionId'))
+            ->pluck('producto_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
+
+        return array_values(array_unique([...$contados, ...array_column($precios, 'productoId')]));
+    }
+
+    /**
      * Las presentaciones a las que de verdad les cambia el costo o el precio
-     * (lo escrito, con ISV, contra lo que tienen; medio centavo de
-     * diferencia no es cambio). Con el producto y la presentación, para
-     * guardarlos.
+     * en la bodega (lo escrito, con ISV, contra lo que tienen ahí; medio
+     * centavo de diferencia no es cambio). Con el producto y la
+     * presentación, para guardarlos.
      *
      * @param list<ConteoPrecio> $precios
      *
      * @return list<array{producto: Producto, presentacion: Presentacion, costo: float, costoNuevo: float|null, precio: float, precioNuevo: float|null}>
      */
-    private static function preciosQueCambian(array $precios): array
+    private static function preciosQueCambian(array $precios, int $bodegaId): array
     {
         if ($precios === []) {
             return [];
         }
 
         $productos = Producto::query()->with(['categoria', 'presentaciones.unidadMedida'])->whereKey(array_column($precios, 'productoId'))->get()->keyBy('id');
+        PreciosDeBodega::aProductos($productos, $bodegaId);
         $cambios = [];
 
         foreach ($precios as $p) {

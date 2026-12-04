@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Productos\Pages;
 
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Precios\ActualizarPrecioProducto;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Domain\Productos\GuardarPresentaciones;
 use App\Enums\MotivoCambioPrecio;
 use App\Filament\Resources\Productos\Actions\ActualizarPrecioAction;
@@ -81,6 +82,16 @@ class EditProducto extends EditRecord
                 $producto->refresh();
 
                 app(ActualizarPrecioProducto::class)->ejecutar($producto, MotivoCambioPrecio::Manual, $usuario, nota: 'PRESENTACIÓN NUEVA');
+            }
+
+            // Las bodegas con sus propios precios de este producto: cada
+            // presentación (las nuevas también) con su costo por unidad ahí.
+            foreach (PreciosDeBodega::bodegasConPropios($producto->id) as $bodegaId) {
+                $producto->refresh();
+                $base = $producto->presentacionBase();
+                $costo = PreciosDeBodega::costo($base, $bodegaId);
+
+                app(ActualizarPrecioProducto::class)->ejecutar($producto, MotivoCambioPrecio::Manual, $usuario, nota: 'PRESENTACIONES', costos: $costo > 0 ? [$base->id => $costo] : [], bodegaId: $bodegaId);
             }
         } catch (ReglaNegocioException $e) {
             Notification::make()->title('Se guardó el producto, pero no las presentaciones')->body($e->getMessage())->danger()->persistent()->send();

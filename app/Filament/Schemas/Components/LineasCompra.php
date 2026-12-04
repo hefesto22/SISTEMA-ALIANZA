@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Filament\Schemas\Components;
 
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
+use App\Filament\Support\Acceso;
 use App\Models\Configuracion;
 use App\Models\Existencia;
 use App\Models\Presentacion;
@@ -12,6 +14,7 @@ use App\Models\Producto;
 use Closure;
 use Filament\Forms\Components\Field;
 use Filament\Support\Components\Attributes\ExposedLivewireMethod;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Renderless;
 
@@ -111,7 +114,9 @@ class LineasCompra extends Field
             ->with(['categoria', 'presentaciones.unidadMedida'])
             ->get();
 
-        $existencias = self::existencias($productos->modelKeys());
+        $bodega = $this->bodegaDeLaCompra();
+        PreciosDeBodega::aProductos($productos, $bodega);
+        $existencias = self::existencias($productos->modelKeys(), $bodega);
 
         return array_values($productos
             ->map(fn (Producto $producto): array => self::datosDe($producto, $existencias))
@@ -135,9 +140,12 @@ class LineasCompra extends Field
         }
 
         $productos = [];
-        $existencias = self::existencias(array_values(array_unique($ids)));
+        $bodega = $this->bodegaDeLaCompra();
+        $existencias = self::existencias(array_values(array_unique($ids)), $bodega);
+        $deLineas = Producto::query()->whereKey(array_unique($ids))->with(['categoria', 'presentaciones.unidadMedida'])->get();
+        PreciosDeBodega::aProductos($deLineas, $bodega);
 
-        foreach (Producto::query()->whereKey(array_unique($ids))->with(['categoria', 'presentaciones.unidadMedida'])->get() as $producto) {
+        foreach ($deLineas as $producto) {
             $productos[$producto->id] = self::datosDe($producto, $existencias);
         }
 
@@ -178,11 +186,11 @@ class LineasCompra extends Field
      * presentaciones que se compran (la más grande primero) con su costo y
      * precio de hoy CON ISV (si es gravado), y lo necesario para sacar cómo
      * queda cada una con la compra igual que RegistrarCompra: su costo sin
-     * ISV, lo que hay de ella en todas las bodegas, su % de utilidad y si el
-     * precio es fijo; y del producto, sus unidades en todas las bodegas (en
-     * cualquier presentación) y su costo por unidad.
+     * ISV, lo que hay de ella en la bodega, su % de utilidad y si el precio
+     * es fijo (los de esa bodega: PreciosDeBodega); y del producto, sus
+     * unidades en la bodega (en cualquier presentación) y su costo por unidad.
      *
-     * @param array<int, int> $existencias [presentacion_id => lo que hay en todas las bodegas]
+     * @param array<int, int> $existencias [presentacion_id => lo que hay en la bodega]
      *
      * @return array<string, mixed>
      */
@@ -236,14 +244,33 @@ class LineasCompra extends Field
     }
 
     /**
-     * Lo que hay de cada presentación de esos productos en TODAS las bodegas
-     * (el costo es uno solo): [presentacion_id => cantidad en ella].
+     * La bodega a la que entra la compra: la del encargado o la que escogió
+     * administración (sin escoger todavía, null: costos de base y lo que hay
+     * en todas).
+     */
+    public function bodegaDeLaCompra(): ?int
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario !== null && ! $usuario->veTodasLasBodegas()) {
+            return $usuario->bodega_id;
+        }
+
+        $bodega = $this->makeGetUtility()('bodega_id');
+
+        return is_numeric($bodega) ? (int) $bodega : null;
+    }
+
+    /**
+     * Lo que hay de cada presentación de esos productos en la bodega de la
+     * compra (su costo es de ella; sin bodega, en todas): [presentacion_id =>
+     * cantidad en ella].
      *
      * @param array<mixed> $ids
      *
      * @return array<int, int>
      */
-    private static function existencias(array $ids): array
+    private static function existencias(array $ids, ?int $bodegaId): array
     {
         if ($ids === []) {
             return [];
@@ -252,6 +279,7 @@ class LineasCompra extends Field
         /** @var array<int, int> $hay */
         $hay = Existencia::query()
             ->whereIn('producto_id', $ids)
+            ->when($bodegaId !== null, fn (Builder $query): Builder => $query->where('bodega_id', $bodegaId))
             ->groupBy('presentacion_id')
             ->selectRaw('presentacion_id, SUM(cantidad) as total')
             ->pluck('total', 'presentacion_id')

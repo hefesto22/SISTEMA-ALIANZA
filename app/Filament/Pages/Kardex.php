@@ -59,8 +59,12 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *    «Nuevo…» vacío (2026-12-01): si no es el correcto, se escribe el bueno.
  *  - "Subir conteo": el archivo lleno; antes de guardar se ve qué cambia
  *    (confirmarConteo) y al guardar cada presentación queda en lo contado
- *    ("Ajuste por conteo" en el kárdex) y los costos y precios nuevos en el
- *    historial de precios (solo quien puede editar productos).
+ *    ("Ajuste por conteo" en el kárdex) y los costos y precios nuevos de
+ *    la bodega en el historial de precios (solo quien puede editar
+ *    productos). Si es el "Inventario completo de la bodega", además, los
+ *    productos que trae se venden en ella con sus costos y precios y los
+ *    que no trae ya no (ConteoDeInventario::inventarioCompleto); el "Conteo
+ *    para cuadrar" solo cambia lo que viene.
  *
  * Para cuadrar un solo producto, "Ajustar un producto": se busca, se
  * escribe lo contado de cada presentación y el motivo (AjustarExistenciaAction).
@@ -71,6 +75,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 class Kardex extends Page implements HasTable
 {
     use InteractsWithTable;
+
+    /** «Es» del archivo que se sube: el inventario completo de la bodega (la otra, "CONTEO", es para cuadrar). */
+    public const COMPLETO = 'INVENTARIO COMPLETO';
 
     protected string $view = 'filament.inventario.kardex';
 
@@ -210,7 +217,7 @@ class Kardex extends Page implements HasTable
                 ->icon(Heroicon::OutlinedArrowDownTray)
                 ->color('gray')
                 ->modalHeading('Plantilla de conteo')
-                ->modalDescription('Un Excel con los productos de la bodega: la caja en que viene cada uno, lo que dice el sistema y, para llenar (a mano o en el Excel), «Cajas» (las cerradas) y «Unidades» (las sueltas). Si un producto viene en dos cajas, sale un renglón por caja. Al final, con ISV, el costo y el precio de la caja y de la unidad: si alguno no es el correcto, se escribe el bueno en su «Nuevo…». Súbalo con «Subir conteo».')
+                ->modalDescription('Un Excel con los productos de la bodega: la caja en que viene cada uno, lo que dice el sistema y, para llenar (a mano o en el Excel), «Cajas» (las cerradas) y «Unidades» (las sueltas). Si un producto viene en dos cajas, sale un renglón por caja. Al final, con ISV, el costo y el precio de la caja y de la unidad en esa bodega: si alguno no es el correcto, se escribe el bueno en su «Nuevo…». Súbalo con «Subir conteo».')
                 ->modalSubmitActionLabel('Descargar')
                 ->modalWidth(Width::Large)
                 ->schema(fn (): array => self::campoBodega())
@@ -230,7 +237,7 @@ class Kardex extends Page implements HasTable
                 ->label('Subir conteo')
                 ->icon(Heroicon::OutlinedArrowUpTray)
                 ->modalHeading('Subir conteo')
-                ->modalDescription('El Excel de la plantilla con las cajas y las unidades llenas (y los costos o precios nuevos, si hay). Lo que se deje vacío no se toca. Antes de guardar se ve qué cambia.')
+                ->modalDescription('El Excel de la plantilla con las cajas y las unidades llenas (y los costos o precios nuevos, si hay). Antes de guardar se ve qué cambia.')
                 ->modalSubmitActionLabel('Revisar')
                 ->modalWidth(Width::Large)
                 ->schema(fn (): array => [
@@ -252,7 +259,11 @@ class Kardex extends Page implements HasTable
                         ->required(),
                     Radio::make('motivo')
                         ->label('Es')
-                        ->options(['INVENTARIO INICIAL' => 'Inventario inicial (la primera carga)', 'CONTEO' => 'Conteo para cuadrar'])
+                        ->options([self::COMPLETO => 'Inventario completo de la bodega', 'CONTEO' => 'Conteo para cuadrar'])
+                        ->descriptions([
+                            self::COMPLETO => 'Trae todo lo que se vende en la bodega: esos productos quedan con los costos y precios del archivo y los que no vienen ya no se venden en ella.',
+                            'CONTEO'       => 'Solo cambia lo que viene llenado; lo vacío no se toca.',
+                        ])
                         ->default('CONTEO')
                         ->required(),
                     TextInput::make('nota')
@@ -279,9 +290,10 @@ class Kardex extends Page implements HasTable
                         return;
                     }
 
-                    $nota = trim(((string) ($data['motivo'] ?? 'CONTEO')).(filled($data['nota'] ?? null) ? ' · '.trim((string) $data['nota']) : ''));
+                    $motivo = (string) ($data['motivo'] ?? 'CONTEO');
+                    $nota = trim($motivo.(filled($data['nota'] ?? null) ? ' · '.trim((string) $data['nota']) : ''));
 
-                    $this->replaceMountedAction('confirmarConteo', ['archivo' => $archivo, 'bodega' => $bodega->id, 'nota' => $nota]);
+                    $this->replaceMountedAction('confirmarConteo', ['archivo' => $archivo, 'bodega' => $bodega->id, 'nota' => $nota, 'completo' => $motivo === self::COMPLETO]);
                 }),
         ];
     }
@@ -315,7 +327,9 @@ class Kardex extends Page implements HasTable
     {
         return Action::make('confirmarConteo')
             ->modalHeading(fn (array $arguments): string => 'Revisar conteo · '.(Bodega::query()->find((int) ($arguments['bodega'] ?? 0))->nombre ?? ''))
-            ->modalDescription('Así queda cada presentación con lo contado. Lo que no está en la lista no cambia.')
+            ->modalDescription(fn (array $arguments): string => ($arguments['completo'] ?? false)
+                ? 'Inventario completo: así queda cada presentación con lo contado, y los productos que no vienen ya no se venden en esta bodega.'
+                : 'Así queda cada presentación con lo contado. Lo que no está en la lista no cambia.')
             ->modalWidth(Width::FiveExtraLarge)
             ->modalSubmitActionLabel('Guardar conteo')
             ->modalContent(function (array $arguments): ?View {
@@ -328,7 +342,7 @@ class Kardex extends Page implements HasTable
 
                 try {
                     $leido = ConteoDeInventario::leerTodo(self::ruta($arguments), $bodega);
-                    $revision = ConteoDeInventario::revisar($bodega, $leido['filas'], $leido['precios']);
+                    $revision = ConteoDeInventario::revisar($bodega, $leido['filas'], $leido['precios'], (bool) ($arguments['completo'] ?? false));
                 } catch (ReglaNegocioException) {
                     return null;
                 }
@@ -353,14 +367,16 @@ class Kardex extends Page implements HasTable
                 }
 
                 $nota = (string) ($arguments['nota'] ?? 'CONTEO');
+                $completo = (bool) ($arguments['completo'] ?? false);
 
                 try {
                     $leido = ConteoDeInventario::leerTodo(self::ruta($arguments), $bodega);
                     $conteo = app(ConteoDeInventario::class);
-                    // Todo o nada: lo contado y los precios.
-                    [$cambiaron, $precios] = DB::transaction(fn (): array => [
+                    // Todo o nada: lo contado, los precios y (inventario completo) lo que se vende en la bodega.
+                    [$cambiaron, $precios, $enVenta] = DB::transaction(fn (): array => [
                         $conteo->aplicar($bodega, $leido['filas'], $usuario, $nota),
-                        $conteo->aplicarPrecios($leido['precios'], $usuario, $nota),
+                        $conteo->aplicarPrecios($bodega, $leido['precios'], $usuario, $nota),
+                        $completo ? $conteo->inventarioCompleto($bodega, $leido['filas'], $leido['precios']) : ['fuera' => 0, 'vuelven' => 0],
                     ]);
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title('No se guardó el conteo')->body($e->getMessage())->danger()->persistent()->send();
@@ -374,10 +390,19 @@ class Kardex extends Page implements HasTable
                     $cambiaron > 0 ? "cambiaron {$cambiaron}" : null,
                     $precios > 0 ? ($precios === 1 ? '1 producto cambió de costo o precio' : "{$precios} productos cambiaron de costo o precio") : null,
                 ]);
+                $venta = array_filter([
+                    $enVenta['fuera'] > 0 ? ($enVenta['fuera'] === 1 ? '1 producto ya no se vende en la bodega' : "{$enVenta['fuera']} productos ya no se venden en la bodega") : null,
+                    $enVenta['vuelven'] > 0 ? ($enVenta['vuelven'] === 1 ? '1 vuelve a venderse' : "{$enVenta['vuelven']} vuelven a venderse") : null,
+                ]);
 
                 Notification::make()
-                    ->title($partes === [] ? 'No cambió nada: ya estaba así' : 'Conteo guardado: '.implode(' y ', $partes))
-                    ->body("{$bodega->nombre}. Cada cambio de cantidad quedó en el kárdex como ajuste por conteo".($precios > 0 ? ' y cada costo o precio en el historial de precios.' : '.'))
+                    ->title(match (true) {
+                        $partes !== [] => 'Conteo guardado: '.implode(' y ', $partes),
+                        $completo      => 'Inventario guardado',
+                        default        => 'No cambió nada: ya estaba así',
+                    })
+                    ->body("{$bodega->nombre}. Cada cambio de cantidad quedó en el kárdex como ajuste por conteo".($precios > 0 ? ' y cada costo o precio en el historial de precios.' : '.')
+                        .($completo ? ' Los productos del archivo quedan con sus costos y precios en esta bodega'.($venta === [] ? '.' : '; '.implode(' y ', $venta).'.') : ''))
                     ->success()
                     ->send();
             });

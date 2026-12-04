@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Productos\Tables;
 
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Filament\Resources\Productos\Actions\ActualizarPrecioAction;
 use App\Filament\Resources\Productos\Actions\AjustarExistenciaAction;
 use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Support\Acceso;
+use App\Models\Bodega;
 use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Support\Busqueda;
@@ -17,10 +19,13 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
+use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\Indicator;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
@@ -35,6 +40,11 @@ use Illuminate\Support\Collection;
  * bodega ven además el costo por unidad (con ISV si es gravado) y el
  * interruptor de stock infinito de cada producto (también para varios a la
  * vez: marcarlos y "Stock infinito" arriba).
+ *
+ * Costos y precios son los de la bodega (ListProductos los pone): la del
+ * encargado o la que administración escoge en el filtro «Precios» (sin
+ * escoger, los de base). Con bodega, "Se vende aquí" dice si el producto se
+ * vende en ella (también para varios a la vez).
  */
 class ProductosTable
 {
@@ -76,7 +86,7 @@ class ProductosTable
                     ->label('Costo')
                     ->state(fn (Producto $record): array => self::costos($record))
                     ->listWithLineBreaks()
-                    ->description(fn (Producto $record): string => self::porcentaje($record->margenAplicado()).' util.')
+                    ->description(fn (Producto $record): string => self::porcentaje(self::margen($record)).' util.')
                     ->tooltip(fn (Producto $record): string => $record->gravado ? 'Costo promedio de cada presentación, con ISV' : 'Costo promedio de cada presentación')
                     ->alignEnd()
                     ->color('gray')
@@ -102,6 +112,28 @@ class ProductosTable
                     ->alignEnd()
                     // Es la suma que trae la consulta (alias), no una columna de productos.
                     ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('existencia', $direction === 'desc' ? 'desc' : 'asc')),
+                ToggleColumn::make('se_vende_aqui')
+                    ->label('Se vende aquí')
+                    ->getStateUsing(fn (Producto $record): bool => $record->presentaciones->first()?->seVendeEnBodega ?? true)
+                    ->tooltip('Apagado: no sale en la preventa ni en los pedidos de esta bodega.')
+                    ->alignCenter()
+                    ->visible(fn (mixed $livewire): bool => $verCostos && ProductoResource::bodegaDePrecios($livewire) !== null)
+                    ->updateStateUsing(function (Producto $record, bool $state, mixed $livewire): bool {
+                        $bodega = ProductoResource::bodegaDePrecios($livewire);
+
+                        if ($bodega === null) {
+                            return ! $state;
+                        }
+
+                        PreciosDeBodega::marcar($bodega, [$record->id], $state);
+
+                        Notification::make()
+                            ->title(($state ? 'Se vende en ' : 'Ya no se vende en ').ProductoResource::nombreDePrecios($bodega).": {$record->descripcion}")
+                            ->success()
+                            ->send();
+
+                        return $state;
+                    }),
                 ToggleColumn::make('stock_infinito')
                     ->label('Stock infinito')
                     ->tooltip('Encendido: se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (las compras y los conteos sí).')
@@ -146,6 +178,34 @@ class ProductosTable
                         false: fn (Builder $query): Builder => $query->whereDoesntHave('presentaciones', fn (Builder $q): Builder => $q->where('precio_fijo', true)),
                     )
                     ->visible($verCostos),
+                Filter::make('precios')
+                    ->schema([
+                        Select::make('bodega')
+                            ->label('Precios de la bodega')
+                            ->options(fn (): array => Bodega::query()->activas()->orderBy('nombre')->pluck('nombre', 'id')->all())
+                            ->placeholder('Base del catálogo')
+                            ->visible(Acceso::veTodo()),
+                        Select::make('venta')
+                            ->label('En la bodega')
+                            ->options(['si' => 'Los que se venden', 'no' => 'Los que no se venden'])
+                            ->placeholder('Todos'),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => self::porVenta($query, $data))
+                    ->indicateUsing(function (array $data): array {
+                        $bodega = ProductoResource::bodegaDe($data['bodega'] ?? null);
+                        $indicadores = [];
+
+                        if (Acceso::veTodo() && $bodega !== null) {
+                            $indicadores[] = Indicator::make('Precios de '.ProductoResource::nombreDePrecios($bodega))->removeField('bodega');
+                        }
+
+                        if ($bodega !== null && in_array($data['venta'] ?? null, ['si', 'no'], true)) {
+                            $indicadores[] = Indicator::make($data['venta'] === 'si' ? 'Se venden en la bodega' : 'No se venden en la bodega')->removeField('venta');
+                        }
+
+                        return $indicadores;
+                    })
+                    ->visible($verCostos),
                 TernaryFilter::make('activo')
                     ->label('Estado')
                     ->trueLabel('Activos')
@@ -167,6 +227,13 @@ class ProductosTable
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
+                    self::seVendeEnVarios(true),
+                    self::seVendeEnVarios(false),
+                ])
+                    ->label('En la bodega')
+                    ->icon(Heroicon::OutlinedBuildingStorefront)
+                    ->visible(fn (mixed $livewire): bool => $verCostos && ProductoResource::bodegaDePrecios($livewire) !== null),
+                BulkActionGroup::make([
                     self::stockInfinitoEnVarios(true),
                     self::stockInfinitoEnVarios(false),
                 ])
@@ -174,6 +241,72 @@ class ProductosTable
                     ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
                     ->visible($verCostos),
             ]);
+    }
+
+    /**
+     * Filtro «Precios» → «En la bodega»: los que se venden en ella o los que no.
+     *
+     * @param Builder<Producto> $query
+     * @param array<string, mixed> $data
+     *
+     * @return Builder<Producto>
+     */
+    private static function porVenta(Builder $query, array $data): Builder
+    {
+        $bodega = ProductoResource::bodegaDe($data['bodega'] ?? null);
+
+        return match (true) {
+            $bodega === null                  => $query,
+            ($data['venta'] ?? null) === 'si' => $query->seVendeEn($bodega),
+            ($data['venta'] ?? null) === 'no' => $query->whereKey(PreciosDeBodega::noSeVendenEn($bodega)),
+            default                           => $query,
+        };
+    }
+
+    /**
+     * Que los productos marcados se vendan (o no) en la bodega que se ve.
+     */
+    private static function seVendeEnVarios(bool $seVende): BulkAction
+    {
+        return BulkAction::make($seVende ? 'seVendeEnLaBodega' : 'noSeVendeEnLaBodega')
+            ->label($seVende ? 'Se venden en la bodega' : 'No se venden en la bodega')
+            ->icon($seVende ? Heroicon::OutlinedCheckCircle : Heroicon::OutlinedNoSymbol)
+            ->color($seVende ? 'success' : 'gray')
+            ->requiresConfirmation()
+            ->modalHeading(fn (Collection $records, mixed $livewire): string => ($seVende ? 'Vender en ' : 'Dejar de vender en ').ProductoResource::nombreDePrecios(ProductoResource::bodegaDePrecios($livewire)).': '.($records->count() === 1 ? '1 producto' : $records->count().' productos'))
+            ->modalDescription($seVende
+                ? 'Vuelven a salir en la preventa y en los pedidos de esa bodega, con sus precios ahí (o los de base si no tiene los suyos).'
+                : 'Ya no salen en la preventa ni en los pedidos de esa bodega. Los pedidos que ya los traen se quedan como están.')
+            ->modalSubmitActionLabel($seVende ? 'Vender' : 'Dejar de vender')
+            ->action(function (Collection $records, mixed $livewire) use ($seVende): void {
+                $bodega = ProductoResource::bodegaDePrecios($livewire);
+
+                if ($bodega === null) {
+                    Notification::make()->title('Escoja la bodega en el filtro «Precios»')->warning()->send();
+
+                    return;
+                }
+
+                $ids = [];
+
+                foreach ($records as $producto) {
+                    if ($producto instanceof Producto) {
+                        $ids[] = $producto->id;
+                    }
+                }
+
+                $cambiaron = PreciosDeBodega::marcar($bodega, $ids, $seVende);
+
+                Notification::make()
+                    ->title(match (true) {
+                        $cambiaron === 0 => 'Ya estaban así',
+                        $seVende         => ($cambiaron === 1 ? '1 producto se vende' : "{$cambiaron} productos se venden").' en '.ProductoResource::nombreDePrecios($bodega),
+                        default          => ($cambiaron === 1 ? '1 producto ya no se vende' : "{$cambiaron} productos ya no se venden").' en '.ProductoResource::nombreDePrecios($bodega),
+                    })
+                    ->success()
+                    ->send();
+            })
+            ->deselectRecordsAfterCompletion();
     }
 
     /**
@@ -266,6 +399,16 @@ class ProductosTable
         $existencia = $producto->getAttribute('existencia');
 
         return is_numeric($existencia) ? (int) $existencia : 0;
+    }
+
+    /**
+     * El % de utilidad de la base (en la bodega que se ve) o, si no tiene propio, el del producto.
+     */
+    private static function margen(Producto $producto): float
+    {
+        $base = $producto->presentaciones->first(fn (Presentacion $presentacion): bool => $presentacion->es_base);
+
+        return $base?->margen ?? $producto->margenAplicado();
     }
 
     private static function porcentaje(float $margen): string

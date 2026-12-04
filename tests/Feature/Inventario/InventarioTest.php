@@ -130,25 +130,31 @@ test('la existencia se muestra por presentación; las unidades sueltas también 
         ->and($this->producto->existenciaEnTexto(29))->toBe('2 CJ12 + 5 UN');
 });
 
-test('costo promedio por unidad: la compra de CJ12 se promedia con todo lo que hay del producto en todas las bodegas y la UN la sigue', function (): void {
-    // Ya hay 2 CJ12 a L 960 en Santa Rosa; entran 2 CJ12 a L 1,200 en Ocotepeque.
+test('costo promedio por unidad en la bodega: la compra de CJ12 se promedia con lo que hay del producto en ESA bodega y la UN la sigue; las otras bodegas y los de base no cambian', function (): void {
+    // Ya hay 2 CJ12 a L 960 en Santa Rosa (y 5 en Ocotepeque, que no cuentan); entran 2 CJ12 a L 1,200 en Santa Rosa.
     contar($this->bodega, $this->caja, 2, $this->admin);
+    contar($this->otra, $this->caja, 5, $this->admin);
 
     // 2 CJ12 a L 1,380 c/u con ISV = L 1,200 la caja sin ISV (L 100 la unidad).
-    $compra = app(RegistrarCompra::class)->ejecutar($this->otra, $this->proveedor, [
+    $compra = app(RegistrarCompra::class)->ejecutar($this->bodega, $this->proveedor, [
         ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 2, 'costo' => 1380.0],
     ], $this->admin, 'A-0001');
 
     $item = $compra->items()->sole();
 
     // (24 unidades × 80 + 24 × 100) ÷ 48 = 90 la unidad → CJ12: 1,080 ÷ 0.8 = 1,350; UN: 90 → 112.50.
-    expect($this->caja->fresh()?->costo)->toBe(1080.0)
-        ->and($this->caja->fresh()?->precio)->toBe(1350.0)
-        ->and($this->base->fresh()?->costo)->toBe(90.0)
-        ->and($this->base->fresh()?->precio)->toBe(112.5)
-        ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(2)
-        ->and(Existencia::de($this->otra->id, $this->caja->id))->toBe(2)
-        ->and(Existencia::en($this->otra->id, $this->producto->id))->toBe(24)
+    expect(enBodega($this->caja, $this->bodega)->costo)->toBe(1080.0)
+        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1350.0)
+        ->and(enBodega($this->base, $this->bodega)->costo)->toBe(90.0)
+        ->and(enBodega($this->base, $this->bodega)->precio)->toBe(112.5)
+        // Ocotepeque (sin los suyos) y los de base se quedan.
+        ->and(enBodega($this->caja, $this->otra)->costo)->toBe(960.0)
+        ->and(enBodega($this->base, $this->otra)->precio)->toBe(100.0)
+        ->and($this->caja->fresh()?->costo)->toBe(960.0)
+        ->and($this->base->fresh()?->precio)->toBe(100.0)
+        ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(4)
+        ->and(Existencia::de($this->otra->id, $this->caja->id))->toBe(5)
+        ->and(Existencia::en($this->bodega->id, $this->producto->id))->toBe(48)
         ->and($compra->numero)->toBe('COM-'.str_pad((string) $compra->id, 6, '0', STR_PAD_LEFT))
         ->and($compra->total)->toBe(2760.0)
         ->and($compra->subtotal)->toBe(2400.0)
@@ -161,8 +167,9 @@ test('costo promedio por unidad: la compra de CJ12 se promedia con todo lo que h
         ->and($item->costo_nuevo)->toBe(1080.0)
         ->and($item->precio_nuevo)->toBe(1350.0);
 
-    // En el historial, una por cada presentación que cambió.
-    expect(CambioPrecio::query()->orderBy('presentacion_id')->pluck('presentacion_id')->all())->toBe([$this->base->id, $this->caja->id]);
+    // En el historial, una por cada presentación que cambió, de esa bodega.
+    expect(CambioPrecio::query()->orderBy('presentacion_id')->pluck('presentacion_id')->all())->toBe([$this->base->id, $this->caja->id])
+        ->and(CambioPrecio::query()->pluck('bodega_id')->unique()->all())->toBe([$this->bodega->id]);
 
     $cambio = CambioPrecio::query()->where('presentacion_id', $this->caja->id)->sole();
     $entrada = MovimientoInventario::query()->where('compra_id', $compra->id)->sole();
@@ -171,11 +178,21 @@ test('costo promedio por unidad: la compra de CJ12 se promedia con todo lo que h
         ->and($cambio->presentacion_id)->toBe($this->caja->id)
         ->and($cambio->nota)->toContain((string) $compra->numero)
         ->and($entrada->tipo)->toBe(TipoMovimiento::Compra)
-        ->and($entrada->bodega_id)->toBe($this->otra->id)
+        ->and($entrada->bodega_id)->toBe($this->bodega->id)
         ->and($entrada->presentacion_id)->toBe($this->caja->id)
         ->and($entrada->cantidad)->toBe(2)
-        ->and($entrada->existencia)->toBe(2)
+        ->and($entrada->existencia)->toBe(4)
         ->and($entrada->costo_unidad)->toBe(1200.0);
+
+    // La siguiente compra en Ocotepeque parte de su existencia (5 CJ12) a su costo (el de base, 960).
+    app(RegistrarCompra::class)->ejecutar($this->otra, $this->proveedor, [
+        ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 5, 'costo' => 1380.0],
+    ], $this->admin);
+
+    // (60 × 80 + 60 × 100) ÷ 120 = 90 también; Santa Rosa no se mueve.
+    expect(enBodega($this->caja, $this->otra)->costo)->toBe(1080.0)
+        ->and(enBodega($this->caja, $this->bodega)->costo)->toBe(1080.0)
+        ->and($this->caja->fresh()?->costo)->toBe(960.0);
 });
 
 test('último costo: toma el costo de la compra para todas las presentaciones', function (): void {
@@ -186,10 +203,10 @@ test('último costo: toma el costo de la compra para todas las presentaciones', 
         ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 1, 'costo' => 1380.0],
     ], $this->admin);
 
-    expect($this->caja->fresh()?->costo)->toBe(1200.0)
-        ->and($this->caja->fresh()?->precio)->toBe(1500.0)
-        ->and($this->base->fresh()?->costo)->toBe(100.0)
-        ->and($this->base->fresh()?->precio)->toBe(125.0)
+    expect(enBodega($this->caja, $this->bodega)->costo)->toBe(1200.0)
+        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1500.0)
+        ->and(enBodega($this->base, $this->bodega)->costo)->toBe(100.0)
+        ->and(enBodega($this->base, $this->bodega)->precio)->toBe(125.0)
         ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(3)
         ->and(Existencia::en($this->bodega->id, $this->producto->id))->toBe(36);
 });
@@ -207,11 +224,11 @@ test('con promedio y sin existencia, el costo es el de la compra; lo exento entr
     ], $this->admin);
 
     // 115 con ISV = 100 sin ISV (la UN: 125) y la CJ12 la sigue (1,200); el exento queda en 48 (60).
-    expect($this->base->fresh()?->costo)->toBe(100.0)
-        ->and($this->base->fresh()?->precio)->toBe(125.0)
-        ->and($this->caja->fresh()?->costo)->toBe(1200.0)
-        ->and(presentacion($exento)->costo)->toBe(48.0)
-        ->and(presentacion($exento)->precio)->toBe(60.0)
+    expect(enBodega($this->base, $this->bodega)->costo)->toBe(100.0)
+        ->and(enBodega($this->base, $this->bodega)->precio)->toBe(125.0)
+        ->and(enBodega($this->caja, $this->bodega)->costo)->toBe(1200.0)
+        ->and(enBodega(presentacion($exento), $this->bodega)->costo)->toBe(48.0)
+        ->and(enBodega(presentacion($exento), $this->bodega)->precio)->toBe(60.0)
         ->and($compra->subtotal)->toBe(1480.0)
         ->and($compra->isv)->toBe(150.0)
         ->and($compra->total)->toBe(1630.0);
@@ -229,12 +246,12 @@ test('un mismo producto puede venir en varias presentaciones en la misma compra:
     ], $this->admin);
 
     // Las 25 unidades costaron 1,200 + 720 + 450 = 2,370: 94.80 cada una. Con 20 %: CJ12 1,422, CJ8 948, UN 118.50.
-    expect($this->caja->fresh()?->costo)->toBe(1137.6)
-        ->and($this->caja->fresh()?->precio)->toBe(1422.0)
-        ->and($caja8->fresh()?->costo)->toBe(758.4)
-        ->and($caja8->fresh()?->precio)->toBe(948.0)
-        ->and($this->base->fresh()?->costo)->toBe(94.8)
-        ->and($this->base->fresh()?->precio)->toBe(118.5)
+    expect(enBodega($this->caja, $this->bodega)->costo)->toBe(1137.6)
+        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1422.0)
+        ->and(enBodega($caja8, $this->bodega)->costo)->toBe(758.4)
+        ->and(enBodega($caja8, $this->bodega)->precio)->toBe(948.0)
+        ->and(enBodega($this->base, $this->bodega)->costo)->toBe(94.8)
+        ->and(enBodega($this->base, $this->bodega)->precio)->toBe(118.5)
         ->and(Existencia::de($this->bodega->id, $this->base->id))->toBe(5)
         ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(1)
         ->and(Existencia::de($this->bodega->id, $caja8->id))->toBe(1)
@@ -259,8 +276,10 @@ test('no se compra en una presentación desactivada ni en la de otro producto', 
 
 test('el buscador de compras trae las presentaciones que se compran, con el costo y el precio de hoy de cada una', function (): void {
     Presentacion::query()->create(['producto_id' => $this->producto->id, 'unidad_medida_id' => $this->caja->unidad_medida_id, 'contenido' => 6, 'activo' => false]);
-    contar($this->otra, $this->caja, 2, $this->admin);
-    contar($this->otra, $this->base, 6, $this->admin);
+    contar($this->bodega, $this->caja, 2, $this->admin);
+    contar($this->bodega, $this->base, 6, $this->admin);
+    // Lo de otra bodega no cuenta: la compra es de Santa Rosa.
+    contar($this->otra, $this->caja, 9, $this->admin);
 
     $this->actingAs($this->admin);
 
@@ -270,7 +289,7 @@ test('el buscador de compras trae las presentaciones que se compran, con el cost
         ->instance()
         ->callSchemaComponentMethod('form.lineas', 'buscarProductos', ['buscar' => $this->producto->codigo]);
 
-    // CJ12: costo 960 + ISV = 1,104; precio 1,200 + ISV = 1,380. La CJ6 desactivada no sale. Cada una con su costo y lo que hay de ella.
+    // CJ12: costo 960 + ISV = 1,104; precio 1,200 + ISV = 1,380. La CJ6 desactivada no sale. Cada una con su costo y lo que hay de ella en la bodega de la compra.
     $presentaciones = $resultados[0]['presentaciones'];
 
     expect(array_column($presentaciones, 'sigla'))->toBe(['CJ12', 'UN'])
@@ -677,16 +696,16 @@ test('con precio fijo la compra mueve el costo pero no el precio; si el costo lo
     // 2 cajas a L 1,380 con ISV = L 1,200: (2 × 960 + 2 × 1,200) ÷ 4 = 1,080. Se sigue vendiendo a 1,140; la UN (con %) sigue a su costo: 90 → 112.50.
     $comprar(2, 1380.0)->assertNotNotified('Hay precios fijos por debajo del costo');
 
-    expect($this->caja->fresh()?->costo)->toBe(1080.0)
-        ->and($this->caja->fresh()?->precio)->toBe(1140.0)
-        ->and($this->base->fresh()?->precio)->toBe(112.5)
+    expect(enBodega($this->caja, $this->bodega)->costo)->toBe(1080.0)
+        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1140.0)
+        ->and(enBodega($this->base, $this->bodega)->precio)->toBe(112.5)
         ->and(Compra::query()->latest('id')->firstOrFail()->items()->sole()->precio_nuevo)->toBe(1140.0);
 
     // 4 cajas a L 1,794 con ISV = L 1,560: (4 × 1,080 + 4 × 1,560) ÷ 8 = 1,320, más que los 1,140 del precio.
     $comprar(4, 1794.0)->assertNotified('Hay precios fijos por debajo del costo');
 
-    expect($this->caja->fresh()?->costo)->toBe(1320.0)
-        ->and($this->caja->fresh()?->precio)->toBe(1140.0)
-        ->and($this->caja->fresh()?->precio_fijo)->toBeTrue()
-        ->and($this->base->fresh()?->precio)->toBe(137.5);
+    expect(enBodega($this->caja, $this->bodega)->costo)->toBe(1320.0)
+        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1140.0)
+        ->and(enBodega($this->caja, $this->bodega)->precio_fijo)->toBeTrue()
+        ->and(enBodega($this->base, $this->bodega)->precio)->toBe(137.5);
 });

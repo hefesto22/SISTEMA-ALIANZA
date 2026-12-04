@@ -239,11 +239,14 @@ final class InventarioValorizado
 
         $valores = [];
         $deBodega = '';
+        // Los costos y precios de cada bodega (PreciosDeBodega; sin los suyos, los de base).
+        $laBodega = 'e.bodega_id';
         $condiciones = '';
 
         if ($this->bodega !== null) {
             $deBodega = ' AND e.bodega_id = ?';
-            $valores[] = $this->bodega->id;
+            $laBodega = '?';
+            array_push($valores, $this->bodega->id, $this->bodega->id, $this->bodega->id);
         }
 
         if ($this->proveedor !== null) {
@@ -263,17 +266,22 @@ final class InventarioValorizado
         // precio_unidad: para valorar lo que está en una presentación sin
         // precio (las sueltas de un producto que no se vende suelto).
         $filas = DB::select(<<<SQL
-            SELECT p.id, p.codigo, p.descripcion, p.gravado, p.activo, pb.costo AS costo_base,
-                COALESCE(NULLIF(pb.precio, 0), ROUND(mx.precio / mx.contenido, 4), 0) AS precio_unidad, pb.precio_fijo,
+            SELECT p.id, p.codigo, p.descripcion, p.gravado, p.activo, COALESCE(pbb.costo, pb.costo) AS costo_base,
+                COALESCE(NULLIF(COALESCE(pbb.precio, pb.precio), 0), ROUND(mx.precio / mx.contenido, 4), 0) AS precio_unidad,
+                COALESCE(pbb.precio_fijo, pb.precio_fijo) AS precio_fijo,
                 COALESCE(NULLIF(pv.nombre_corto, ''), pv.nombre) AS proveedor, b.nombre AS bodega, e.cantidad,
-                ps.contenido, ps.costo, ps.precio, CASE WHEN ps.contenido > 1 THEN um.codigo || ps.contenido ELSE um.codigo END AS sigla
+                ps.contenido, COALESCE(psb.costo, ps.costo) AS costo, COALESCE(psb.precio, ps.precio) AS precio,
+                CASE WHEN ps.contenido > 1 THEN um.codigo || ps.contenido ELSE um.codigo END AS sigla
             FROM productos p
             JOIN proveedores pv ON pv.id = p.proveedor_id
             JOIN presentaciones pb ON pb.producto_id = p.id AND pb.es_base
-            LEFT JOIN LATERAL (SELECT pz.contenido, pz.precio FROM presentaciones pz
-                WHERE pz.producto_id = p.id AND pz.activo AND pz.contenido > 1 ORDER BY pz.contenido DESC, pz.id LIMIT 1) mx ON TRUE
             LEFT JOIN existencias e ON e.producto_id = p.id{$deBodega}
+            LEFT JOIN precios_bodega pbb ON pbb.presentacion_id = pb.id AND pbb.bodega_id = {$laBodega}
+            LEFT JOIN LATERAL (SELECT pz.contenido, COALESCE(pzb.precio, pz.precio) AS precio FROM presentaciones pz
+                LEFT JOIN precios_bodega pzb ON pzb.presentacion_id = pz.id AND pzb.bodega_id = {$laBodega}
+                WHERE pz.producto_id = p.id AND pz.activo AND pz.contenido > 1 ORDER BY pz.contenido DESC, pz.id LIMIT 1) mx ON TRUE
             LEFT JOIN presentaciones ps ON ps.id = e.presentacion_id
+            LEFT JOIN precios_bodega psb ON psb.presentacion_id = ps.id AND psb.bodega_id = e.bodega_id
             LEFT JOIN unidades_medida um ON um.id = ps.unidad_medida_id
             LEFT JOIN bodegas b ON b.id = e.bodega_id
             WHERE TRUE{$condiciones}
