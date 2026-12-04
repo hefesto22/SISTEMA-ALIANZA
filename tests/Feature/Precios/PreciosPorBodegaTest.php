@@ -49,7 +49,7 @@ beforeEach(function (): void {
 /**
  * Pedido pendiente en la bodega con una línea, con sus precios ya puestos.
  */
-function pedidoEnBodega(Bodega $bodega, User $vendedor, Presentacion $presentacion, int $cantidad): Pedido
+function pedidoConPreciosDe(Bodega $bodega, User $vendedor, Presentacion $presentacion, int $cantidad): Pedido
 {
     $pedido = Pedido::query()->create([
         'bodega_id'   => $bodega->id,
@@ -66,8 +66,8 @@ function pedidoEnBodega(Bodega $bodega, User $vendedor, Presentacion $presentaci
 test('cada bodega vende con sus precios: se cambian los de una y la otra sigue con los de base', function (): void {
     app(ActualizarPrecioProducto::class)->ejecutar($this->jabon, MotivoCambioPrecio::Manual, $this->encargado, [$this->un->id => ['precio' => 12.0, 'fijo' => true]], bodegaId: $this->copan->id);
 
-    expect(pedidoEnBodega($this->copan, $this->vendedor, $this->un, 2)->items()->sole()->precio)->toBe(12.0)
-        ->and(pedidoEnBodega($this->ocote, User::factory()->create(['bodega_id' => $this->ocote->id]), $this->un, 2)->items()->sole()->precio)->toBe(10.0)
+    expect(pedidoConPreciosDe($this->copan, $this->vendedor, $this->un, 2)->items()->sole()->precio)->toBe(12.0)
+        ->and(pedidoConPreciosDe($this->ocote, User::factory()->create(['bodega_id' => $this->ocote->id]), $this->un, 2)->items()->sole()->precio)->toBe(10.0)
         ->and($this->un->fresh()?->precio)->toBe(10.0)
         ->and(enBodega($this->un, $this->copan)->precio_fijo)->toBeTrue()
         // La CJ12 también queda en la bodega, con su costo y su % escrito.
