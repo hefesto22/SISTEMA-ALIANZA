@@ -19,6 +19,8 @@ enum TipoMovimiento: string implements HasColor, HasLabel
     case Apertura = 'apertura';
     case Devolucion = 'devolucion';
     case Reposicion = 'reposicion';
+    case Entrada = 'entrada';
+    case Baja = 'baja';
 
     public function getLabel(): string
     {
@@ -30,6 +32,8 @@ enum TipoMovimiento: string implements HasColor, HasLabel
             self::Apertura   => 'Caja abierta',
             self::Devolucion => 'Devolución',
             self::Reposicion => 'Reposición (cambio)',
+            self::Entrada    => 'Entrada sin compra',
+            self::Baja       => 'Baja (dañado, vencido…)',
         };
     }
 
@@ -43,6 +47,8 @@ enum TipoMovimiento: string implements HasColor, HasLabel
             self::Apertura   => 'primary',
             self::Devolucion => 'success',
             self::Reposicion => 'warning',
+            self::Entrada    => 'success',
+            self::Baja       => 'danger',
         };
     }
 }
