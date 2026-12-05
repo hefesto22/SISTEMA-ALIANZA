@@ -137,3 +137,39 @@ test('administración escoge la bodega de la lista y la del movimiento', functio
     expect(Existencia::de($this->otra->id, $this->un->id))->toBe(5)
         ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(3);
 });
+
+test('conteo interno: mientras se cuadra se sube o se baja lo que hay, sin dejar nada en negativo', function (): void {
+    $this->actingAs($this->encargado);
+
+    // Hay 3 CJ12 y 0 UN: +2 CJ12 y +4 UN; después −4 CJ12.
+    Livewire::test(Existencias::class)
+        ->callTableAction('conteoInterno', $this->jabon, data: ['cambios' => [$this->cj12->id => 2, $this->un->id => 4], 'detalle' => 'pasillo 3'])
+        ->assertHasNoTableActionErrors()
+        ->assertNotified('Conteo interno guardado')
+        ->callTableAction('conteoInterno', $this->jabon, data: ['cambios' => [$this->cj12->id => -4]])
+        ->assertHasNoTableActionErrors()
+        ->assertNotified('Conteo interno guardado');
+
+    $movimientos = MovimientoInventario::query()->where('tipo', TipoMovimiento::ConteoInterno)->orderBy('id')->get();
+
+    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([1, 4])
+        ->and($movimientos->map(fn (MovimientoInventario $m): array => [$m->presentacion_id, $m->cantidad, $m->existencia])->all())->toBe([
+            [$this->un->id, 4, 4],
+            [$this->cj12->id, 2, 5],
+            [$this->cj12->id, -4, 1],
+        ])
+        ->and($movimientos->pluck('nota')->all())->toBe([
+            mb_strtoupper('Conteo interno · pasillo 3'),
+            mb_strtoupper('Conteo interno · pasillo 3'),
+            mb_strtoupper('Conteo interno'),
+        ]);
+
+    // Bajar más de lo que hay: no se mueve nada (tampoco lo que sí subía).
+    Livewire::test(Existencias::class)
+        ->callTableAction('conteoInterno', $this->jabon, data: ['cambios' => [$this->cj12->id => -2, $this->un->id => 1]])
+        ->assertNotified('De JABON BEST hay 1 CJ12 en la bodega: si baja 2, quedaría en -1.');
+
+    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([1, 4])
+        ->and(fn () => app(EntradaOBaja::class)->conteoInterno($this->bodega->id, $this->jabon, [], null, $this->encargado))
+        ->toThrow(ReglaNegocioException::class, 'Escriba cuánto sube (+) o baja (−) de alguna presentación.');
+});

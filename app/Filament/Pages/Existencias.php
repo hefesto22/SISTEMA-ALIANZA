@@ -25,6 +25,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -41,6 +42,9 @@ use Illuminate\Database\Eloquent\Relations\Relation;
  * bodega (por presentación: "2 CJ12 · 5 UN"), para irlo corrigiendo sin
  * subir un conteo entero:
  *
+ *  - "Conteo interno": mientras se cuadra la bodega (antes de empezar a
+ *    facturar), sube (+) o baja (−) lo que hay de cada presentación, con
+ *    − y + en cada una. No deja nada en negativo.
  *  - "Entrada": lo que está en la bodega y no se había registrado (o sobró,
  *    o llegó de otra bodega). Suma, sin compra.
  *  - "Baja": lo dañado, vencido, perdido, consumido… Resta, sin venta.
@@ -90,7 +94,7 @@ class Existencias extends Page implements HasTable
         $bodega = $this->bodega();
 
         return ($bodega === null ? 'Lo que hay de cada producto en todas las bodegas.' : 'Lo que hay de cada producto en '.Bodega::query()->whereKey($bodega)->value('nombre').'.')
-            .' «Entrada»: lo que está en la bodega y no se había registrado. «Baja»: lo dañado, vencido o perdido. «Contar»: deja lo que se contó. Todo queda en el kárdex.';
+            .' «Conteo interno»: sube o baja lo que hay mientras se cuadra. «Entrada»: lo que no se había registrado. «Baja»: lo dañado, vencido o perdido. «Contar»: deja lo que se contó. Todo queda en el kárdex.';
     }
 
     /**
@@ -176,6 +180,7 @@ class Existencias extends Page implements HasTable
                     ->default(true),
             ])
             ->recordActions([
+                $this->conteoInterno(),
                 $this->movimiento(false),
                 $this->movimiento(true),
                 AjustarExistenciaAction::make()->label('Contar'),
@@ -268,6 +273,87 @@ class Existencias extends Page implements HasTable
             'negativa' => $query->whereHas('existencias', fn (Builder $q): Builder => $enBodega($q)->where('cantidad', '<', 0)),
             default    => $query,
         };
+    }
+
+    /**
+     * "Conteo interno" de un producto: cuánto sube (+) o baja (−) cada
+     * presentación (con − y + al lado; debajo, cuánto hay y cuánto queda) y,
+     * si se quiere, un detalle.
+     */
+    private function conteoInterno(): Action
+    {
+        return Action::make('conteoInterno')
+            ->label('Conteo interno')
+            ->icon(Heroicon::OutlinedArrowsUpDown)
+            ->color('primary')
+            ->modalHeading(fn (Producto $record): string => 'Conteo interno · '.$record->descripcion)
+            ->modalDescription('Mientras se cuadra la bodega: suba (+) o baje (−) lo que hay de cada presentación, con las cajas cerradas y las unidades sueltas aparte. Queda en el kárdex como conteo interno; el costo no cambia y nada queda en negativo.')
+            ->modalWidth(Width::Large)
+            ->modalSubmitActionLabel('Guardar')
+            ->fillForm(fn (): array => ['bodega_id' => $this->bodega(), 'cambios' => [], 'detalle' => null])
+            ->schema(fn (Producto $record): array => [
+                Select::make('bodega_id')
+                    ->label('Bodega')
+                    ->options(fn (): array => Bodega::query()->activas()->orderBy('nombre')->pluck('nombre', 'id')->all())
+                    ->required()
+                    ->live()
+                    ->visible(Acceso::veTodo()),
+                TextEntry::make('hay')
+                    ->label('Hay ahora')
+                    ->state(function (Get $get) use ($record): string {
+                        $bodega = self::bodegaDelModal($get('bodega_id'));
+
+                        return $bodega === null ? 'Escoja la bodega' : EntradaOBaja::hay($bodega, $record);
+                    }),
+                Grid::make(['default' => 2])->schema(self::camposConSigno($record)),
+                TextInput::make('detalle')
+                    ->label('Detalle (opcional)')
+                    ->placeholder('Ej. cuadre del pasillo 3')
+                    ->maxLength(200),
+            ])
+            ->action(function (array $data, Producto $record, Action $action): void {
+                $usuario = Acceso::usuario();
+
+                if ($usuario === null) {
+                    return;
+                }
+
+                $bodega = $usuario->veTodasLasBodegas() ? self::entero($data['bodega_id'] ?? null) : $usuario->bodega_id;
+
+                if ($bodega === null) {
+                    Notification::make()->title($usuario->veTodasLasBodegas() ? 'Escoja la bodega' : 'Su usuario no tiene bodega asignada')->danger()->send();
+
+                    $action->halt();
+
+                    return;
+                }
+
+                $cambios = [];
+
+                foreach (is_array($data['cambios'] ?? null) ? $data['cambios'] : [] as $id => $cambio) {
+                    if (is_numeric($id) && is_numeric($cambio) && (int) $cambio !== 0) {
+                        $cambios[(int) $id] = (int) $cambio;
+                    }
+                }
+
+                $antes = EntradaOBaja::hay($bodega, $record);
+
+                try {
+                    app(EntradaOBaja::class)->conteoInterno($bodega, $record, $cambios, is_string($data['detalle'] ?? null) ? $data['detalle'] : null, $usuario);
+                } catch (ReglaNegocioException $e) {
+                    Notification::make()->title($e->getMessage())->danger()->send();
+
+                    $action->halt();
+
+                    return;
+                }
+
+                Notification::make()
+                    ->title('Conteo interno guardado')
+                    ->body("{$record->descripcion}: {$antes} → ".EntradaOBaja::hay($bodega, $record).'. Quedó en el kárdex.')
+                    ->success()
+                    ->send();
+            });
     }
 
     /**
@@ -378,21 +464,90 @@ class Existencias extends Page implements HasTable
      */
     private static function campos(Producto $producto): array
     {
+        $presentaciones = self::presentacionesDe($producto);
+        $varias = $producto->presentaciones->count() > 1;
+
+        return array_map(fn (Presentacion $presentacion): TextInput => TextInput::make("cantidades.{$presentacion->id}")
+            ->label(self::etiqueta($presentacion, $varias))
+            ->placeholder('0')
+            ->numeric()
+            ->integer()
+            ->minValue(0)
+            ->maxValue(EntradaOBaja::MAXIMO), $presentaciones);
+    }
+
+    /**
+     * Conteo interno: un campo por presentación con cuánto sube o baja (−2,
+     * +3), con − y + a los lados y, debajo, cuánto hay y cuánto queda.
+     *
+     * @return list<TextInput>
+     */
+    private static function camposConSigno(Producto $producto): array
+    {
+        $presentaciones = self::presentacionesDe($producto);
+        $varias = $producto->presentaciones->count() > 1;
+
+        return array_map(function (Presentacion $presentacion) use ($varias): TextInput {
+            $campo = "cambios.{$presentacion->id}";
+
+            return TextInput::make($campo)
+                ->label(self::etiqueta($presentacion, $varias))
+                ->placeholder('0')
+                ->numeric()
+                ->integer()
+                ->minValue(-EntradaOBaja::MAXIMO)
+                ->maxValue(EntradaOBaja::MAXIMO)
+                ->live(debounce: 400)
+                ->prefixAction(Action::make('restar')
+                    ->icon(Heroicon::Minus)
+                    ->label('Bajar uno')
+                    ->action(fn (Set $set, mixed $state): mixed => $set($campo, self::numero($state) - 1)))
+                ->suffixAction(Action::make('sumar')
+                    ->icon(Heroicon::Plus)
+                    ->label('Subir uno')
+                    ->action(fn (Set $set, mixed $state): mixed => $set($campo, self::numero($state) + 1)))
+                ->helperText(function (Get $get, mixed $state) use ($presentacion): string {
+                    $bodega = self::bodegaDelModal($get('bodega_id'));
+
+                    if ($bodega === null) {
+                        return '';
+                    }
+
+                    $hay = Existencia::de($bodega, $presentacion->id);
+
+                    return "Hay {$hay} · quedan ".($hay + self::numero($state));
+                });
+        }, $presentaciones);
+    }
+
+    /**
+     * Las que se mueven: las que se venden y las que todavía tienen algo en
+     * alguna bodega, la más grande primero.
+     *
+     * @return list<Presentacion>
+     */
+    private static function presentacionesDe(Producto $producto): array
+    {
         $producto->loadMissing('presentaciones.unidadMedida');
         $conExistencia = Existencia::query()->where('producto_id', $producto->id)->where('cantidad', '!=', 0)->pluck('presentacion_id')->all();
-        $varias = $producto->presentaciones->count() > 1;
 
         return array_values($producto->presentaciones
             ->filter(fn (Presentacion $presentacion): bool => $presentacion->activo || in_array($presentacion->id, $conExistencia, true))
             ->sortByDesc('contenido')
-            ->map(fn (Presentacion $presentacion): TextInput => TextInput::make("cantidades.{$presentacion->id}")
-                ->label(mb_ucfirst($presentacion->palabra(2)).($presentacion->es_base && $varias ? ' sueltas' : '')." ({$presentacion->sigla()})")
-                ->placeholder('0')
-                ->numeric()
-                ->integer()
-                ->minValue(0)
-                ->maxValue(EntradaOBaja::MAXIMO))
             ->all());
+    }
+
+    /**
+     * "Cajas de 24 (CJ24)", "Unidades sueltas (UN)".
+     */
+    private static function etiqueta(Presentacion $presentacion, bool $varias): string
+    {
+        return mb_ucfirst($presentacion->palabra(2)).($presentacion->es_base && $varias ? ' sueltas' : '')." ({$presentacion->sigla()})";
+    }
+
+    private static function numero(mixed $valor): int
+    {
+        return is_numeric($valor) ? (int) $valor : 0;
     }
 
     /**
