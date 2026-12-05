@@ -441,7 +441,7 @@ final class ConteoDeInventario
         $vuelven = PreciosDeBodega::marcar($bodega->id, $enArchivo, true);
         $fuera = PreciosDeBodega::marcar(
             $bodega->id,
-            Producto::query()->where('activo', true)->whereNotIn('id', $enArchivo)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all(),
+            array_values(Producto::query()->where('activo', true)->whereNotIn('id', $enArchivo)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all()),
             false,
         );
 

@@ -43,8 +43,9 @@ use Illuminate\Database\Eloquent\Relations\Relation;
  * subir un conteo entero:
  *
  *  - "Conteo interno": mientras se cuadra la bodega (antes de empezar a
- *    facturar), sube (+) o baja (−) lo que hay de cada presentación, con
- *    − y + en cada una. No deja nada en negativo.
+ *    facturar), cada presentación sale con lo que hay y se deja en lo que
+ *    hay ahora (escribiéndolo o con − y +): de 100 a 80 baja 20, de 100 a
+ *    120 sube 20. Debajo dice cuánto sube o baja.
  *  - "Entrada": lo que está en la bodega y no se había registrado (o sobró,
  *    o llegó de otra bodega). Suma, sin compra.
  *  - "Baja": lo dañado, vencido, perdido, consumido… Resta, sin venta.
@@ -276,9 +277,9 @@ class Existencias extends Page implements HasTable
     }
 
     /**
-     * "Conteo interno" de un producto: cuánto sube (+) o baja (−) cada
-     * presentación (con − y + al lado; debajo, cuánto hay y cuánto queda) y,
-     * si se quiere, un detalle.
+     * "Conteo interno" de un producto: cada presentación con lo que hay, para
+     * dejarla en lo que hay ahora (con − y + al lado; debajo, cuánto sube o
+     * baja) y, si se quiere, un detalle.
      */
     private function conteoInterno(): Action
     {
@@ -287,16 +288,25 @@ class Existencias extends Page implements HasTable
             ->icon(Heroicon::OutlinedArrowsUpDown)
             ->color('primary')
             ->modalHeading(fn (Producto $record): string => 'Conteo interno · '.$record->descripcion)
-            ->modalDescription('Mientras se cuadra la bodega: suba (+) o baje (−) lo que hay de cada presentación, con las cajas cerradas y las unidades sueltas aparte. Queda en el kárdex como conteo interno; el costo no cambia y nada queda en negativo.')
+            ->modalDescription('Mientras se cuadra la bodega: cada presentación sale con lo que hay; déjela en lo que hay ahora (escríbalo o use − y +). Si había 100 y escribe 80, baja 20; si escribe 120, sube 20. Las cajas cerradas y las unidades sueltas van aparte. Queda en el kárdex como conteo interno; el costo no cambia.')
             ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('Guardar')
-            ->fillForm(fn (): array => ['bodega_id' => $this->bodega(), 'cambios' => [], 'detalle' => null])
+            ->fillForm(function (Producto $record): array {
+                $bodega = $this->bodega();
+
+                return ['bodega_id' => $bodega, 'quedan' => $bodega === null ? [] : self::loQueHay($record, $bodega), 'detalle' => null];
+            })
             ->schema(fn (Producto $record): array => [
                 Select::make('bodega_id')
                     ->label('Bodega')
                     ->options(fn (): array => Bodega::query()->activas()->orderBy('nombre')->pluck('nombre', 'id')->all())
                     ->required()
                     ->live()
+                    // Con otra bodega, cada presentación vuelve a salir con lo que hay en ella.
+                    ->afterStateUpdated(function (mixed $state, Set $set) use ($record): void {
+                        $bodega = self::entero($state);
+                        $set('quedan', $bodega === null ? [] : self::loQueHay($record, $bodega));
+                    })
                     ->visible(Acceso::veTodo()),
                 TextEntry::make('hay')
                     ->label('Hay ahora')
@@ -305,7 +315,7 @@ class Existencias extends Page implements HasTable
 
                         return $bodega === null ? 'Escoja la bodega' : EntradaOBaja::hay($bodega, $record);
                     }),
-                Grid::make(['default' => 2])->schema(self::camposConSigno($record)),
+                Grid::make(['default' => 2])->schema(self::camposDeConteo($record)),
                 TextInput::make('detalle')
                     ->label('Detalle (opcional)')
                     ->placeholder('Ej. cuadre del pasillo 3')
@@ -328,22 +338,29 @@ class Existencias extends Page implements HasTable
                     return;
                 }
 
-                $cambios = [];
+                // Lo vacío no se toca.
+                $quedan = [];
 
-                foreach (is_array($data['cambios'] ?? null) ? $data['cambios'] : [] as $id => $cambio) {
-                    if (is_numeric($id) && is_numeric($cambio) && (int) $cambio !== 0) {
-                        $cambios[(int) $id] = (int) $cambio;
+                foreach (is_array($data['quedan'] ?? null) ? $data['quedan'] : [] as $id => $cantidad) {
+                    if (is_numeric($id) && is_numeric($cantidad)) {
+                        $quedan[(int) $id] = (int) $cantidad;
                     }
                 }
 
                 $antes = EntradaOBaja::hay($bodega, $record);
 
                 try {
-                    app(EntradaOBaja::class)->conteoInterno($bodega, $record, $cambios, is_string($data['detalle'] ?? null) ? $data['detalle'] : null, $usuario);
+                    $cambiaron = app(EntradaOBaja::class)->conteoInterno($bodega, $record, $quedan, is_string($data['detalle'] ?? null) ? $data['detalle'] : null, $usuario);
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();
 
                     $action->halt();
+
+                    return;
+                }
+
+                if ($cambiaron === 0) {
+                    Notification::make()->title('No cambió: ya había eso')->body("{$record->descripcion}: {$antes}.")->info()->send();
 
                     return;
                 }
@@ -477,34 +494,34 @@ class Existencias extends Page implements HasTable
     }
 
     /**
-     * Conteo interno: un campo por presentación con cuánto sube o baja (−2,
-     * +3), con − y + a los lados y, debajo, cuánto hay y cuánto queda.
+     * Conteo interno: un campo por presentación con lo que hay ahora (sale
+     * con lo que había), con − y + a los lados y, debajo, cuánto sube o
+     * baja: "Había 100 · baja 20".
      *
      * @return list<TextInput>
      */
-    private static function camposConSigno(Producto $producto): array
+    private static function camposDeConteo(Producto $producto): array
     {
         $presentaciones = self::presentacionesDe($producto);
         $varias = $producto->presentaciones->count() > 1;
 
         return array_map(function (Presentacion $presentacion) use ($varias): TextInput {
-            $campo = "cambios.{$presentacion->id}";
+            $campo = "quedan.{$presentacion->id}";
 
             return TextInput::make($campo)
                 ->label(self::etiqueta($presentacion, $varias))
-                ->placeholder('0')
                 ->numeric()
                 ->integer()
-                ->minValue(-EntradaOBaja::MAXIMO)
+                ->minValue(0)
                 ->maxValue(EntradaOBaja::MAXIMO)
                 ->live(debounce: 400)
                 ->prefixAction(Action::make('restar')
                     ->icon(Heroicon::Minus)
-                    ->label('Bajar uno')
-                    ->action(fn (Set $set, mixed $state): mixed => $set($campo, self::numero($state) - 1)))
+                    ->label('Uno menos')
+                    ->action(fn (Set $set, mixed $state): mixed => $set($campo, max(0, self::numero($state) - 1))))
                 ->suffixAction(Action::make('sumar')
                     ->icon(Heroicon::Plus)
-                    ->label('Subir uno')
+                    ->label('Uno más')
                     ->action(fn (Set $set, mixed $state): mixed => $set($campo, self::numero($state) + 1)))
                 ->helperText(function (Get $get, mixed $state) use ($presentacion): string {
                     $bodega = self::bodegaDelModal($get('bodega_id'));
@@ -513,11 +530,38 @@ class Existencias extends Page implements HasTable
                         return '';
                     }
 
-                    $hay = Existencia::de($bodega, $presentacion->id);
+                    $habia = Existencia::de($bodega, $presentacion->id);
 
-                    return "Hay {$hay} · quedan ".($hay + self::numero($state));
+                    if (! is_numeric($state)) {
+                        return "Había {$habia} · se queda igual";
+                    }
+
+                    $cambio = (int) $state - $habia;
+
+                    return "Había {$habia} · ".match (true) {
+                        $cambio > 0 => "sube {$cambio}",
+                        $cambio < 0 => 'baja '.(-$cambio),
+                        default     => 'sin cambio',
+                    };
                 });
         }, $presentaciones);
+    }
+
+    /**
+     * Lo que hay de cada presentación del conteo en la bodega, para llenarlo.
+     *
+     * @return array<int, int>
+     */
+    private static function loQueHay(Producto $producto, int $bodegaId): array
+    {
+        $hay = Existencia::porPresentacion($bodegaId, $producto->id);
+        $quedan = [];
+
+        foreach (self::presentacionesDe($producto) as $presentacion) {
+            $quedan[$presentacion->id] = $hay[$presentacion->id] ?? 0;
+        }
+
+        return $quedan;
     }
 
     /**

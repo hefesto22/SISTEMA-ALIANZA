@@ -114,7 +114,7 @@ class ProductosTable
                     ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('existencia', $direction === 'desc' ? 'desc' : 'asc')),
                 ToggleColumn::make('se_vende_aqui')
                     ->label('Se vende aquí')
-                    ->getStateUsing(fn (Producto $record): bool => $record->presentaciones->first()?->seVendeEnBodega ?? true)
+                    ->getStateUsing(fn (Producto $record): bool => $record->presentaciones->first()->seVendeEnBodega ?? true)
                     ->tooltip('Apagado: no sale en la preventa ni en los pedidos de esta bodega.')
                     ->alignCenter()
                     ->visible(fn (mixed $livewire): bool => $verCostos && ProductoResource::bodegaDePrecios($livewire) !== null)
@@ -408,7 +408,7 @@ class ProductosTable
     {
         $base = $producto->presentaciones->first(fn (Presentacion $presentacion): bool => $presentacion->es_base);
 
-        return $base?->margen ?? $producto->margenAplicado();
+        return $base->margen ?? $producto->margenAplicado();
     }
 
     private static function porcentaje(float $margen): string

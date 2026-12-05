@@ -138,15 +138,20 @@ test('administración escoge la bodega de la lista y la del movimiento', functio
         ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(3);
 });
 
-test('conteo interno: mientras se cuadra se sube o se baja lo que hay, sin dejar nada en negativo', function (): void {
+test('conteo interno: cada presentación sale con lo que hay y se deja en lo que hay ahora; se mueve la diferencia', function (): void {
     $this->actingAs($this->encargado);
 
-    // Hay 3 CJ12 y 0 UN: +2 CJ12 y +4 UN; después −4 CJ12.
+    // Hay 3 CJ12 y 0 UN: sale lleno con eso.
     Livewire::test(Existencias::class)
-        ->callTableAction('conteoInterno', $this->jabon, data: ['cambios' => [$this->cj12->id => 2, $this->un->id => 4], 'detalle' => 'pasillo 3'])
+        ->mountTableAction('conteoInterno', $this->jabon)
+        ->assertSchemaStateSet(['quedan.'.$this->un->id => 0, 'quedan.'.$this->cj12->id => 3]);
+
+    // 3 → 5 CJ12 (sube 2) y 0 → 4 UN (sube 4); después 5 → 1 CJ12 (baja 4) y las UN se quedan.
+    Livewire::test(Existencias::class)
+        ->callTableAction('conteoInterno', $this->jabon, data: ['quedan' => [$this->cj12->id => 5, $this->un->id => 4], 'detalle' => 'pasillo 3'])
         ->assertHasNoTableActionErrors()
         ->assertNotified('Conteo interno guardado')
-        ->callTableAction('conteoInterno', $this->jabon, data: ['cambios' => [$this->cj12->id => -4]])
+        ->callTableAction('conteoInterno', $this->jabon, data: ['quedan' => [$this->cj12->id => 1, $this->un->id => 4]])
         ->assertHasNoTableActionErrors()
         ->assertNotified('Conteo interno guardado');
 
@@ -164,12 +169,14 @@ test('conteo interno: mientras se cuadra se sube o se baja lo que hay, sin dejar
             mb_strtoupper('Conteo interno'),
         ]);
 
-    // Bajar más de lo que hay: no se mueve nada (tampoco lo que sí subía).
+    // Lo mismo que ya hay: no se mueve nada.
     Livewire::test(Existencias::class)
-        ->callTableAction('conteoInterno', $this->jabon, data: ['cambios' => [$this->cj12->id => -2, $this->un->id => 1]])
-        ->assertNotified('De JABON BEST hay 1 CJ12 en la bodega: si baja 2, quedaría en -1.');
+        ->callTableAction('conteoInterno', $this->jabon, data: ['quedan' => [$this->cj12->id => 1, $this->un->id => 4]])
+        ->assertNotified('No cambió: ya había eso');
 
-    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([1, 4])
+    expect(MovimientoInventario::query()->where('tipo', TipoMovimiento::ConteoInterno)->count())->toBe(3)
+        ->and(fn () => app(EntradaOBaja::class)->conteoInterno($this->bodega->id, $this->jabon, [$this->cj12->id => -1], null, $this->encargado))
+        ->toThrow(ReglaNegocioException::class, 'debe ser de 0 a 99,999.')
         ->and(fn () => app(EntradaOBaja::class)->conteoInterno($this->bodega->id, $this->jabon, [], null, $this->encargado))
-        ->toThrow(ReglaNegocioException::class, 'Escriba cuánto sube (+) o baja (−) de alguna presentación.');
+        ->toThrow(ReglaNegocioException::class, 'Escriba cuánto hay de alguna presentación.');
 });

@@ -22,13 +22,14 @@ use Illuminate\Support\Facades\DB;
  *    consumo o muestra… Resta de la existencia y no se da de baja más de
  *    lo que hay (si hay más, primero se registra la entrada o el conteo).
  *  - Conteo interno: mientras se cuadra la bodega (antes de empezar a
- *    facturar), sube o baja lo que hay de cada presentación (+3, −2) sin
- *    más motivo que el cuadre. No deja ninguna en negativo.
+ *    facturar), se escribe cuánto hay ahora de cada presentación y se
+ *    mueve la diferencia: si había 100 y hay 80, baja 20; si hay 120,
+ *    sube 20. Sin más motivo que el cuadre; nunca queda en negativo.
  *
  * Se dice cuántas de cada presentación (cajas cerradas y unidades sueltas
  * aparte). Cada una queda en el kárdex como "Entrada sin compra", "Baja" o
- * "Conteo interno", con el motivo (y el detalle) en la nota y el costo de la presentación en
- * esa bodega; el costo no cambia. Todo o nada. Mueve aunque haya stock
+ * "Conteo interno", con el motivo (y el detalle) en la nota y el costo de
+ * la presentación en esa bodega; el costo no cambia. Todo o nada. Mueve aunque haya stock
  * infinito, como los conteos.
  */
 final class EntradaOBaja
@@ -81,19 +82,62 @@ final class EntradaOBaja
     }
 
     /**
-     * Conteo interno: cuánto sube (+) o baja (−) cada presentación.
+     * Conteo interno: cuánto hay ahora de cada presentación; se mueve la
+     * diferencia con lo que había (100 → 80 baja 20; 100 → 120 sube 20).
+     * Las que ya estaban así no se tocan.
      *
-     * @param array<int, int> $cambios [presentacion_id => +3 o −2]
+     * @param array<int, int> $quedan [presentacion_id => cuánto hay ahora]
      *
-     * @return int cuántas presentaciones se movieron
+     * @return int cuántas presentaciones cambiaron (0: ya había eso)
      *
      * @throws ReglaNegocioException
      */
-    public function conteoInterno(int $bodegaId, Producto $producto, array $cambios, ?string $detalle, User $usuario): int
+    public function conteoInterno(int $bodegaId, Producto $producto, array $quedan, ?string $detalle, User $usuario): int
     {
-        $detalle = trim((string) $detalle);
+        $producto->loadMissing('presentaciones.unidadMedida');
+        $presentaciones = $producto->presentaciones->keyBy('id');
+        $contar = [];
 
-        return $this->mover($bodegaId, $producto, $cambios, TipoMovimiento::ConteoInterno, mb_substr('Conteo interno'.($detalle === '' ? '' : ' · '.$detalle), 0, 255), $usuario);
+        foreach ($quedan as $id => $cantidad) {
+            $presentacion = $presentaciones->get($id);
+
+            if (! $presentacion instanceof Presentacion) {
+                throw new ReglaNegocioException("Esa presentación no es de {$producto->descripcion}.");
+            }
+
+            if ($cantidad < 0 || $cantidad > self::MAXIMO) {
+                throw new ReglaNegocioException("Lo que hay de {$presentacion->palabra(2)} de {$producto->descripcion} debe ser de 0 a ".number_format(self::MAXIMO).'.');
+            }
+
+            $presentacion->setRelation('producto', $producto);
+            $contar[$presentacion->id] = [$presentacion, $cantidad];
+        }
+
+        if ($contar === []) {
+            throw new ReglaNegocioException('Escriba cuánto hay de alguna presentación.');
+        }
+
+        $detalle = trim((string) $detalle);
+        $nota = mb_substr('Conteo interno'.($detalle === '' ? '' : ' · '.$detalle), 0, 255);
+
+        // En orden de presentación: dos movimientos al mismo tiempo bloquean en el mismo orden.
+        ksort($contar);
+
+        return DB::transaction(function () use ($bodegaId, $contar, $nota, $usuario): int {
+            $cambiaron = 0;
+
+            foreach ($contar as [$presentacion, $cantidad]) {
+                // Contra lo que hay en este momento (bloqueado): se mueve solo la diferencia.
+                $cambio = $cantidad - MoverExistencia::bloquear($bodegaId, $presentacion)->cantidad;
+
+                if ($cambio !== 0) {
+                    $this->mover->ejecutar($bodegaId, $presentacion, $cambio, TipoMovimiento::ConteoInterno, $usuario, nota: $nota);
+                    $cambiaron++;
+                }
+            }
+
+            return $cambiaron;
+        });
     }
 
     /**
@@ -120,7 +164,7 @@ final class EntradaOBaja
     }
 
     /**
-     * Entrada y baja traen cuántas (de 1 en adelante); el conteo interno, cuánto sube o baja.
+     * Entrada o baja: cuántas de cada presentación (de 1 en adelante).
      *
      * @param array<int, int> $cantidades
      *
@@ -128,7 +172,6 @@ final class EntradaOBaja
      */
     private function mover(int $bodegaId, Producto $producto, array $cantidades, TipoMovimiento $tipo, string $nota, User $usuario): int
     {
-        $interno = $tipo === TipoMovimiento::ConteoInterno;
         $producto->loadMissing('presentaciones.unidadMedida');
         $presentaciones = $producto->presentaciones->keyBy('id');
         $mover = [];
@@ -144,25 +187,17 @@ final class EntradaOBaja
                 throw new ReglaNegocioException("Esa presentación no es de {$producto->descripcion}.");
             }
 
-            if ($interno && abs($cantidad) > self::MAXIMO) {
-                throw new ReglaNegocioException("Lo que sube o baja de {$presentacion->palabra(2)} de {$producto->descripcion} debe ser de hasta ".number_format(self::MAXIMO).'.');
-            }
-
-            if (! $interno && ($cantidad < 0 || $cantidad > self::MAXIMO)) {
+            if ($cantidad < 0 || $cantidad > self::MAXIMO) {
                 throw new ReglaNegocioException("Las {$presentacion->palabra(2)} de {$producto->descripcion} deben ser de 1 a ".number_format(self::MAXIMO).'.');
             }
 
             $presentacion->setRelation('producto', $producto);
-            // Lo que se mueve: la baja resta; el conteo interno trae su signo.
+            // Lo que se mueve: la baja resta.
             $mover[$presentacion->id] = [$presentacion, $tipo === TipoMovimiento::Baja ? -$cantidad : $cantidad];
         }
 
         if ($mover === []) {
-            throw new ReglaNegocioException(match ($tipo) {
-                TipoMovimiento::Baja          => 'Escriba cuántas se dan de baja.',
-                TipoMovimiento::ConteoInterno => 'Escriba cuánto sube (+) o baja (−) de alguna presentación.',
-                default                       => 'Escriba cuántas entran.',
-            });
+            throw new ReglaNegocioException($tipo === TipoMovimiento::Baja ? 'Escriba cuántas se dan de baja.' : 'Escriba cuántas entran.');
         }
 
         // En orden de presentación: dos movimientos al mismo tiempo bloquean en el mismo orden.
@@ -170,14 +205,17 @@ final class EntradaOBaja
 
         return DB::transaction(function () use ($bodegaId, $mover, $tipo, $nota, $usuario, $producto): int {
             foreach ($mover as [$presentacion, $cambio]) {
-                // Lo que sale no deja la presentación en negativo.
+                // La baja no deja la presentación en negativo.
                 if ($cambio < 0) {
                     $hay = MoverExistencia::bloquear($bodegaId, $presentacion)->cantidad;
 
                     if ($hay + $cambio < 0) {
-                        throw new ReglaNegocioException($tipo === TipoMovimiento::Baja
-                            ? sprintf('De %s hay %s en la bodega y se quieren dar de baja %d. Si hay más, primero regístrelo con «Entrada» o «Contar».', $producto->descripcion, $hay.' '.$presentacion->sigla(), -$cambio)
-                            : sprintf('De %s hay %s en la bodega: si baja %d, quedaría en %d.', $producto->descripcion, $hay.' '.$presentacion->sigla(), -$cambio, $hay + $cambio));
+                        throw new ReglaNegocioException(sprintf(
+                            'De %s hay %s en la bodega y se quieren dar de baja %d. Si hay más, primero regístrelo con «Entrada» o «Contar».',
+                            $producto->descripcion,
+                            $hay.' '.$presentacion->sigla(),
+                            -$cambio,
+                        ));
                     }
                 }
 
