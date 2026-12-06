@@ -21,6 +21,10 @@ use Illuminate\Database\Eloquent\Collection;
  *
  *  - Sale todo lo pedido (si las sueltas no alcanzan, se abren solas las
  *    cajas que sobran) y queda Por imprimir.
+ *  - Lo que bodega bajó en un pedido ($cambios, desde el detalle de cada
+ *    pedido en el modal): de esa línea sale eso (nunca más de lo pedido) y
+ *    el pedido va en "incompletos". Si a uno no le queda nada, queda
+ *    pendiente.
  *  - Lo que no se encontró en la bodega al sacarlo ($faltaron): de esa
  *    presentación se reparte lo que sí se encontró (lo que se cobra menos lo
  *    que faltó), del más viejo al más nuevo; a los últimos les sale menos y
@@ -45,8 +49,9 @@ final class ValidarVarios
     /**
      * @param list<int> $ids los que no estén pendientes se saltan
      * @param array<int, array<int, int>> $faltaron [bodega_id => [presentacion_id => cuántas no se encontraron]]
+     * @param array<int, array<int, int>> $cambios [pedido_id => [id de línea => cuánto sale]]
      */
-    public function ejecutar(array $ids, User $usuario, bool $conLoQueHay = true, array $faltaron = []): PedidosValidados
+    public function ejecutar(array $ids, User $usuario, bool $conLoQueHay = true, array $faltaron = [], array $cambios = []): PedidosValidados
     {
         $validados = [];
         $incompletos = [];
@@ -72,6 +77,7 @@ final class ValidarVarios
             }
 
             $sale = isset($quedan[$bodega]) ? self::repartir($lineas, $quedan[$bodega]) : $pidio;
+            $sale = self::conCambios($sale, $cambios[$pedido->id] ?? []);
 
             if (array_sum($sale) === 0) {
                 $pendientes[$numero] = 'No se encontró nada de lo que pidió.';
@@ -188,6 +194,26 @@ final class ValidarVarios
         }
 
         return $quedan;
+    }
+
+    /**
+     * Lo que bodega bajó en el detalle del pedido: de esa línea sale eso, de
+     * 0 a lo que ya iba a salir. Las líneas que no son del pedido se saltan.
+     *
+     * @param array<int, int> $sale [línea => sale]
+     * @param array<int, int> $cambios [línea => cuánto sale]
+     *
+     * @return array<int, int>
+     */
+    private static function conCambios(array $sale, array $cambios): array
+    {
+        foreach ($cambios as $linea => $cuanto) {
+            if (array_key_exists($linea, $sale)) {
+                $sale[$linea] = max(0, min($sale[$linea], $cuanto));
+            }
+        }
+
+        return $sale;
     }
 
     /**

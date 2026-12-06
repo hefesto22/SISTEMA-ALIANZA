@@ -20,7 +20,6 @@ use App\Models\Producto;
 use App\Models\Promocion;
 use App\Models\User;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Repeater;
 use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 
@@ -238,35 +237,66 @@ test('en lo que se saca de la bodega los regalos de las promociones van aparte: 
         ->and($hoja[0]['faltan'][0])->toStartWith('SUAVIZANTE DE PRUEBA (falta');
 });
 
-test('al validar se anota lo que faltó al alistar: a los primeros les sale completo y a los últimos menos', function (): void {
+test('lo que faltó de un producto se reparte: a los primeros les sale completo y a los últimos menos', function (): void {
     // Piden 1 + 2 + 1 = 4 CJ12; al alistar faltaron 2 (se encontraron 2).
     $primero = pendienteParaValidar($this, [[$this->cj12->id, 1], [$this->un->id, 2]], today()->subDay()->toDateString());
     $segundo = pendienteParaValidar($this, [[$this->cj12->id, 2]], today()->toDateString());
     $tercero = pendienteParaValidar($this, [[$this->cj12->id, 1]], today()->toDateString());
 
-    $this->actingAs($this->encargado);
-    $undoRepeaterFake = Repeater::fake();
+    $resultado = app(ValidarVarios::class)->ejecutar(
+        [$primero->id, $segundo->id, $tercero->id],
+        $this->encargado,
+        faltaron: [$this->bodega->id => [$this->cj12->id => 2]],
+    );
 
-    Livewire::test(ListPedidos::class)
-        ->mountAction('validarTodos')
-        ->assertMountedActionModalSee(['¿Faltó algo al alistar?', 'Agregar lo que faltó'])
-        ->setActionData([ValidarVariosAction::FALTARON => [['clave' => "{$this->bodega->id}:{$this->cj12->id}", 'cantidad' => 2]]])
-        ->callMountedAction()
-        ->assertHasNoActionErrors()
-        ->assertNotified('2 pedidos validados: quedan por imprimir');
-
-    $undoRepeaterFake();
-
-    expect([$primero->fresh()?->estado, $segundo->fresh()?->estado, $tercero->fresh()?->estado])
+    expect($resultado->ids())->toBe([$primero->id, $segundo->id])
+        ->and([$primero->fresh()?->estado, $segundo->fresh()?->estado, $tercero->fresh()?->estado])
         ->toBe([EstadoPedido::PorImprimir, EstadoPedido::PorImprimir, EstadoPedido::Pendiente])
         ->and(despachadoDe($primero))->toBe([1, 2])
         ->and(despachadoDe($segundo))->toBe([1])
         ->and(despachadoDe($tercero))->toBe([null])
         ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(1);
+});
+
+test('en el detalle de un pedido se baja lo que no se encontró: sale eso y va en los que no van completos', function (): void {
+    $uno = pendienteParaValidar($this, [[$this->un->id, 2]], today()->toDateString());
+    $dos = pendienteParaValidar($this, [[$this->cj12->id, 1], [$this->un->id, 3]], today()->toDateString());
+    $lineaUn = $dos->items()->where('presentacion_id', $this->un->id)->sole();
+
+    $this->actingAs($this->encargado);
+
+    // De la línea de UN del segundo sale 1 de 3; la de CJ12, completa.
+    Livewire::test(ListPedidos::class)
+        ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
+        ->assertMountedActionModalSee(['Toque un pedido', 'Van con cambios'])
+        ->setActionData([ValidarVariosAction::CAMBIOS => [$dos->id => [$lineaUn->id => 1]]])
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertNotified('2 pedidos validados: quedan por imprimir');
+
+    expect([$uno->fresh()?->estado, $dos->fresh()?->estado])->toBe([EstadoPedido::PorImprimir, EstadoPedido::PorImprimir])
+        ->and(despachadoDe($uno))->toBe([2])
+        ->and(despachadoDe($dos))->toBe([1, 1])
+        ->and([Existencia::de($this->bodega->id, $this->un->id), Existencia::de($this->bodega->id, $this->cj12->id)])->toBe([9, 2]);
+
+    // Todo en 0: queda pendiente. Lo que no es de ese pedido o pasa de lo pedido no cuenta.
+    $tres = pendienteParaValidar($this, [[$this->un->id, 2]], today()->toDateString());
+    $cuatro = pendienteParaValidar($this, [[$this->un->id, 1]], today()->toDateString());
+    $deTres = $tres->items()->sole();
+    $deCuatro = $cuatro->items()->sole();
+
+    $resultado = app(ValidarVarios::class)->ejecutar([$tres->id, $cuatro->id], $this->encargado, cambios: [
+        $tres->id   => [$deTres->id => 0],
+        $cuatro->id => [$deTres->id => 0, $deCuatro->id => 5],
+    ]);
+
+    expect($resultado->ids())->toBe([$cuatro->id])
+        ->and($resultado->pendientes)->toBe([(string) $tres->numero => 'No se encontró nada de lo que pidió.'])
+        ->and(despachadoDe($cuatro))->toBe([1]);
 
     // Lo que llega del modal: lo que no se entiende se salta.
-    expect(ValidarVariosAction::faltaron([ValidarVariosAction::FALTARON => [['clave' => 'x', 'cantidad' => 1], ['clave' => "{$this->bodega->id}:{$this->un->id}", 'cantidad' => '3']]]))
-        ->toBe([$this->bodega->id => [$this->un->id => 3]]);
+    expect(ValidarVariosAction::cambios([ValidarVariosAction::CAMBIOS => ['x' => [1 => 1], 7 => 'no', 8 => [9 => '2', 'y' => 1, 10 => -1]]]))
+        ->toBe([8 => [9 => 2]]);
 });
 
 test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca se queda pendiente', function (): void {

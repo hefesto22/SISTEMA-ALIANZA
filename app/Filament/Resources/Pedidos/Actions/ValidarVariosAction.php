@@ -11,23 +11,19 @@ use App\Domain\Pedidos\ValidarVarios;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
 use App\Filament\Support\Acceso;
+use App\Models\Existencia;
 use App\Models\Pedido;
+use App\Models\PedidoItem;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
-use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Utilities\Get;
-use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
@@ -44,14 +40,16 @@ use Livewire\Component as Livewire;
  *
  * El modal trae la tabla de los pedidos (número, cliente, vendedor, cuántos
  * productos y cuánto), todos marcados de entrada: el que se desmarca se
- * queda pendiente. Arriba dice cuántos van y por cuánto, y el botón
- * "Validar 8 pedidos · L. …". Dice qué no alcanza para todos y, con
- * "controlar existencias", qué hacer con el pedido al que no le alcanza:
- * mandar lo que hay (como trae de entrada el Validar de cada uno) o dejarlo
- * pendiente. En "¿Faltó algo al alistar?" se anota lo que no se encontró en
- * la bodega de cada producto: a los últimos pedidos les sale menos. El aviso dice cuántos quedaron por
- * imprimir (con el botón Imprimir las N), cuáles no van completos y cuáles
- * siguen pendientes.
+ * queda pendiente. Al tocar uno se abre su detalle: cada producto con lo que
+ * pidió, lo que sale, el precio, el subtotal y lo que hay en la bodega; ahí
+ * se baja lo que no se encontró (− / + o No hay) y el pedido va "Con
+ * cambios". Arriba dice cuántos van, por cuánto y cuántos van con cambios,
+ * y el botón "Validar 8 pedidos · L. …". Dice qué no alcanza para todos y,
+ * con "controlar existencias", qué hacer con el pedido al que no le
+ * alcanza: mandar lo que hay (como trae de entrada el Validar de cada uno)
+ * o dejarlo pendiente. El aviso dice cuántos quedaron por imprimir (con el
+ * botón Imprimir las N), cuáles no van completos y cuáles siguen
+ * pendientes.
  */
 final class ValidarVariosAction
 {
@@ -64,8 +62,8 @@ final class ValidarVariosAction
     /** Los pedidos que se marcaron en el modal (de entrada, todos). */
     public const PEDIDOS = 'pedidos';
 
-    /** Lo que faltó al alistar: [{clave: "bodega:presentación", cantidad}]. */
-    public const FALTARON = 'faltaron';
+    /** Lo que se bajó en el detalle de cada pedido: [pedido => [línea => cuánto sale]]. */
+    public const CAMBIOS = 'cambios';
 
     /** Cuántos números (o productos) se nombran; del resto se dice cuántos más. */
     private const NOMBRADOS = 6;
@@ -89,13 +87,13 @@ final class ValidarVariosAction
                 ->color('success')
                 ->icon(Heroicon::OutlinedCheck)
                 ->extraAttributes(['x-bind:disabled' => "(typeof isProcessing !== 'undefined' && isProcessing) || (\$store.validarPedidos?.vacio ?? false)"]))
-            ->fillForm([self::SI_NO_ALCANZA => self::LO_QUE_HAY, self::FALTARON => []]);
+            ->fillForm([self::SI_NO_ALCANZA => self::LO_QUE_HAY, self::CAMBIOS => []]);
     }
 
     /**
-     * La tabla de los pedidos (campoPedidos()), lo que no alcanza para todos
-     * (con "controlar existencias"), qué hacer con el pedido al que no le
-     * alcanza y lo que faltó al alistar.
+     * La tabla de los pedidos con su detalle (campoPedidos(); lo que se baja
+     * en el detalle va en CAMBIOS), lo que no alcanza para todos y, con
+     * "controlar existencias", qué hacer con el pedido al que no le alcanza.
      *
      * @param list<int> $ids
      *
@@ -108,17 +106,10 @@ final class ValidarVariosAction
         $controladas = array_values(array_filter($hoja, fn (array $bodega): bool => ModoInventario::controla($bodega['bodegaId'])));
         $controla = $controladas !== [];
         $faltan = ValidarVarios::noAlcanzanEn($controladas);
-        $productos = HojaDeAlisto::paraAnotar($hoja);
-        $topes = [];
-
-        foreach (HojaDeAlisto::cobrado($hoja) as $bodega => $presentaciones) {
-            foreach ($presentaciones as $presentacion => $cobra) {
-                $topes["{$bodega}:{$presentacion}"] = $cobra;
-            }
-        }
 
         return [
             self::campoPedidos($ids),
+            Hidden::make(self::CAMBIOS),
             Callout::make('No alcanza para todos')
                 ->description(self::nombrar($faltan, ' · ').'. Van del más viejo al más nuevo: a los últimos les toca lo que quede.')
                 ->icon(Heroicon::OutlinedExclamationTriangle)
@@ -138,36 +129,6 @@ final class ValidarVariosAction
                 ->required()
                 ->helperText('Mandar lo que hay: sale lo que alcanza, como trae de entrada el Validar de cada uno, y el aviso dice cuáles no van completos. Dejarlo pendiente: queda para revisarlo uno por uno. Si no hay nada de lo que pidió, queda pendiente.')
                 ->visible($controla),
-            Section::make('¿Faltó algo al alistar?')
-                ->description('Si no encontró un producto en la bodega, anótelo. De ese producto, a los primeros les sale completo y a los últimos menos; lo demás se aparta hoy.')
-                ->compact()
-                ->schema([
-                    Repeater::make(self::FALTARON)
-                        ->hiddenLabel()
-                        ->schema([
-                            Select::make('clave')
-                                ->label('Producto')
-                                ->options($productos)
-                                ->searchable()
-                                ->required()
-                                ->distinct()
-                                ->live()
-                                ->columnSpan(['default' => 1, 'sm' => 3]),
-                            TextInput::make('cantidad')
-                                ->label('Faltó')
-                                ->numeric()
-                                ->integer()
-                                ->minValue(1)
-                                ->maxValue(fn (Get $get): ?int => $topes[(string) $get('clave')] ?? null)
-                                ->required(),
-                        ])
-                        ->columns(['default' => 1, 'sm' => 4])
-                        ->defaultItems(0)
-                        ->addActionLabel('Agregar lo que faltó')
-                        ->addActionAlignment(Alignment::Start)
-                        ->reorderable(false),
-                ])
-                ->visible($productos !== []),
         ];
     }
 
@@ -213,7 +174,7 @@ final class ValidarVariosAction
             array_values(array_map(intval(...), $suyos)),
             $usuario,
             conLoQueHay: ($data[self::SI_NO_ALCANZA] ?? self::LO_QUE_HAY) !== self::DEJARLO,
-            faltaron: self::faltaron($data),
+            cambios: self::cambios($data),
         );
 
         self::avisar($resultado);
@@ -303,8 +264,10 @@ final class ValidarVariosAction
     /**
      * La tabla de los pedidos, del más viejo al más nuevo (el orden en que se
      * validan): número, cliente, vendedor, cuántos productos y cuánto. De
-     * entrada van todos marcados. La dibuja y la cuenta
-     * filament/pedidos/validar-varios-lista.
+     * entrada van todos marcados. Cada uno trae su detalle: sus líneas (lo
+     * que pidió, el precio de la unidad con ISV y descuento, y lo que hay en
+     * la bodega, si no es de stock infinito) y sus regalos. La dibuja y la
+     * cuenta filament/pedidos/validar-varios-lista.
      *
      * @param list<int> $ids
      */
@@ -313,27 +276,52 @@ final class ValidarVariosAction
         $pedidos = Pedido::query()
             ->whereKey($ids)
             ->where('estado', EstadoPedido::Pendiente)
-            ->with(['cliente', 'vendedor'])
-            ->withCount(['items' => fn (Builder $items): Builder => $items->where('bonificacion', false)])
+            ->with(['cliente', 'vendedor', 'items.producto', 'items.presentacion.unidadMedida'])
             ->orderBy('fecha')
             ->orderBy('id')
             ->get();
         $variosDias = $pedidos->map(fn (Pedido $pedido): string => $pedido->fecha->toDateString())->unique()->count() > 1;
+        $hay = self::existencias($pedidos);
         $lista = [];
 
         foreach ($pedidos as $pedido) {
             $numero = $pedido->numero ?? '#'.$pedido->id;
             $cliente = $pedido->cliente->nombre;
             $vendedor = $pedido->vendedor->name;
+            $lineas = [];
+            $regalos = [];
+
+            foreach ($pedido->items->sortBy('id') as $item) {
+                $sigla = $item->presentacion->sigla();
+                $pide = $item->cantidadFacturable();
+
+                if ($item->bonificacion) {
+                    $regalos[] = "{$pide} {$sigla} · {$item->producto->descripcion}";
+
+                    continue;
+                }
+
+                $lineas[] = [
+                    'id'       => $item->id,
+                    'producto' => $item->producto->descripcion,
+                    'sigla'    => $sigla,
+                    'pide'     => $pide,
+                    'unitario' => $pide > 0 ? round($item->total / $pide, 4) : 0.0,
+                    'hay'      => isset($hay[$pedido->bodega_id]) ? ($hay[$pedido->bodega_id][$item->presentacion_id] ?? 0) : null,
+                ];
+            }
+
             $lista[] = [
                 'id'        => $pedido->id,
                 'numero'    => $numero,
                 'cliente'   => $cliente,
                 'vendedor'  => $vendedor,
-                'productos' => (int) $pedido->getAttribute('items_count'),
+                'productos' => count($lineas),
                 'total'     => round($pedido->total, 2),
                 'fecha'     => $variosDias ? $pedido->fecha->format('d/m/Y') : null,
                 'buscar'    => Str::lower(Str::ascii("{$numero} {$cliente} {$vendedor}")),
+                'lineas'    => $lineas,
+                'regalos'   => $regalos,
             ];
         }
 
@@ -341,7 +329,7 @@ final class ValidarVariosAction
 
         return ViewField::make(self::PEDIDOS)
             ->view('filament.pedidos.validar-varios-lista')
-            ->viewData(['pedidos' => $lista])
+            ->viewData(['pedidos' => $lista, 'cambiosPath' => self::CAMBIOS])
             ->hiddenLabel()
             ->afterStateHydrated(function (ViewField $component, mixed $state) use ($todos): void {
                 // De entrada van todos.
@@ -351,6 +339,34 @@ final class ValidarVariosAction
             })
             ->required()
             ->validationMessages(['required' => 'Marque al menos un pedido.']);
+    }
+
+    /**
+     * Lo que hay en la bodega de lo que llevan esos pedidos: [bodega =>
+     * [presentación => cuántas]]. Las bodegas de stock infinito no van.
+     *
+     * @param Collection<int, Pedido> $pedidos
+     *
+     * @return array<int, array<int, int>>
+     */
+    private static function existencias(Collection $pedidos): array
+    {
+        $bodegas = array_values(array_filter(
+            array_unique(array_map(fn (Pedido $pedido): int => $pedido->bodega_id, $pedidos->all())),
+            fn (int $bodega): bool => ! ModoInventario::stockInfinito($bodega),
+        ));
+        $presentaciones = $pedidos->flatMap(fn (Pedido $pedido): array => array_map(fn (PedidoItem $item): int => $item->presentacion_id, $pedido->items->all()))->unique()->values()->all();
+        $hay = array_fill_keys($bodegas, []);
+
+        if ($bodegas === [] || $presentaciones === []) {
+            return $hay;
+        }
+
+        foreach (Existencia::query()->whereIn('bodega_id', $bodegas)->whereIn('presentacion_id', $presentaciones)->get() as $existencia) {
+            $hay[$existencia->bodega_id][$existencia->presentacion_id] = $existencia->cantidad;
+        }
+
+        return $hay;
     }
 
     /**
@@ -374,32 +390,31 @@ final class ValidarVariosAction
     }
 
     /**
-     * Lo que faltó al alistar, del modal: [bodega => [presentación => cuántas]].
+     * Lo que se bajó en el detalle de cada pedido, del modal: [pedido =>
+     * [línea => cuánto sale]]. Lo que no se entiende se salta; que la línea
+     * sea del pedido y no pase de lo pedido lo revisa ValidarVarios.
      *
      * @param array<string, mixed> $data
      *
      * @return array<int, array<int, int>>
      */
-    public static function faltaron(array $data): array
+    public static function cambios(array $data): array
     {
-        $faltaron = [];
+        $cambios = [];
 
-        foreach ((array) ($data[self::FALTARON] ?? []) as $fila) {
-            if (! is_array($fila) || ! is_string($fila['clave'] ?? null) || ! is_numeric($fila['cantidad'] ?? null)) {
+        foreach ((array) ($data[self::CAMBIOS] ?? []) as $pedido => $lineas) {
+            if (! is_numeric($pedido) || ! is_array($lineas)) {
                 continue;
             }
 
-            $partes = explode(':', $fila['clave']);
-            $bodega = (int) ($partes[0] ?? 0);
-            $presentacion = (int) ($partes[1] ?? 0);
-            $cantidad = (int) $fila['cantidad'];
-
-            if ($bodega > 0 && $presentacion > 0 && $cantidad > 0) {
-                $faltaron[$bodega][$presentacion] = ($faltaron[$bodega][$presentacion] ?? 0) + $cantidad;
+            foreach ($lineas as $linea => $cuanto) {
+                if (is_numeric($linea) && is_numeric($cuanto) && (int) $cuanto >= 0) {
+                    $cambios[(int) $pedido][(int) $linea] = (int) $cuanto;
+                }
             }
         }
 
-        return $faltaron;
+        return $cambios;
     }
 
     /**
