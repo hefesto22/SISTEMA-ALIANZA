@@ -14,6 +14,7 @@ use App\Filament\Support\Acceso;
 use App\Models\Pedido;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -24,6 +25,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component as Livewire;
@@ -36,7 +38,9 @@ use Livewire\Component as Livewire;
  *  - "Validar todos" de la pestaña Pendiente, con los filtros y la búsqueda.
  *  - "Validar seleccionados", los marcados en "Uno por uno" (seleccionados()).
  *
- * El modal dice cuántos son y por cuánto, qué no alcanza para todos y, con
+ * El modal trae la lista de los pedidos (número, cliente, cuánto, cuántos
+ * productos y vendedor), todos marcados de entrada: el que se desmarca se
+ * queda pendiente. Dice cuántos son y por cuánto, qué no alcanza para todos y, con
  * "controlar existencias", qué hacer con el pedido al que no le alcanza:
  * mandar lo que hay (como trae de entrada el Validar de cada uno) o dejarlo
  * pendiente. En "¿Faltó algo al alistar?" se anota lo que no se encontró en
@@ -51,6 +55,9 @@ final class ValidarVariosAction
     public const LO_QUE_HAY = 'lo_que_hay';
 
     public const DEJARLO = 'dejarlo';
+
+    /** Los pedidos que se marcaron en el modal (de entrada, todos). */
+    public const PEDIDOS = 'pedidos';
 
     /** Lo que faltó al alistar: [{clave: "bodega:presentación", cantidad}]. */
     public const FALTARON = 'faltaron';
@@ -73,8 +80,9 @@ final class ValidarVariosAction
     }
 
     /**
-     * Lo que no alcanza para todos (con "controlar existencias"), qué hacer
-     * con el pedido al que no le alcanza y lo que faltó al alistar.
+     * La lista de los pedidos (campoPedidos()), lo que no alcanza para todos
+     * (con "controlar existencias"), qué hacer con el pedido al que no le
+     * alcanza y lo que faltó al alistar.
      *
      * @param list<int> $ids
      *
@@ -97,6 +105,7 @@ final class ValidarVariosAction
         }
 
         return [
+            self::campoPedidos($ids),
             Callout::make('No alcanza para todos')
                 ->description(self::nombrar($faltan, ' · ').'. Van del más viejo al más nuevo: a los últimos les toca lo que quede.')
                 ->icon(Heroicon::OutlinedExclamationTriangle)
@@ -156,6 +165,7 @@ final class ValidarVariosAction
         $total = (float) (clone $pedidos)->sum('total');
 
         return ($cuantos === 1 ? 'Es 1 pedido por ' : "Son {$cuantos} pedidos por ").lempiras($total).'. '
+            .($cuantos > 1 ? 'Abajo están todos, marcados: quítele la marca al que no va a validar ahora y se queda pendiente. ' : '')
             .'Sale todo lo pedido de cada uno, del más viejo al más nuevo: se descuenta de la bodega y quedan Validados. '
             .'Para cambiar algo de uno, valídelo uno por uno.';
     }
@@ -171,6 +181,14 @@ final class ValidarVariosAction
         $usuario = Acceso::usuario();
 
         if ($usuario === null) {
+            return;
+        }
+
+        $ids = self::marcados($data, $ids);
+
+        if ($ids === []) {
+            Notification::make()->title('Marque al menos un pedido')->warning()->send();
+
             return;
         }
 
@@ -279,6 +297,89 @@ final class ValidarVariosAction
         }
 
         $aviso->send();
+    }
+
+    /**
+     * La lista de los pedidos, del más viejo al más nuevo (el orden en que se
+     * validan): "PED-00012 · CLIENTE" y debajo "L. 2,429.15 · 12 productos ·
+     * VENDEDOR". De entrada van todos marcados; arriba dice cuántos van y
+     * por cuánto.
+     *
+     * @param list<int> $ids
+     */
+    private static function campoPedidos(array $ids): CheckboxList
+    {
+        $pedidos = Pedido::query()
+            ->whereKey($ids)
+            ->where('estado', EstadoPedido::Pendiente)
+            ->with(['cliente', 'vendedor'])
+            ->withCount(['items' => fn (Builder $items): Builder => $items->where('bonificacion', false)])
+            ->orderBy('fecha')
+            ->orderBy('id')
+            ->get();
+        $variosDias = $pedidos->map(fn (Pedido $pedido): string => $pedido->fecha->toDateString())->unique()->count() > 1;
+        $opciones = [];
+        $descripciones = [];
+        $totales = [];
+
+        foreach ($pedidos as $pedido) {
+            $productos = (int) $pedido->getAttribute('items_count');
+            $opciones[$pedido->id] = ($pedido->numero ?? '#'.$pedido->id).' · '.$pedido->cliente->nombre;
+            $descripciones[$pedido->id] = implode(' · ', array_filter([
+                lempiras($pedido->total),
+                $productos === 1 ? '1 producto' : "{$productos} productos",
+                $pedido->vendedor->name,
+                $variosDias ? $pedido->fecha->format('d/m/Y') : null,
+            ]));
+            $totales[$pedido->id] = $pedido->total;
+        }
+
+        $todos = array_keys($opciones);
+
+        return CheckboxList::make(self::PEDIDOS)
+            ->label(function (Get $get) use ($totales, $todos): string {
+                $marcados = self::marcados([self::PEDIDOS => $get(self::PEDIDOS)], $todos);
+                $suma = array_sum(array_intersect_key($totales, array_flip($marcados)));
+
+                return 'Pedidos a validar: '.count($marcados).' de '.count($todos).' · '.lempiras($suma);
+            })
+            ->options($opciones)
+            ->descriptions($descripciones)
+            ->afterStateHydrated(function (CheckboxList $component, mixed $state) use ($todos): void {
+                // De entrada van todos.
+                if (! is_array($state) || $state === []) {
+                    $component->state($todos);
+                }
+            })
+            ->bulkToggleable()
+            ->searchable(count($todos) > 6)
+            ->searchPrompt('Buscar por número, cliente o vendedor')
+            ->columns(['default' => 1, 'sm' => 2])
+            ->extraAttributes(['style' => 'max-height: 22rem; overflow-y: auto;'])
+            ->helperText('Van del más viejo al más nuevo. El que no se marca se queda pendiente. Para ver lo que lleva uno, use Ver en el cuadro o Uno por uno.')
+            ->required()
+            ->validationMessages(['required' => 'Marque al menos un pedido.'])
+            ->live(debounce: 400);
+    }
+
+    /**
+     * De $ids, los que se marcaron en el modal. Si el modal no trae la lista,
+     * van todos.
+     *
+     * @param array<string, mixed> $data
+     * @param list<int> $ids
+     *
+     * @return list<int>
+     */
+    public static function marcados(array $data, array $ids): array
+    {
+        if (! array_key_exists(self::PEDIDOS, $data)) {
+            return $ids;
+        }
+
+        $marcados = array_map(intval(...), array_filter((array) $data[self::PEDIDOS], is_numeric(...)));
+
+        return array_values(array_intersect($ids, $marcados));
     }
 
     /**

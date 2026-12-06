@@ -268,3 +268,37 @@ test('al validar se anota lo que faltó al alistar: a los primeros les sale comp
     expect(ValidarVariosAction::faltaron([ValidarVariosAction::FALTARON => [['clave' => 'x', 'cantidad' => 1], ['clave' => "{$this->bodega->id}:{$this->un->id}", 'cantidad' => '3']]]))
         ->toBe([$this->bodega->id => [$this->un->id => 3]]);
 });
+
+test('el modal trae la lista de los pedidos, todos marcados: el que se desmarca se queda pendiente', function (): void {
+    $uno = pendienteParaValidar($this, [[$this->un->id, 1]], today()->toDateString());
+    $dos = pendienteParaValidar($this, [[$this->un->id, 2]], today()->toDateString());
+    $tres = pendienteParaValidar($this, [[$this->cj12->id, 1], [$this->un->id, 3]], today()->toDateString());
+
+    $this->actingAs($this->encargado);
+
+    // De entrada van los 3; se quita el segundo.
+    Livewire::test(ListPedidos::class)
+        ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
+        ->assertMountedActionModalSee([(string) $uno->numero, (string) $dos->numero, (string) $tres->numero, 'Pedidos a validar: 3 de 3', '2 productos', 'quítele la marca'])
+        ->setActionData([ValidarVariosAction::PEDIDOS => [$uno->id, $tres->id]])
+        ->assertMountedActionModalSee('Pedidos a validar: 2 de 3')
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertNotified('2 pedidos validados: quedan por imprimir');
+
+    expect([$uno->fresh()?->estado, $dos->fresh()?->estado, $tres->fresh()?->estado])
+        ->toBe([EstadoPedido::PorImprimir, EstadoPedido::Pendiente, EstadoPedido::PorImprimir])
+        ->and(despachadoDe($dos))->toBe([null]);
+
+    // Sin ninguno marcado no se valida nada.
+    Livewire::test(ListPedidos::class)
+        ->mountAction('validarManifiesto', ['manifiesto' => $dos->manifiesto_id])
+        ->setActionData([ValidarVariosAction::PEDIDOS => []])
+        ->callMountedAction()
+        ->assertHasActionErrors([ValidarVariosAction::PEDIDOS => 'required']);
+
+    expect($dos->fresh()?->estado)->toBe(EstadoPedido::Pendiente)
+        // Lo que llega del modal: solo los de la lista; sin lista, van todos.
+        ->and(ValidarVariosAction::marcados([ValidarVariosAction::PEDIDOS => [(string) $dos->id, 'x', 999999]], [$uno->id, $dos->id]))->toBe([$dos->id])
+        ->and(ValidarVariosAction::marcados([], [$uno->id, $dos->id]))->toBe([$uno->id, $dos->id]);
+});
