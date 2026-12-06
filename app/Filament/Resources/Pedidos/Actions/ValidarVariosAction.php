@@ -14,20 +14,24 @@ use App\Filament\Support\Acceso;
 use App\Models\Pedido;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
-use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
+use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use Livewire\Component as Livewire;
 
 /**
@@ -38,9 +42,10 @@ use Livewire\Component as Livewire;
  *  - "Validar todos" de la pestaña Pendiente, con los filtros y la búsqueda.
  *  - "Validar seleccionados", los marcados en "Uno por uno" (seleccionados()).
  *
- * El modal trae la lista de los pedidos (número, cliente, cuánto, cuántos
- * productos y vendedor), todos marcados de entrada: el que se desmarca se
- * queda pendiente. Dice cuántos son y por cuánto, qué no alcanza para todos y, con
+ * El modal trae la tabla de los pedidos (número, cliente, vendedor, cuántos
+ * productos y cuánto), todos marcados de entrada: el que se desmarca se
+ * queda pendiente. Arriba dice cuántos van y por cuánto, y el botón
+ * "Validar 8 pedidos · L. …". Dice qué no alcanza para todos y, con
  * "controlar existencias", qué hacer con el pedido al que no le alcanza:
  * mandar lo que hay (como trae de entrada el Validar de cada uno) o dejarlo
  * pendiente. En "¿Faltó algo al alistar?" se anota lo que no se encontró en
@@ -66,21 +71,29 @@ final class ValidarVariosAction
     private const NOMBRADOS = 6;
 
     /**
-     * Lo de todos los modales; quien lo usa pone el título, el schema
-     * (schema()), la descripción (descripcion()) y la acción (ejecutar()).
+     * Lo de todos los modales; quien lo usa pone el título, la descripción,
+     * el schema (schema()) y la acción (ejecutar()). El botón Validar, en
+     * verde, dice cuántos van y por cuánto (lo cuenta la tabla de los
+     * pedidos, filament/pedidos/validar-varios-lista) y sin ninguno marcado
+     * no se puede.
      */
     public static function modal(Action $action): Action
     {
         return $action
             ->modalIcon(Heroicon::OutlinedClipboardDocumentCheck)
             ->modalIconColor('success')
-            ->modalWidth(Width::TwoExtraLarge)
+            ->modalWidth(Width::FourExtraLarge)
             ->modalSubmitActionLabel('Validar')
+            ->modalSubmitAction(fn (Action $action): Action => $action
+                ->label(new HtmlString('<span x-data x-text="$store.validarPedidos?.boton ?? \'Validar\'">Validar</span>'))
+                ->color('success')
+                ->icon(Heroicon::OutlinedCheck)
+                ->extraAttributes(['x-bind:disabled' => "(typeof isProcessing !== 'undefined' && isProcessing) || (\$store.validarPedidos?.vacio ?? false)"]))
             ->fillForm([self::SI_NO_ALCANZA => self::LO_QUE_HAY, self::FALTARON => []]);
     }
 
     /**
-     * La lista de los pedidos (campoPedidos()), lo que no alcanza para todos
+     * La tabla de los pedidos (campoPedidos()), lo que no alcanza para todos
      * (con "controlar existencias"), qué hacer con el pedido al que no le
      * alcanza y lo que faltó al alistar.
      *
@@ -125,49 +138,37 @@ final class ValidarVariosAction
                 ->required()
                 ->helperText('Mandar lo que hay: sale lo que alcanza, como trae de entrada el Validar de cada uno, y el aviso dice cuáles no van completos. Dejarlo pendiente: queda para revisarlo uno por uno. Si no hay nada de lo que pidió, queda pendiente.')
                 ->visible($controla),
-            Repeater::make(self::FALTARON)
-                ->label('¿Faltó algo al alistar?')
-                ->helperText('Lo que no encontró en la bodega al sacarlo. De ese producto, a los primeros pedidos les sale completo y a los últimos menos; lo demás se aparta hoy.')
+            Section::make('¿Faltó algo al alistar?')
+                ->description('Si no encontró un producto en la bodega, anótelo. De ese producto, a los primeros les sale completo y a los últimos menos; lo demás se aparta hoy.')
+                ->compact()
                 ->schema([
-                    Select::make('clave')
-                        ->label('Producto')
-                        ->options($productos)
-                        ->searchable()
-                        ->required()
-                        ->distinct()
-                        ->live()
-                        ->columnSpan(['default' => 1, 'sm' => 3]),
-                    TextInput::make('cantidad')
-                        ->label('Faltó')
-                        ->numeric()
-                        ->integer()
-                        ->minValue(1)
-                        ->maxValue(fn (Get $get): ?int => $topes[(string) $get('clave')] ?? null)
-                        ->required(),
+                    Repeater::make(self::FALTARON)
+                        ->hiddenLabel()
+                        ->schema([
+                            Select::make('clave')
+                                ->label('Producto')
+                                ->options($productos)
+                                ->searchable()
+                                ->required()
+                                ->distinct()
+                                ->live()
+                                ->columnSpan(['default' => 1, 'sm' => 3]),
+                            TextInput::make('cantidad')
+                                ->label('Faltó')
+                                ->numeric()
+                                ->integer()
+                                ->minValue(1)
+                                ->maxValue(fn (Get $get): ?int => $topes[(string) $get('clave')] ?? null)
+                                ->required(),
+                        ])
+                        ->columns(['default' => 1, 'sm' => 4])
+                        ->defaultItems(0)
+                        ->addActionLabel('Agregar lo que faltó')
+                        ->addActionAlignment(Alignment::Start)
+                        ->reorderable(false),
                 ])
-                ->columns(['default' => 1, 'sm' => 4])
-                ->defaultItems(0)
-                ->addActionLabel('Agregar lo que faltó')
-                ->reorderable(false)
                 ->visible($productos !== []),
         ];
-    }
-
-    /**
-     * "Son 45 pedidos por L 52,300.00. Sale todo lo pedido de cada uno…".
-     *
-     * @param list<int> $ids
-     */
-    public static function descripcion(array $ids): string
-    {
-        $pedidos = Pedido::query()->whereKey($ids)->where('estado', EstadoPedido::Pendiente);
-        $cuantos = (clone $pedidos)->count();
-        $total = (float) (clone $pedidos)->sum('total');
-
-        return ($cuantos === 1 ? 'Es 1 pedido por ' : "Son {$cuantos} pedidos por ").lempiras($total).'. '
-            .($cuantos > 1 ? 'Abajo están todos, marcados: quítele la marca al que no va a validar ahora y se queda pendiente. ' : '')
-            .'Sale todo lo pedido de cada uno, del más viejo al más nuevo: se descuenta de la bodega y quedan Validados. '
-            .'Para cambiar algo de uno, valídelo uno por uno.';
     }
 
     /**
@@ -230,7 +231,7 @@ final class ValidarVariosAction
             ->visible(fn (Livewire $livewire): bool => Acceso::puede('Validar:Pedido')
                 && data_get($livewire, 'activeTab') === EstadoPedido::Pendiente->value)
             ->modalHeading(fn (Collection $records): string => $records->count() === 1 ? 'Validar el pedido marcado' : 'Validar los '.$records->count().' pedidos marcados')
-            ->modalDescription(fn (Collection $records): string => self::descripcion(self::idsDe($records)))
+            ->modalDescription('Los que marcó en «Uno por uno».')
             ->schema(fn (Collection $records): array => self::schema(self::idsDe($records)))
             ->action(function (array $data, Collection $records): void {
                 self::ejecutar(self::idsDe($records), $data);
@@ -300,14 +301,14 @@ final class ValidarVariosAction
     }
 
     /**
-     * La lista de los pedidos, del más viejo al más nuevo (el orden en que se
-     * validan): "PED-00012 · CLIENTE" y debajo "L. 2,429.15 · 12 productos ·
-     * VENDEDOR". De entrada van todos marcados; arriba dice cuántos van y
-     * por cuánto.
+     * La tabla de los pedidos, del más viejo al más nuevo (el orden en que se
+     * validan): número, cliente, vendedor, cuántos productos y cuánto. De
+     * entrada van todos marcados. La dibuja y la cuenta
+     * filament/pedidos/validar-varios-lista.
      *
      * @param list<int> $ids
      */
-    private static function campoPedidos(array $ids): CheckboxList
+    private static function campoPedidos(array $ids): ViewField
     {
         $pedidos = Pedido::query()
             ->whereKey($ids)
@@ -318,48 +319,38 @@ final class ValidarVariosAction
             ->orderBy('id')
             ->get();
         $variosDias = $pedidos->map(fn (Pedido $pedido): string => $pedido->fecha->toDateString())->unique()->count() > 1;
-        $opciones = [];
-        $descripciones = [];
-        $totales = [];
+        $lista = [];
 
         foreach ($pedidos as $pedido) {
-            $productos = (int) $pedido->getAttribute('items_count');
-            $opciones[$pedido->id] = ($pedido->numero ?? '#'.$pedido->id).' · '.$pedido->cliente->nombre;
-            $descripciones[$pedido->id] = implode(' · ', array_filter([
-                lempiras($pedido->total),
-                $productos === 1 ? '1 producto' : "{$productos} productos",
-                $pedido->vendedor->name,
-                $variosDias ? $pedido->fecha->format('d/m/Y') : null,
-            ]));
-            $totales[$pedido->id] = $pedido->total;
+            $numero = $pedido->numero ?? '#'.$pedido->id;
+            $cliente = $pedido->cliente->nombre;
+            $vendedor = $pedido->vendedor->name;
+            $lista[] = [
+                'id'        => $pedido->id,
+                'numero'    => $numero,
+                'cliente'   => $cliente,
+                'vendedor'  => $vendedor,
+                'productos' => (int) $pedido->getAttribute('items_count'),
+                'total'     => round($pedido->total, 2),
+                'fecha'     => $variosDias ? $pedido->fecha->format('d/m/Y') : null,
+                'buscar'    => Str::lower(Str::ascii("{$numero} {$cliente} {$vendedor}")),
+            ];
         }
 
-        $todos = array_keys($opciones);
+        $todos = array_column($lista, 'id');
 
-        return CheckboxList::make(self::PEDIDOS)
-            ->label(function (Get $get) use ($totales, $todos): string {
-                $marcados = self::marcados([self::PEDIDOS => $get(self::PEDIDOS)], $todos);
-                $suma = array_sum(array_intersect_key($totales, array_flip($marcados)));
-
-                return 'Pedidos a validar: '.count($marcados).' de '.count($todos).' · '.lempiras($suma);
-            })
-            ->options($opciones)
-            ->descriptions($descripciones)
-            ->afterStateHydrated(function (CheckboxList $component, mixed $state) use ($todos): void {
+        return ViewField::make(self::PEDIDOS)
+            ->view('filament.pedidos.validar-varios-lista')
+            ->viewData(['pedidos' => $lista])
+            ->hiddenLabel()
+            ->afterStateHydrated(function (ViewField $component, mixed $state) use ($todos): void {
                 // De entrada van todos.
                 if (! is_array($state) || $state === []) {
                     $component->state($todos);
                 }
             })
-            ->bulkToggleable()
-            ->searchable(count($todos) > 6)
-            ->searchPrompt('Buscar por número, cliente o vendedor')
-            ->columns(['default' => 1, 'sm' => 2])
-            ->extraAttributes(['style' => 'max-height: 22rem; overflow-y: auto;'])
-            ->helperText('Van del más viejo al más nuevo. El que no se marca se queda pendiente. Para ver lo que lleva uno, use Ver en el cuadro o Uno por uno.')
             ->required()
-            ->validationMessages(['required' => 'Marque al menos un pedido.'])
-            ->live(debounce: 400);
+            ->validationMessages(['required' => 'Marque al menos un pedido.']);
     }
 
     /**

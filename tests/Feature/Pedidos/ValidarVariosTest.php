@@ -101,7 +101,7 @@ test('los pendientes se ven por manifiesto y "Validar los N" valida todos los de
         ->assertSee('Validar los 2')
         ->assertActionVisible('validarTodos')
         ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee(['Validar los 2 pedidos', 'Son 2 pedidos por'])
+        ->assertMountedActionModalSee(['Validar pedidos · '.$uno->manifiesto?->codigo, 'Marque los pedidos que ya están alistados', '2 de 2'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified('2 pedidos validados: quedan por imprimir');
@@ -269,7 +269,7 @@ test('al validar se anota lo que faltó al alistar: a los primeros les sale comp
         ->toBe([$this->bodega->id => [$this->un->id => 3]]);
 });
 
-test('el modal trae la lista de los pedidos, todos marcados: el que se desmarca se queda pendiente', function (): void {
+test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca se queda pendiente', function (): void {
     $uno = pendienteParaValidar($this, [[$this->un->id, 1]], today()->toDateString());
     $dos = pendienteParaValidar($this, [[$this->un->id, 2]], today()->toDateString());
     $tres = pendienteParaValidar($this, [[$this->cj12->id, 1], [$this->un->id, 3]], today()->toDateString());
@@ -279,9 +279,9 @@ test('el modal trae la lista de los pedidos, todos marcados: el que se desmarca 
     // De entrada van los 3; se quita el segundo.
     Livewire::test(ListPedidos::class)
         ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee([(string) $uno->numero, (string) $dos->numero, (string) $tres->numero, 'Pedidos a validar: 3 de 3', '2 productos', 'quítele la marca'])
+        ->assertMountedActionModalSee([(string) $uno->numero, (string) $dos->numero, (string) $tres->numero, 'Pedidos marcados', '3 de 3', 'Ninguno', 'Marcar todos', 'Quitar todos'])
         ->setActionData([ValidarVariosAction::PEDIDOS => [$uno->id, $tres->id]])
-        ->assertMountedActionModalSee('Pedidos a validar: 2 de 3')
+        ->assertMountedActionModalSee(['2 de 3', '2 pedidos · 3 productos'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified('2 pedidos validados: quedan por imprimir');

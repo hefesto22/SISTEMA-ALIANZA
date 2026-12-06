@@ -151,7 +151,7 @@ class ListPedidos extends ListRecords
                 ->icon(Heroicon::OutlinedClipboardDocumentCheck)
                 ->color('success')
                 ->modalHeading(fn (): string => 'Validar los '.count($this->idsPendientes()).' pendientes')
-                ->modalDescription(fn (): string => ValidarVariosAction::descripcion($this->idsPendientes()).' Van los que se ven, con los filtros y la búsqueda que tiene puestos.')
+                ->modalDescription('Van los que se ven, con los filtros y la búsqueda que tiene puestos.')
                 ->schema(fn (): array => ValidarVariosAction::schema($this->idsPendientes()))
                 ->action(function (array $data): void {
                     ValidarVariosAction::ejecutar($this->idsPendientes(), $data);
@@ -290,7 +290,7 @@ class ListPedidos extends ListRecords
         return ValidarVariosAction::modal(Action::make('validarManifiesto'))
             ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
             ->modalHeading(fn (array $arguments): string => $this->tituloDeValidar($arguments))
-            ->modalDescription(fn (array $arguments): string => ValidarVariosAction::descripcion($this->pendientesDelManifiesto($arguments)))
+            ->modalDescription(fn (array $arguments): string => $this->subtituloDeValidar($arguments))
             ->schema(fn (array $arguments): array => ValidarVariosAction::schema($this->pendientesDelManifiesto($arguments)))
             ->action(function (array $data, array $arguments): void {
                 ValidarVariosAction::ejecutar($this->pendientesDelManifiesto($arguments), $data);
@@ -822,16 +822,33 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Validar los 45 pedidos · MAN-COP-00012 · jueves 26 de noviembre de
-     * 2026" (y la bodega, para administración).
+     * "Validar pedidos · MAN-COP-00012".
      *
      * @param array<string, mixed> $arguments
      */
     private function tituloDeValidar(array $arguments): string
     {
-        $cuantos = count($this->pendientesDelManifiesto($arguments));
+        $manifiesto = $this->manifiesto($arguments);
 
-        return ($cuantos === 1 ? 'Validar el pedido' : "Validar los {$cuantos} pedidos").$this->delManifiesto($arguments);
+        return 'Validar pedidos'.($manifiesto !== null ? ' · '.$manifiesto->codigo : '');
+    }
+
+    /**
+     * Debajo del título: "Jueves 26 de noviembre de 2026 · Santa Rosa de Copán".
+     *
+     * @param array<string, mixed> $arguments
+     */
+    private function subtituloDeValidar(array $arguments): string
+    {
+        $manifiesto = $this->manifiesto($arguments);
+
+        if ($manifiesto === null) {
+            return '';
+        }
+
+        $fecha = ResumenDelDia::fechaLarga($manifiesto->fecha->toDateString());
+
+        return mb_strtoupper(mb_substr($fecha, 0, 1)).mb_substr($fecha, 1).' · '.$manifiesto->bodega->nombre;
     }
 
     /**
