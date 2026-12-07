@@ -600,6 +600,20 @@ test('en la LX-350 la factura sale en texto para QZ Tray: lo mismo en pantalla y
         ->and(count($paginas[0]))->toBeLessThanOrEqual(42)
         ->and(max(0, ...array_map(strlen(...), $paginas[0])))->toBeLessThanOrEqual(92);
 
+    // Por partes: el negocio cierra con la raya del establecimiento y el cliente abre con la suya.
+    // Los importes van alineados ("L." en una columna, los montos por el punto), con una raya encima del TOTAL.
+    $texto = implode("\n", $paginas[0]);
+    $importes = array_values(array_filter($paginas[0], fn (string $linea): bool => preg_match('/(Importe [A-Za-z0-9% ]+|Sub Total|Descuento|I\.S\.V\. 1[58]%|TOTAL): +L\./', $linea) === 1));
+
+    expect($texto)->toMatch('/=+ Establecimiento: [^\n]+ =+/')
+        ->toMatch('/-+ Cliente -+/')
+        ->toContain('FACTURA No. '.$factura->numero)
+        ->toContain('Rango autorizado: '.$factura->rango_desde.' al '.$factura->rango_hasta)
+        ->toMatch('/ -{20,}\n[^\n]*TOTAL: +L\. +[\d,]+\.\d\d/')
+        ->and($importes)->toHaveCount(9)
+        ->and(array_unique(array_map(fn (string $linea): int|false => strpos($linea, 'L.'), $importes)))->toHaveCount(1)
+        ->and(array_unique(array_map(strlen(...), $importes)))->toBe([92]);
+
     // En carta (impresora normal) no lleva ESC/P: se imprime con el diálogo del navegador.
     $this->get($resultado->url(FormatoFactura::Carta))->assertOk()->assertDontSee('id="escp"', false);
 
@@ -610,7 +624,7 @@ test('en la LX-350 la factura sale en texto para QZ Tray: lo mismo en pantalla y
         ->assertDontSee('id="escp"', false);
 });
 
-test('en la LX-350 una factura larga sigue en otra forma: el encabezado en la primera, "Pagina X de Y" y los totales en la última', function (): void {
+test('en la LX-350 una factura larga sigue en otra forma: el encabezado en la primera, "Continua en la pagina…", "Pagina X de Y" y los totales en la última', function (): void {
     $pedido = Pedido::query()->create([
         'bodega_id'   => $this->cop->id,
         'cliente_id'  => Cliente::factory()->create(['bodega_id' => $this->cop->id])->id,
@@ -634,8 +648,9 @@ test('en la LX-350 una factura larga sigue en otra forma: el encabezado en la pr
     $texto = implode("\n", array_merge(...$paginas));
 
     expect($todas)->toBeGreaterThan(1)
-        ->and($primera)->toContain('PEDIDO')->toContain('Pagina 1 de '.$todas)->not->toContain('TOTAL:')
-        ->and($ultima)->toContain('(continuacion)')->toContain("Pagina {$todas} de {$todas}")->toContain('TOTAL:')->not->toContain('Establecimiento:');
+        ->and($primera)->toContain('PEDIDO No. ')->toContain('Pagina 1 de '.$todas)->toContain(' Continua en la pagina 2 ')->not->toContain('TOTAL:')
+        ->and($ultima)->toContain('(continuacion)')->toContain("Pagina {$todas} de {$todas}")->toContain('TOTAL:')
+        ->not->toContain('Establecimiento:')->not->toContain('Continua en la pagina');
 
     foreach ($paginas as $lineas) {
         expect(count($lineas))->toBeLessThanOrEqual(42)

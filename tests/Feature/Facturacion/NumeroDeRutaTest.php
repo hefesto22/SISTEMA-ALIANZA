@@ -130,7 +130,7 @@ test('si el vendedor no tiene rutas, la factura lleva la ruta que cubre el munic
 
     $this->get(imprimir($pedido, $this->encargado)->url())
         ->assertOk()
-        ->assertSee('Ruta: CO5');
+        ->assertSee('Ruta:       CO5');
 
     expect($pedido->fresh()?->ruta_id)->toBe($ruta->id);
 });
