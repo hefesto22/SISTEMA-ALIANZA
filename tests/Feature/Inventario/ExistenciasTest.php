@@ -217,8 +217,10 @@ test('las tarjetas de arriba cuentan y, al tocarlas, dejan ver solo esos', funct
     $this->actingAs($this->encargado);
 
     $pagina = Livewire::test(Existencias::class);
+    /** @var Existencias $existencias */
+    $existencias = $pagina->instance();
 
-    expect($pagina->instance()->resumen())->toBe(['productos' => 2, 'con' => 1, 'sin' => 1, 'negativa' => 0, 'infinito' => 1]);
+    expect($existencias->resumen())->toBe(['productos' => 2, 'con' => 1, 'sin' => 1, 'negativa' => 0, 'infinito' => 1]);
 
     $pagina->call('verSolo', 'infinito')
         ->assertCanSeeTableRecords([$this->cafe])
@@ -233,7 +235,10 @@ test('las tarjetas de arriba cuentan y, al tocarlas, dejan ver solo esos', funct
     // En la otra bodega el café no tiene stock infinito.
     $this->actingAs($this->admin);
 
-    expect(Livewire::test(Existencias::class)->filterTable('bodega', $this->otra->id)->instance()->resumen()['infinito'])->toBe(0);
+    /** @var Existencias $deLaOtra */
+    $deLaOtra = Livewire::test(Existencias::class)->filterTable('bodega', $this->otra->id)->instance();
+
+    expect($deLaOtra->resumen()['infinito'])->toBe(0);
 });
 
 test('stock infinito en la bodega: al ponerlo dice qué pasa y queda quién y por qué; solo en esa bodega', function (): void {

@@ -90,7 +90,7 @@ final class ModoInventario
      * Para ordenar en SQL los productos (la tabla o una subconsulta que se
      * llame "productos"): si se venden sin límite en la bodega.
      *
-     * @return array{0: string, 1: list<int>} el SQL y sus valores
+     * @return array{0: literal-string, 1: list<int>} el SQL y sus valores
      */
     public static function sqlSinLimite(?int $bodegaId): array
     {
