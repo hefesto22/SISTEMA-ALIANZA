@@ -246,11 +246,13 @@ test('el formulario dice en qué salió cada producto y la caja se anota en caja
 
     Livewire::test(ViewPedido::class, ['record' => $this->pedido->getRouteKey()])
         ->mountAction('devolucion')
-        ->assertMountedActionModalSee(['¿Qué pasó?', 'Regresó producto dañado', '¿Qué regresó dañado?', 'Deje en blanco lo que estaba bien', '¿Qué se le da?', '10 UN', '1 CJ12', 'son 12 UN'])
+        ->assertMountedActionModalSee(['¿Qué pasó?', 'Regresó producto dañado', '¿Qué regresó dañado?', 'deje en blanco lo que estaba bien', '¿Qué se le da?', '10 UN', '1 CJ12', 'son 12 UN', 'Nada anotado todavía'])
         ->fillForm([
             'tipo'   => TipoDevolucion::Credito->value,
             'lineas' => [1 => ['un' => 3]],
         ])
+        // Abajo, cuánto va y qué va a pasar; el botón dice qué se registra.
+        ->assertMountedActionModalSee(['1 producto · 3 unidades · L.', 'Se le acredita', 'Registrar devolución'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified();

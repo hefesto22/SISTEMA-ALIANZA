@@ -1,16 +1,20 @@
 {{--
-    Estilo del formulario de devolución o faltante
-    (App\Filament\Resources\Pedidos\Actions\DevolucionAction): las opciones
-    (Qué pasó, Por qué le faltó, Qué se le da) como tarjetas que se marcan
-    al escogerlas, y las cantidades alineadas a la derecha.
+    Estilo del formulario de devolución o faltante, compacto
+    (App\Filament\Resources\Pedidos\Actions\DevolucionAction; diseño del
+    2026-12-07): las preguntas con la etiqueta a la izquierda (con su número:
+    1, 2, 3) y los botones a la derecha, la tabla de productos más baja, las
+    cantidades al centro y el resumen de abajo separado con una raya.
 --}}
 <style>
-    .dev-tarjetas.fi-fo-radio { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr)); gap: 0.75rem; margin-top: 0 !important; }
-    .dev-tarjetas > .fi-fo-radio-label { align-self: stretch; margin: 0; padding: 0.8rem 0.95rem !important; border: 1px solid var(--gray-200); border-radius: 0.75rem; background: #fff; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s; }
-    .dark .dev-tarjetas > .fi-fo-radio-label { border-color: rgb(255 255 255 / 0.1); background: rgb(255 255 255 / 0.02); }
-    .dev-tarjetas > .fi-fo-radio-label:hover { border-color: var(--primary-400); }
-    .dev-tarjetas > .fi-fo-radio-label:has(.fi-radio-input:checked) { border-color: var(--primary-500); box-shadow: 0 0 0 1px var(--primary-500); background: color-mix(in oklab, var(--primary-500) 7%, transparent); }
-    .dev-tarjetas .fi-fo-radio-label-text > p:first-child { font-weight: 600; }
-    .dev-tarjetas .fi-fo-radio-label-description { font-size: 0.8125rem; line-height: 1.3rem; }
-    .dev-numero { text-align: right; font-variant-numeric: tabular-nums; }
+    @media (min-width: 640px) {
+        .dev-campo.fi-fo-field-has-inline-label { grid-template-columns: 10.5rem minmax(0, 1fr); }
+        .dev-campo.fi-fo-field-has-inline-label .fi-fo-field-content-col { grid-column: auto; }
+    }
+    .dev-campo .fi-fo-field-wrp-helper-text { margin-top: -0.15rem; }
+    .dev-paso { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.25rem; height: 1.25rem; margin-right: 0.5rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 16%, transparent); }
+    .dark .dev-paso { color: var(--primary-300); }
+    .dev-sin-paso .fi-fo-field-label-content { padding-left: 1.75rem; }
+    .dev-numero { text-align: center; font-variant-numeric: tabular-nums; }
+    .dev-resumen { padding-top: 0.85rem; border-top: 1px solid var(--gray-200); font-variant-numeric: tabular-nums; }
+    .dark .dev-resumen { border-top-color: rgb(255 255 255 / 0.1); }
 </style>
