@@ -114,7 +114,7 @@ test('al imprimir se emite la factura con el CAI de la bodega; las copias usan e
         ->assertSee('Fin del Detalle de la Factura')
         ->assertSee('000-001-01-00000120')
         ->assertSee($cai->cai)
-        ->assertSeeText('del 000-001-01-00000120 al 000-001-01-00000130')
+        ->assertSeeText('Rango autorizado: 000-001-01-00000120 al 000-001-01-00000130')
         ->assertSee($cai->fecha_limite->format('d/m/Y'))
         ->assertSee('05019000123456')
         ->assertSee('ALIANZA HOZANA')
