@@ -30,12 +30,14 @@ use Illuminate\Support\Carbon;
  * @property float $isv
  * @property float $total
  * @property float $costo
+ * @property int|null $motivo_devolucion_id el motivo de la lista de este producto (desde el 2026-12-07)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Devolucion $devolucion
  * @property-read PedidoItem|null $pedidoItem
  * @property-read Producto $producto
  * @property-read Presentacion $presentacion
+ * @property-read MotivoDevolucion|null $motivoDevolucion
  */
 class DevolucionItem extends Model
 {
@@ -55,6 +57,7 @@ class DevolucionItem extends Model
         'isv',
         'total',
         'costo',
+        'motivo_devolucion_id',
     ];
 
     /**
@@ -105,5 +108,15 @@ class DevolucionItem extends Model
     public function presentacion(): BelongsTo
     {
         return $this->belongsTo(Presentacion::class);
+    }
+
+    /**
+     * El motivo de la lista con que regresó (o no recibió) este producto.
+     *
+     * @return BelongsTo<MotivoDevolucion, $this>
+     */
+    public function motivoDevolucion(): BelongsTo
+    {
+        return $this->belongsTo(MotivoDevolucion::class);
     }
 }

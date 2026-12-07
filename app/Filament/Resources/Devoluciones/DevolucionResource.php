@@ -59,7 +59,7 @@ class DevolucionResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $usuario = Acceso::usuario();
-        $query = Devolucion::query()->with(['pedido:id,numero', 'factura:id,manifiesto_id', 'factura.manifiesto:id,codigo,fecha', 'cliente:id,nombre', 'bodega:id,nombre,formato_factura', 'items.producto:id,descripcion', 'items.presentacion.unidadMedida', 'reposicion.cliente:id,nombre', 'motivoDevolucion:id,codigo,nombre']);
+        $query = Devolucion::query()->with(['pedido:id,numero', 'factura:id,manifiesto_id', 'factura.manifiesto:id,codigo,fecha', 'cliente:id,nombre', 'bodega:id,nombre,formato_factura', 'items.producto:id,descripcion', 'items.presentacion.unidadMedida', 'reposicion.cliente:id,nombre', 'items.motivoDevolucion:id,codigo,nombre']);
 
         return $usuario === null ? $query->whereRaw('1 = 0') : $query->visiblesPara($usuario);
     }
@@ -107,13 +107,14 @@ class DevolucionResource extends Resource
                     ->size(TextSize::ExtraSmall)
                     ->wrap()
                     ->visibleFrom('md'),
-                // El de la lista (desde el 2026-12-07); al pasar el mouse, el motivo con la nota (o el escrito de antes).
-                TextColumn::make('motivoDevolucion.codigo')
+                // Los de la lista de sus productos (desde el 2026-12-07; puede haber varios); al pasar
+                // el mouse, los motivos con la nota (o el escrito de antes).
+                TextColumn::make('motivos')
                     ->label('Motivo')
+                    ->state(fn (Devolucion $record): array => $record->items->pluck('motivoDevolucion.codigo')->filter()->unique()->sort()->values()->all())
                     ->badge()
                     ->color('gray')
                     ->placeholder('—')
-                    ->description(fn (Devolucion $record): ?string => $record->motivoDevolucion?->nombre)
                     ->tooltip(fn (Devolucion $record): ?string => $record->motivo)
                     ->visibleFrom('md'),
                 TextColumn::make('tipo')
@@ -149,10 +150,14 @@ class DevolucionResource extends Resource
             ->paginated([25, 50, 100])
             ->searchPlaceholder('Devolución, nota, pedido, manifiesto o cliente…')
             ->filters([
-                SelectFilter::make('motivo_devolucion_id')
+                SelectFilter::make('motivo')
                     ->label('Motivo')
                     ->options(fn (): array => MotivoDevolucion::todos())
-                    ->searchable(),
+                    ->searchable()
+                    // Las que tienen algún producto con ese motivo.
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                        ? $query->whereHas('items', fn (Builder $i): Builder => $i->where('motivo_devolucion_id', (int) $data['value']))
+                        : $query),
                 SelectFilter::make('tipo')
                     ->options(TipoDevolucion::class),
                 SelectFilter::make('manifiesto')

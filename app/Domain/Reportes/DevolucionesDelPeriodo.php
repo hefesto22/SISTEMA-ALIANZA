@@ -58,7 +58,7 @@ final class DevolucionesDelPeriodo
         public readonly Periodo $periodo,
         public readonly ?Bodega $bodega,
         public readonly ?Proveedor $proveedor = null,
-        // Solo las devoluciones de ese motivo de la lista (desde el 2026-12-07).
+        // Solo lo que regresó con ese motivo de la lista (desde el 2026-12-07; el motivo va en cada producto).
         public readonly ?MotivoDevolucion $motivo = null,
     ) {}
 
@@ -426,7 +426,7 @@ final class DevolucionesDelPeriodo
         }
 
         if ($this->motivo !== null) {
-            $donde .= ' AND d.motivo_devolucion_id = ?';
+            $donde .= ' AND i.motivo_devolucion_id = ?';
             $filtro[] = $this->motivo->id;
         }
 

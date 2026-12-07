@@ -93,6 +93,7 @@ final class RegistrarDevolucion
             }
 
             $filas = $this->filas($pedido, $lineas, $falto);
+            $this->motivosQueExisten($filas);
             $factura = $pedido->factura()->first();
             $conNota = $tipo === TipoDevolucion::Credito && Configuracion::actual()->notas_credito;
 
@@ -215,11 +216,12 @@ final class RegistrarDevolucion
      * y las sueltas en la base; de una en unidades, todo en la suya. Todo
      * junto, en unidades, no pasa de lo que salió menos lo ya devuelto. Lo
      * que se le dio a otro (faltan) solo en un faltante. En orden de producto
-     * y presentación (así bloquean igual que un despacho).
+     * y presentación (así bloquean igual que un despacho). Con el motivo de
+     * la lista de cada línea, si viene (índice 5).
      *
-     * @param array<int, array{buenas?: int|string|null, danadas?: int|string|null, faltan?: int|string|null, buenas_un?: int|string|null, danadas_un?: int|string|null, faltan_un?: int|string|null}> $lineas
+     * @param array<int, array{buenas?: int|string|null, danadas?: int|string|null, faltan?: int|string|null, buenas_un?: int|string|null, danadas_un?: int|string|null, faltan_un?: int|string|null, motivo?: int|string|null}> $lineas
      *
-     * @return list<array{0: PedidoItem, 1: Presentacion, 2: int, 3: int, 4: int}>
+     * @return list<array{0: PedidoItem, 1: Presentacion, 2: int, 3: int, 4: int, 5: int|null}>
      */
     private function filas(Pedido $pedido, array $lineas, bool $falto): array
     {
@@ -234,6 +236,7 @@ final class RegistrarDevolucion
             $buenasSueltas = max(0, (int) ($linea['buenas_un'] ?? 0));
             $danadasSueltas = max(0, (int) ($linea['danadas_un'] ?? 0));
             $faltanSueltas = max(0, (int) ($linea['faltan_un'] ?? 0));
+            $motivo = is_numeric($linea['motivo'] ?? null) ? (int) $linea['motivo'] : null;
 
             if ($buenas + $danadas + $faltan + $buenasSueltas + $danadasSueltas + $faltanSueltas === 0) {
                 continue;
@@ -276,11 +279,11 @@ final class RegistrarDevolucion
             }
 
             if ($buenas + $danadas + $faltan > 0) {
-                $filas[] = [$item, $item->presentacion, $buenas, $danadas, $faltan];
+                $filas[] = [$item, $item->presentacion, $buenas, $danadas, $faltan, $motivo];
             }
 
             if ($sueltas !== null && $buenasSueltas + $danadasSueltas + $faltanSueltas > 0) {
-                $filas[] = [$item, $sueltas, $buenasSueltas, $danadasSueltas, $faltanSueltas];
+                $filas[] = [$item, $sueltas, $buenasSueltas, $danadasSueltas, $faltanSueltas, $motivo];
             }
         }
 
@@ -300,7 +303,7 @@ final class RegistrarDevolucion
      * dieron a otro), con lo que se cobró por una: lo de la línea, y por
      * unidad si regresó suelta.
      *
-     * @param list<array{0: PedidoItem, 1: Presentacion, 2: int, 3: int, 4: int}> $filas
+     * @param list<array{0: PedidoItem, 1: Presentacion, 2: int, 3: int, 4: int, 5: int|null}> $filas
      */
     private function renglones(Devolucion $devolucion, array $filas): void
     {
@@ -309,7 +312,7 @@ final class RegistrarDevolucion
         $gravado = 0.0;
         $isv = 0.0;
 
-        foreach ($filas as [$item, $presentacion, $buenas, $danadas, $faltan]) {
+        foreach ($filas as [$item, $presentacion, $buenas, $danadas, $faltan, $motivo]) {
             $cobradas = $item->cantidadFacturable();
             $neto = $cobradas > 0 ? round(($item->subtotal - $item->descuento) / $cobradas * $presentacion->contenido / max(1, $item->presentacion->contenido), 4) : 0.0;
 
@@ -334,6 +337,8 @@ final class RegistrarDevolucion
                     'isv'             => $impuesto,
                     'total'           => round($subtotal + $impuesto, 2),
                     'costo'           => round(PreciosDeBodega::costo($presentacion, $devolucion->bodega_id), 4),
+                    // El motivo de la lista de este producto (desde el 2026-12-07).
+                    'motivo_devolucion_id' => $motivo,
                 ]);
 
                 if ($item->gravado) {
@@ -353,6 +358,20 @@ final class RegistrarDevolucion
             'isv'             => round($isv, 2),
             'total'           => round($exento + $gravado + $isv, 2),
         ])->save();
+    }
+
+    /**
+     * Que los motivos de las líneas sean de la lista.
+     *
+     * @param list<array{0: PedidoItem, 1: Presentacion, 2: int, 3: int, 4: int, 5: int|null}> $filas
+     */
+    private function motivosQueExisten(array $filas): void
+    {
+        $ids = array_values(array_unique(array_filter(array_column($filas, 5), fn (?int $id): bool => $id !== null)));
+
+        if ($ids !== [] && MotivoDevolucion::query()->whereIn('id', $ids)->count() !== count($ids)) {
+            throw new ReglaNegocioException('Uno de los motivos de la devolución ya no está en la lista: escójalo de nuevo.');
+        }
     }
 
     /**
@@ -382,7 +401,7 @@ final class RegistrarDevolucion
      * Lo bueno entra a la bodega. Lo de un cambio sale cuando se sube a una
      * carga (Reposiciones).
      *
-     * @param list<array{0: PedidoItem, 1: Presentacion, 2: int, 3: int, 4: int}> $filas
+     * @param list<array{0: PedidoItem, 1: Presentacion, 2: int, 3: int, 4: int, 5: int|null}> $filas
      */
     private function bodega(Devolucion $devolucion, Pedido $pedido, array $filas, User $usuario): void
     {

@@ -160,12 +160,12 @@ test('bodega registra la devolución desde el pedido y la ve en Devoluciones; el
     $undoRepeaterFake = Repeater::fake();
     $noLoQuiso = MotivoDevolucion::query()->where('codigo', 'MD-301')->sole();
 
-    // Sin motivo no se registra.
+    // Sin motivo no se registra (el motivo va en cada producto anotado).
     Livewire::test(ViewPedido::class, ['record' => $this->pedido->getRouteKey()])
         ->callAction('devolucion', data: [
             'lineas' => [['id' => $this->lineaUn->id, 'un' => 2]],
         ])
-        ->assertHasActionErrors(['motivo_devolucion_id' => 'required']);
+        ->assertHasActionErrors(['lineas']);
 
     expect(Devolucion::query()->exists())->toBeFalse();
 
@@ -173,9 +173,8 @@ test('bodega registra la devolución desde el pedido y la ve en Devoluciones; el
     Livewire::test(ViewPedido::class, ['record' => $this->pedido->getRouteKey()])
         ->assertActionVisible('devolucion')
         ->callAction('devolucion', data: [
-            'motivo_devolucion_id' => $noLoQuiso->id,
-            'lineas'               => [
-                ['id' => $this->lineaUn->id, 'un' => 2],
+            'lineas' => [
+                ['id' => $this->lineaUn->id, 'un' => 2, 'motivo' => $noLoQuiso->id],
                 ['id' => $this->pedido->items()->where('presentacion_id', $this->cj12->id)->sole()->id],
             ],
             'nota' => 'cliente no lo quiso',
@@ -190,7 +189,7 @@ test('bodega registra la devolución desde el pedido y la ve en Devoluciones; el
 
     // Crédito: no queda cambio por entregar. Sin marcar ¿A stock?, lo que regresa es pérdida (dañado).
     expect($devolucion->tipo)->toBe(TipoDevolucion::Credito)
-        ->and([$devolucion->motivo_devolucion_id, $devolucion->motivo])->toBe([$noLoQuiso->id, 'MD-301 NO LO QUISO · CLIENTE NO LO QUISO'])
+        ->and([$devolucion->motivo_devolucion_id, $devolucion->motivo, $devolucion->items->sole()->motivo_devolucion_id])->toBe([$noLoQuiso->id, 'MD-301 NO LO QUISO · CLIENTE NO LO QUISO', $noLoQuiso->id])
         ->and($devolucion->reposicion()->exists())->toBeFalse()
         ->and($devolucion->items->map(fn (DevolucionItem $item): array => [$item->cantidad, $item->danado])->all())->toBe([[2, true]])
         ->and($devolucion->total)->toBe(23.0)
@@ -255,31 +254,47 @@ test('de una caja se devuelven unidades sueltas: se abonan y cuestan por unidad 
     expect($otra->items->sole()->cantidad)->toBe(1);
 });
 
-test('el formulario dice en qué salió cada producto, la caja se anota en cajas o en unidades sueltas y lo marcado en ¿A stock? regresa a la bodega', function (): void {
+test('el formulario dice en qué salió cada producto, cada producto lleva su motivo (puede haber varios) y lo marcado en ¿A stock? regresa a la bodega', function (): void {
     $this->actingAs($this->encargado);
     $undoRepeaterFake = Repeater::fake();
     $antes = Existencia::de($this->bodega->id, $this->un->id);
+    $noLoQuiso = MotivoDevolucion::query()->where('codigo', 'MD-301')->sole();
+    $noSeLeEntrego = MotivoDevolucion::query()->where('codigo', 'MD-202')->sole();
 
-    // Ya no se pregunta qué pasó ni qué se le da (2026-12-07): motivo de la lista, la tabla con ¿A stock? y la nota.
+    // Ya no se pregunta qué pasó ni qué se le da (2026-12-07): la tabla con cuánto, el motivo y ¿A stock?, y la nota.
     Livewire::test(ViewPedido::class, ['record' => $this->pedido->getRouteKey()])
         ->mountAction('devolucion')
-        ->assertMountedActionModalSee(['Motivo', '¿Qué regresó o no recibió?', 'marque lo que vuelve a stock', 'Cuánto regresa', '¿A stock?', '10 UN', '1 CJ12', 'son 12 UN', 'Nada anotado todavía'])
+        ->assertMountedActionModalSee(['¿Qué regresó o no recibió?', 'escoja el motivo', 'Cuánto regresa', 'Motivo', '¿A stock?', '10 UN', '1 CJ12', 'son 12 UN', 'Nada anotado todavía'])
         ->assertMountedActionModalDontSee(['¿Qué pasó?', 'Lo mismo, en el próximo viaje', '¿Qué se le da?'])
         ->fillForm([
-            'motivo_devolucion_id' => MotivoDevolucion::query()->where('codigo', 'MD-202')->sole()->id,
-            'lineas'               => [1 => ['un' => 3, 'stock' => true]],
+            'lineas' => [
+                0 => ['un' => 1, 'motivo' => $noLoQuiso->id],
+                1 => ['un' => 3, 'stock' => true],
+            ],
+        ])
+        // Al que le falta el motivo, se avisa abajo y no se registra.
+        ->assertMountedActionModalSee(['1 sin motivo'])
+        ->callMountedAction()
+        ->assertHasActionErrors(['lineas'])
+        ->fillForm([
+            'lineas' => [
+                0 => ['un' => 1, 'motivo' => $noLoQuiso->id],
+                1 => ['un' => 3, 'stock' => true, 'motivo' => $noSeLeEntrego->id],
+            ],
         ])
         // Abajo, lo que se le devuelve en efectivo; el botón lo dice.
-        ->assertMountedActionModalSee(['Se le devuelve L.', 'en efectivo', '1 producto · 3 unidades', '1 regresa a stock', 'Registrar y devolver L.'])
+        ->assertMountedActionModalSee(['Se le devuelve L.', 'en efectivo', '2 productos · 4 unidades', '1 regresa a stock', '1 es pérdida', 'Registrar y devolver L.'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified();
 
     $undoRepeaterFake();
+    $devolucion = Devolucion::query()->sole();
 
-    // Marcado en ¿A stock?: regresa sueltas a la bodega (no es pérdida).
-    expect(Devolucion::query()->sole()->items->map(fn (DevolucionItem $item): array => [$item->presentacion_id, $item->cantidad, $item->danado])->all())
-        ->toBe([[$this->un->id, 3, false]])
+    // Cada producto con su motivo; la devolución, con los dos (y sin uno solo). Marcado en ¿A stock?: regresa a la bodega.
+    expect($devolucion->items->map(fn (DevolucionItem $item): array => [$item->presentacion_id, $item->cantidad, $item->danado, $item->motivo_devolucion_id])->all())
+        ->toBe([[$this->un->id, 1, true, $noLoQuiso->id], [$this->un->id, 3, false, $noSeLeEntrego->id]])
+        ->and([$devolucion->motivo_devolucion_id, $devolucion->motivo])->toBe([null, 'MD-202 NO SE LE ENTREGÓ; MD-301 NO LO QUISO'])
         ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe($antes + 3);
 });
 

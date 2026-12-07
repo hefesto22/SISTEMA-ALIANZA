@@ -2,8 +2,8 @@
     Abajo del formulario de devolución
     (App\Filament\Resources\Pedidos\Actions\DevolucionAction; diseño aprobado
     del 2026-12-07): lo que se le devuelve en efectivo, cuántos productos y
-    unidades, qué sale al registrar y de cuántos productos regresa a stock y
-    de cuántos es pérdida. Los estilos están en
+    unidades, qué sale al registrar, de cuántos productos regresa a stock y
+    de cuántos es pérdida, y cuántos no tienen motivo todavía. Los estilos están en
     filament/devoluciones/formulario.blade.php.
 --}}
 @php
@@ -20,7 +20,7 @@
 <div class="dev-resumen">
     @if ($anotado['productos'] === 0)
         <div class="dev-resumen-titulo">Nada anotado todavía</div>
-        <div class="dev-resumen-sub">Anote en CJ o UN lo que regresó o no recibió.</div>
+        <div class="dev-resumen-sub">Anote cuánto regresó o no recibió de cada producto.</div>
     @else
         <div class="dev-resumen-fila">
             <div>
@@ -33,6 +33,9 @@
                 @endif
                 @if ($anotado['perdida'] > 0)
                     <span class="dev-chip dev-chip-no">{{ $anotado['perdida'] === 1 ? '1 es pérdida' : $anotado['perdida'].' son pérdida' }}</span>
+                @endif
+                @if ($anotado['sin_motivo'] > 0)
+                    <span class="dev-chip dev-chip-falta">{{ $anotado['sin_motivo'].' sin motivo' }}</span>
                 @endif
             </div>
         </div>

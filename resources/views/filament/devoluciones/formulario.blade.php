@@ -19,9 +19,6 @@
     .dev-paso { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.25rem; height: 1.25rem; margin-right: 0.5rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 16%, transparent); }
     .dark .dev-paso { color: var(--primary-300); }
     .dev-sin-paso .fi-fo-field-label-content { padding-left: 1.75rem; }
-    @media (min-width: 640px) {
-        .dev-motivo .fi-fo-field-content-col { max-width: 28rem; }
-    }
 
     /* La tabla de productos. */
     .dev-productos { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -33,7 +30,7 @@
 
     .dev-tabla { overflow: hidden; border: 1px solid var(--gray-200); border-radius: 0.75rem; background: #fff; }
     .dark .dev-tabla { border-color: rgb(255 255 255 / 0.1); background: rgb(255 255 255 / 0.02); }
-    .dev-fila { display: grid; grid-template-columns: minmax(0, 1fr) 11.5rem 14rem 7.25rem 6.5rem; gap: 0.75rem; align-items: center; padding: 0.5rem 0.875rem; }
+    .dev-fila { display: grid; grid-template-columns: minmax(0, 1fr) 14.5rem 13.5rem 7rem 6.5rem; gap: 0.75rem; align-items: center; padding: 0.5rem 0.875rem; }
     .dev-fila + .dev-fila { border-top: 1px solid var(--gray-100); }
     .dark .dev-fila + .dev-fila { border-top-color: rgb(255 255 255 / 0.06); }
     .dev-cabeza { padding-block: 0.5rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--gray-500); background: var(--gray-50); }
@@ -46,11 +43,8 @@
     .dev-nombre { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 0.875rem; font-weight: 600; line-height: 1.25rem; color: var(--gray-950); }
     .dark .dev-nombre { color: #fff; }
     .dev-codigo { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; line-height: 1rem; color: var(--gray-500); }
-    .dev-salio-movil { display: none; font-family: var(--font-family, ui-sans-serif, system-ui, sans-serif); }
-    .dev-salio { display: flex; flex-direction: column; font-size: 0.875rem; line-height: 1.25rem; color: var(--gray-950); }
-    .dark .dev-salio { color: var(--gray-200); }
-    .dev-puede { font-size: 0.75rem; line-height: 1rem; color: var(--gray-500); }
-    .dark .dev-puede { color: var(--gray-400); }
+    .dev-sub { margin-top: 0.125rem; font-size: 0.75rem; line-height: 1rem; color: var(--gray-500); }
+    .dark .dev-sub { color: var(--gray-400); }
 
     .dev-cantidad { display: block; width: 100%; height: 2.125rem; padding: 0 0.5rem; border: 1px solid var(--gray-300); border-radius: 0.5rem; background: #fff; color: var(--gray-950); font-size: 0.875rem; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 1px 2px rgb(0 0 0 / 0.04); outline: none; transition: border-color 0.12s, box-shadow 0.12s; }
     .dark .dev-cantidad { border-color: rgb(255 255 255 / 0.15); background: rgb(255 255 255 / 0.05); color: #fff; }
@@ -71,6 +65,15 @@
     .dev-con-algo .dev-valor { font-weight: 600; color: var(--gray-950); }
     .dark .dev-con-algo .dev-valor { color: #fff; }
     .dev-vacio { padding: 1rem 0.875rem; font-size: 0.875rem; color: var(--gray-500); }
+    .dev-error { font-size: 0.875rem; color: var(--danger-600); }
+    .dark .dev-error { color: var(--danger-400); }
+
+    /* Motivo: el de la lista, uno por producto; sin escoger, se marca. */
+    .dev-select { display: block; width: 100%; height: 2.125rem; padding: 0 2rem 0 0.625rem; border: 1px solid var(--gray-300); border-radius: 0.5rem; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 0.5rem center; color: var(--gray-950); font-size: 0.8125rem; appearance: none; -webkit-appearance: none; outline: none; cursor: pointer; }
+    .dark .dev-select { border-color: rgb(255 255 255 / 0.15); background-color: rgb(255 255 255 / 0.05); color: #fff; }
+    .dark .dev-select option { background: var(--gray-900, #18181b); color: #fff; }
+    .dev-select:focus { border-color: var(--primary-500); box-shadow: 0 0 0 1px var(--primary-500); }
+    .dev-select.dev-sin-motivo, .dark .dev-select.dev-sin-motivo { border-color: var(--warning-500); color: var(--gray-500); }
 
     /* ¿A stock?: interruptor; marcado (verde) regresa, sin marcar (rojo) es pérdida. */
     .dev-stock { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.8125rem; font-weight: 600; cursor: pointer; user-select: none; }
@@ -85,17 +88,16 @@
     .dark .dev-stock-si { color: var(--success-400); }
     .dark .dev-stock-no { color: var(--danger-400); }
     .dev-switch:checked ~ .dev-stock-no, .dev-switch:not(:checked) ~ .dev-stock-si { display: none; }
-    .dev-stock-vacio { cursor: default; font-weight: 400; color: var(--gray-400); }
-    .dark .dev-stock-vacio { color: var(--gray-600); }
-    .dev-switch-apagado { display: inline-block; width: 2.25rem; height: 1.25rem; border-radius: 999px; background: var(--gray-200); }
-    .dark .dev-switch-apagado { background: rgb(255 255 255 / 0.06); }
 
-    /* En pantallas angostas: sin Salió ni Valor en columnas (Salió va debajo del producto). */
+    /* En pantallas angostas: el producto arriba, cuánto y ¿A stock? en medio y el motivo abajo; sin Valor. */
     @media (max-width: 639px) {
-        .dev-fila { grid-template-columns: minmax(0, 1fr) 7.25rem 2.5rem; gap: 0.5rem; padding-inline: 0.625rem; }
-        .dev-col-salio, .dev-col-valor, .dev-stock-si, .dev-stock-no, .dev-mas { display: none; }
-        .dev-cant { flex-direction: column; align-items: flex-start; gap: 0.375rem; }
-        .dev-salio-movil { display: inline; }
+        .dev-cabeza { display: none; }
+        .dev-fila { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "prod prod" "cant stock" "motivo motivo"; gap: 0.5rem; padding-inline: 0.625rem; }
+        .dev-prod { grid-area: prod; }
+        .dev-cant { grid-area: cant; flex-wrap: wrap; }
+        .dev-col-stock { grid-area: stock; }
+        .dev-col-motivo { grid-area: motivo; }
+        .dev-col-valor, .dev-stock-si, .dev-stock-no { display: none; }
     }
 
     /* Abajo, el resumen en un recuadro. */
@@ -113,4 +115,6 @@
     .dev-chip-no { color: var(--danger-700); background: color-mix(in oklab, var(--danger-500) 14%, transparent); }
     .dark .dev-chip-si { color: var(--success-400); }
     .dark .dev-chip-no { color: var(--danger-400); }
+    .dev-chip-falta { color: var(--warning-700); background: color-mix(in oklab, var(--warning-500) 16%, transparent); }
+    .dark .dev-chip-falta { color: var(--warning-400); }
 </style>

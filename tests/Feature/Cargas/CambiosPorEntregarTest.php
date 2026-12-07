@@ -261,7 +261,7 @@ test('en la ruta el dinero se devuelve en el acto con el motivo de la lista (sin
     // ni qué se le da; "lo mismo en el próximo viaje" y "Ya se le cambió del camión" ya no existen.
     Livewire::test(ViewPedido::class, ['record' => $bendicion->getRouteKey()])
         ->mountAction('devolucion')
-        ->assertMountedActionModalSee(['Motivo', '¿A stock?', 'Lo que no se marca es pérdida'])
+        ->assertMountedActionModalSee(['Cuánto regresa', 'Motivo', '¿A stock?', 'Lo que no se marca es pérdida'])
         ->assertMountedActionModalDontSee(['Lo mismo, en el próximo viaje', 'Le faltó producto', 'Ya se le cambió del camión']);
 
     // A la Roca, al final, le faltó 1 (se le dio a la Bendición en un cambio y lo dañado regresó con el
@@ -269,8 +269,7 @@ test('en la ruta el dinero se devuelve en el acto con el motivo de la lista (sin
     // constancia (o nota) se manda a imprimir de una vez.
     Livewire::test(ViewPedido::class, ['record' => $roca->getRouteKey()])
         ->callAction('devolucion', data: [
-            'motivo_devolucion_id' => $aOtro->id,
-            'lineas'               => [['id' => $roca->items()->sole()->id, 'un' => 1]],
+            'lineas' => [['id' => $roca->items()->sole()->id, 'un' => 1, 'motivo' => $aOtro->id]],
         ])
         ->assertHasNoActionErrors()
         ->assertDispatched(ImprimirPedidoAction::EVENTO)
@@ -351,8 +350,7 @@ test('la devolución se registra al liquidar, por factura: en Ver liquidación y
         ->assertActionVisible('devolucion', ['factura' => $facturaDe($bendicion)->id])
         ->assertActionHidden('devolucion', ['factura' => 999999])
         ->callAction('devolucion', data: [
-            'motivo_devolucion_id' => $motivo('MD-301'),
-            'lineas'               => [['id' => $bendicion->items()->sole()->id, 'un' => 1, 'stock' => true]],
+            'lineas' => [['id' => $bendicion->items()->sole()->id, 'un' => 1, 'stock' => true, 'motivo' => $motivo('MD-301')]],
         ], arguments: ['factura' => $facturaDe($bendicion)->id])
         ->assertHasNoActionErrors()
         ->assertNotified();
@@ -376,8 +374,7 @@ test('la devolución se registra al liquidar, por factura: en Ver liquidación y
     Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()])
         ->assertDontSee('Órdenes de cambio que iban')
         ->callAction('devolucion', data: [
-            'motivo_devolucion_id' => $motivo('MD-102'),
-            'lineas'               => [['id' => $roca->items()->sole()->id, 'un' => 1]],
+            'lineas' => [['id' => $roca->items()->sole()->id, 'un' => 1, 'motivo' => $motivo('MD-102')]],
         ], arguments: ['factura' => $facturaDe($roca)->id])
         ->assertHasNoActionErrors()
         ->assertNotified()

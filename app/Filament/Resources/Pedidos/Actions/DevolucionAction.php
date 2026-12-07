@@ -18,8 +18,8 @@ use App\Models\CargaFactura;
 use App\Models\Devolucion;
 use App\Models\MotivoDevolucion;
 use App\Models\Pedido;
+use Closure;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
@@ -38,14 +38,14 @@ use Livewire\Component;
  * pregunta qué pasó ni qué se le da ("lo mismo en el próximo viaje" ya no
  * existe):
  *
- *  1. Motivo: de la lista de motivos con su código (MotivoDevolucion; la
- *     amplía administración en Ventas → Motivos de devolución).
- *  2. Qué regresó o no recibió, producto por producto, en CJ (la
- *     presentación de la línea) y UN (unidades sueltas), como la factura; y
- *     de cada uno, ¿A stock?: marcado regresa a la bodega (bueno); sin
- *     marcar es pérdida (dañado: reporte de pérdidas y acta de baja). Lo que
- *     no se anota no se toca.
- *  3. Nota (opcional): va con el motivo ("MD-102 VENCIDO · …").
+ *  1. Qué regresó o no recibió, producto por producto: cuánto (cada casilla
+ *     con su medida, como la factura: CJ24, FB6 + UN; SQ, BT…), el motivo de
+ *     la lista con su código (MotivoDevolucion, uno por producto: en una
+ *     devolución puede haber varios; la lista la amplía administración en
+ *     Ventas → Motivos de devolución) y ¿A stock?: marcado regresa a la
+ *     bodega (bueno); sin marcar es pérdida (dañado: reporte de pérdidas y
+ *     acta de baja). Lo que no se anota no se toca.
+ *  2. Nota (opcional): va con los motivos ("MD-102 VENCIDO · …").
  *
  * Abajo, lo que se le devuelve en efectivo y cuántos regresan a stock y
  * cuántos son pérdida (filament/devoluciones/resumen.blade.php); el botón
@@ -76,38 +76,32 @@ final class DevolucionAction
                 'pedido '.$record->numero,
             ])))
             ->modalIcon(Heroicon::OutlinedArrowUturnLeft)
-            ->modalWidth(Width::FiveExtraLarge)
+            ->modalWidth(Width::SixExtraLarge)
             ->modalSubmitActionLabel(fn (Action $action): string => self::textoDelBoton($action->getRawData()))
             // Estilo: etiquetas a la izquierda con su número, la tabla y el resumen.
             ->modalContentFooter(fn (): ViewContract => view('filament.devoluciones.formulario'))
             ->fillForm(fn (Pedido $record): array => [
-                'motivo_devolucion_id' => null,
-                'lineas'               => self::lineas($record),
+                'lineas' => self::lineas($record),
             ])
             ->schema([
-                // 1. El motivo, de la lista con su código (sin escoger de antemano).
-                Select::make('motivo_devolucion_id')
-                    ->label(self::paso(1, 'Motivo'))
-                    ->options(fn (): array => MotivoDevolucion::opciones())
-                    ->searchable()
-                    ->native(false)
-                    ->placeholder('Escoja el motivo')
-                    ->helperText('¿No está en la lista? Administración lo agrega en Ventas → Motivos de devolución.')
-                    ->inlineLabel()
-                    ->extraFieldWrapperAttributes(['class' => 'dev-campo dev-motivo'])
-                    ->markAsRequired(false)
-                    ->required()
-                    ->validationMessages(['required' => 'Escoja el motivo de la devolución.']),
-
-                // 2. Lo que regresó o no recibió, producto por producto, con ¿A stock? y lo que vale.
+                // 1. Lo que regresó o no recibió, producto por producto: cuánto, el motivo, ¿A stock? y lo que vale.
                 // Tabla propia (filament.devoluciones.productos), como el diseño aprobado.
                 ViewField::make('lineas')
                     ->hiddenLabel()
-                    ->view('filament.devoluciones.productos'),
+                    ->view('filament.devoluciones.productos')
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        $anotado = self::anotado($value);
 
-                // 3. La nota (opcional): va con el motivo.
+                        if ($anotado['productos'] === 0) {
+                            $fail('Anote cuánto regresó de al menos un producto.');
+                        } elseif ($anotado['sin_motivo'] > 0) {
+                            $fail('Escoja el motivo de cada producto anotado.');
+                        }
+                    }),
+
+                // 2. La nota (opcional): va con los motivos.
                 TextInput::make('nota')
-                    ->label(self::paso(3, 'Nota'))
+                    ->label(self::paso(2, 'Nota'))
                     ->inlineLabel()
                     ->placeholder('Opcional · ej. vencía el 30 de noviembre')
                     ->extraFieldWrapperAttributes(['class' => 'dev-campo'])
@@ -123,32 +117,41 @@ final class DevolucionAction
                     return;
                 }
 
-                $motivo = MotivoDevolucion::deId($data['motivo_devolucion_id'] ?? null);
-
-                if (! $motivo instanceof MotivoDevolucion) {
-                    Notification::make()->title('Escoja el motivo de la devolución.')->danger()->send();
-
-                    return;
-                }
-
                 $lineas = [];
+                $motivos = [];
 
                 foreach ((array) ($data['lineas'] ?? []) as $fila) {
                     if (! is_array($fila) || ! is_numeric($fila['id'] ?? null)) {
                         continue;
                     }
 
-                    // CJ: en la presentación de la línea (la caja); UN: unidades sueltas (en una línea en unidades, lo mismo).
+                    // Cuánto: el empaque (CJ24, FB6…) y las sueltas, o lo de la línea si ya es por unidad.
                     $cajas = is_numeric($fila['cj'] ?? null) ? max(0, (int) $fila['cj']) : 0;
                     $unidades = is_numeric($fila['un'] ?? null) ? max(0, (int) $fila['un']) : 0;
 
+                    if ($cajas + $unidades === 0) {
+                        continue;
+                    }
+
+                    $motivo = is_numeric($fila['motivo'] ?? null) ? (int) $fila['motivo'] : null;
+
+                    if ($motivo === null) {
+                        Notification::make()->title('Escoja el motivo de cada producto anotado.')->danger()->send();
+
+                        return;
+                    }
+
                     // ¿A stock?: marcado, regresa a la bodega (bueno); sin marcar, es pérdida (dañado).
-                    $lineas[(int) $fila['id']] = self::aStock($fila)
+                    $lineas[(int) $fila['id']] = (self::aStock($fila)
                         ? ['buenas' => $cajas, 'buenas_un' => $unidades]
-                        : ['danadas' => $cajas, 'danadas_un' => $unidades];
+                        : ['danadas' => $cajas, 'danadas_un' => $unidades]) + ['motivo' => $motivo];
+                    $motivos[$motivo] = true;
                 }
 
+                // Los motivos en palabras, en el orden de la lista ("MD-101 VENÍA DAÑADO; MD-301 NO LO QUISO").
+                $deLaLista = MotivoDevolucion::query()->whereIn('id', array_keys($motivos))->orderBy('codigo')->get();
                 $nota = trim(is_string($data['nota'] ?? null) ? $data['nota'] : '');
+                $texto = $deLaLista->map(fn (MotivoDevolucion $motivo): string => $motivo->codigo.' '.$motivo->nombre)->implode('; ');
 
                 try {
                     $devolucion = app(RegistrarDevolucion::class)->ejecutar(
@@ -156,8 +159,9 @@ final class DevolucionAction
                         TipoDevolucion::Credito,
                         $lineas,
                         $usuario,
-                        $motivo->codigo.' '.$motivo->nombre.($nota !== '' ? ' · '.$nota : ''),
-                        motivoDevolucion: $motivo,
+                        $texto.($nota !== '' ? ' · '.$nota : ''),
+                        // La devolución lleva el motivo solo si todos sus productos tienen el mismo.
+                        motivoDevolucion: $deLaLista->count() === 1 ? $deLaLista->first() : null,
                     );
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();
@@ -207,7 +211,7 @@ final class DevolucionAction
     }
 
     /**
-     * La etiqueta de un paso, con su número: "① Motivo".
+     * La etiqueta de un paso, con su número: "② Nota".
      */
     private static function paso(int $numero, string $texto): HtmlString
     {
@@ -247,14 +251,15 @@ final class DevolucionAction
 
     /**
      * Lo anotado en la tabla: cuántos productos y unidades, lo que vale (lo
-     * que se le devuelve) y de cuántos productos regresa a stock y de
-     * cuántos es pérdida. Lo usan el resumen y el botón.
+     * que se le devuelve), de cuántos productos regresa a stock y de cuántos
+     * es pérdida, y cuántos no tienen motivo todavía. Lo usan el resumen, el
+     * botón y la validación.
      *
-     * @return array{productos: int, unidades: int, valor: float, a_stock: int, perdida: int}
+     * @return array{productos: int, unidades: int, valor: float, a_stock: int, perdida: int, sin_motivo: int}
      */
     public static function anotado(mixed $lineas): array
     {
-        $anotado = ['productos' => 0, 'unidades' => 0, 'valor' => 0.0, 'a_stock' => 0, 'perdida' => 0];
+        $anotado = ['productos' => 0, 'unidades' => 0, 'valor' => 0.0, 'a_stock' => 0, 'perdida' => 0, 'sin_motivo' => 0];
 
         foreach (is_array($lineas) ? $lineas : [] as $fila) {
             if (! is_array($fila)) {
@@ -274,6 +279,10 @@ final class DevolucionAction
                     $anotado['a_stock']++;
                 } else {
                     $anotado['perdida']++;
+                }
+
+                if (! is_numeric($fila['motivo'] ?? null)) {
+                    $anotado['sin_motivo']++;
                 }
             }
         }
@@ -305,9 +314,10 @@ final class DevolucionAction
      *
      * También lo que vale una caja y una unidad (neto_cj y neto_un, sin ISV,
      * con el descuento de la línea; como las cobra RegistrarDevolucion) y si
-     * va gravado, para la columna Valor; y ¿A stock? (sin marcar: pérdida).
+     * va gravado, para la columna Valor; ¿A stock? (sin marcar: pérdida) y
+     * el motivo (sin escoger).
      *
-     * @return list<array{id: int, producto: string, codigo: string, salio: string, puede: string, con_cj: bool, con_un: bool, en_cj: string|null, en_un: string|null, contenido: int, neto_cj: float, neto_un: float, gravado: bool, stock: bool, cj: null, un: null}>
+     * @return list<array{id: int, producto: string, codigo: string, salio: string, puede: string, con_cj: bool, con_un: bool, en_cj: string|null, en_un: string|null, contenido: int, neto_cj: float, neto_un: float, gravado: bool, stock: bool, motivo: null, cj: null, un: null}>
      */
     public static function lineas(Pedido $pedido): array
     {
@@ -347,6 +357,7 @@ final class DevolucionAction
                 'neto_un'   => $cobradas > 0 ? round(($item->subtotal - $item->descuento) / $cobradas / ($sueltas !== null ? $contenido : 1), 4) : 0.0,
                 'gravado'   => (bool) $item->gravado,
                 'stock'     => false,
+                'motivo'    => null,
                 'cj'        => null,
                 'un'        => null,
             ];
