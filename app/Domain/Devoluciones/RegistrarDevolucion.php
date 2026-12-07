@@ -23,6 +23,7 @@ use App\Models\MotivoDevolucion;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Presentacion;
+use App\Models\Producto;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -411,9 +412,10 @@ final class RegistrarDevolucion
         }
 
         $nota = "DEVOLUCIÓN {$devolucion->numero} · PEDIDO {$pedido->numero}";
+        $sinLimite = ModoInventario::sinLimite(array_map(fn (array $fila): Producto => $fila[0]->producto, $filas), $pedido->bodega_id);
 
         foreach ($filas as [$item, $presentacion, $buenas]) {
-            if ($buenas > 0 && ! $item->producto->stock_infinito) {
+            if ($buenas > 0 && ! in_array($item->producto_id, $sinLimite, true)) {
                 $this->mover->ejecutar($pedido->bodega_id, $presentacion, $buenas, TipoMovimiento::Devolucion, $usuario, pedidoId: $pedido->id, nota: $nota);
             }
         }

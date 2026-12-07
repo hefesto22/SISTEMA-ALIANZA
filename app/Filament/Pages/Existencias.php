@@ -6,6 +6,10 @@ namespace App\Filament\Pages;
 
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\EntradaOBaja;
+use App\Domain\Inventario\ModoInventario;
+use App\Domain\Inventario\StockInfinitoEnBodega;
+use App\Enums\TipoMovimiento;
+use App\Exports\HojaReporte;
 use App\Filament\Resources\Productos\Actions\AjustarExistenciaAction;
 use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Support\Acceso;
@@ -14,10 +18,14 @@ use App\Models\Existencia;
 use App\Models\MovimientoInventario;
 use App\Models\Presentacion;
 use App\Models\Producto;
+use App\Models\ProductoBodega;
+use App\Models\User;
 use App\Support\Busqueda;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Actions\BulkAction;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
@@ -26,41 +34,70 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * Inventario → Productos y existencias: lo que hay de cada producto en la
- * bodega (por presentación: "2 CJ12 · 5 UN"), para irlo corrigiendo sin
- * subir un conteo entero:
+ * bodega (cada presentación en su cajita: "100 CJ24 · 100 UN", y debajo en
+ * unidades), para irlo corrigiendo sin subir un conteo entero.
  *
- *  - "Conteo interno": mientras se cuadra la bodega (antes de empezar a
- *    facturar), cada presentación sale con lo que hay y se deja en lo que
- *    hay ahora (escribiéndolo o con − y +): de 100 a 80 baja 20, de 100 a
- *    120 sube 20. Debajo dice cuánto sube o baja.
+ * Arriba, cinco tarjetas que también filtran (verSolo()): productos, con
+ * existencia, sin existencia, en negativo y con stock infinito. Botones:
+ * «Excel» (lo que se ve), «Subir conteo» (abre el del Kárdex) y «Kárdex».
+ *
+ * En cada renglón:
  *  - "Entrada": lo que está en la bodega y no se había registrado (o sobró,
  *    o llegó de otra bodega). Suma, sin compra.
  *  - "Baja": lo dañado, vencido, perdido, consumido… Resta, sin venta.
  *  - "Contar": deja cada presentación en lo que se contó
  *    (AjustarExistenciaAction, el mismo de Productos y precios).
+ *  - En el menú: "Conteo interno" (mientras se cuadra la bodega, cada
+ *    presentación sale con lo que hay y se deja en lo que hay ahora, con −
+ *    y +; debajo dice cuánto sube o baja) y "Ver producto y su kárdex".
+ *  - "Stock ∞" (2026-12-07): el interruptor del stock infinito del producto
+ *    en esta bodega (StockInfinitoEnBodega). Al ponerlo se explica qué pasa
+ *    y se puede anotar el motivo; al quitarlo se deja lo que hay de verdad
+ *    (queda como conteo interno). El de todas las bodegas (Productos y
+ *    precios) y el de la bodega entera (Administración → Bodegas) se ven
+ *    encendidos y no se cambian aquí. Marcando varios: «Poner stock
+ *    infinito», «Quitar stock infinito» y «Excel».
  *
  * Todo queda en el kárdex con quién, cuándo y el motivo
  * (App\Domain\Inventario\EntradaOBaja). El encargado ve y mueve su bodega;
  * administración escoge la bodega (sin escoger, ve lo de todas y la escoge
- * al mover). Un producto que no está en el catálogo se crea en Productos y
- * precios ("Producto nuevo") y después se le da entrada aquí.
+ * al mover; el stock infinito pide la bodega). Un producto que no está en
+ * el catálogo se crea en Productos y precios ("Producto nuevo") y después
+ * se le da entrada aquí.
  */
 class Existencias extends Page implements HasTable
 {
     use InteractsWithTable;
+
+    /** Lo que se ve con cada tarjeta de arriba (el filtro «Existencia»). */
+    public const VER = [
+        'con'      => 'Con existencia',
+        'sin'      => 'Sin existencia',
+        'negativa' => 'En negativo',
+        'infinito' => 'Con stock infinito',
+    ];
 
     protected string $view = 'filament.inventario.existencias';
 
@@ -69,6 +106,9 @@ class Existencias extends Page implements HasTable
     protected static ?int $navigationSort = 0;
 
     protected static ?string $slug = 'existencias';
+
+    /** @var array<int, bool> si la bodega entera tiene stock infinito (solo en esta petición) */
+    private array $enteras = [];
 
     public function getTitle(): string
     {
@@ -90,12 +130,10 @@ class Existencias extends Page implements HasTable
         return Acceso::puede('AjustarExistencia:Producto');
     }
 
-    public function getSubheading(): string
+    public function getSubheading(): Htmlable
     {
-        $bodega = $this->bodega();
-
-        return ($bodega === null ? 'Lo que hay de cada producto en todas las bodegas.' : 'Lo que hay de cada producto en '.Bodega::query()->whereKey($bodega)->value('nombre').'.')
-            .' «Conteo interno»: sube o baja lo que hay mientras se cuadra. «Entrada»: lo que no se había registrado. «Baja»: lo dañado, vencido o perdido. «Contar»: deja lo que se contó. Todo queda en el kárdex.';
+        return new HtmlString('<span class="ex-bodega">'.svg('heroicon-o-map-pin')->toHtml().e($this->nombreBodega()).'</span>'
+            .'<span>Todo lo que entra o sale queda en el kárdex.</span>');
     }
 
     /**
@@ -113,6 +151,126 @@ class Existencias extends Page implements HasTable
         return self::entero($this->getTableFilterState('bodega')['value'] ?? null);
     }
 
+    public function nombreBodega(): string
+    {
+        $bodega = $this->bodega();
+
+        return $bodega === null ? 'TODAS LAS BODEGAS' : (string) Bodega::query()->whereKey($bodega)->value('nombre');
+    }
+
+    /**
+     * La bodega que se ve tiene stock infinito entera (Administración → Bodegas).
+     */
+    public function bodegaEntera(): bool
+    {
+        $bodega = $this->bodega();
+
+        if ($bodega === null) {
+            return false;
+        }
+
+        return $this->enteras[$bodega] ??= ModoInventario::stockInfinito($bodega);
+    }
+
+    /**
+     * Las tarjetas de arriba: cuántos productos activos hay en cada caso
+     * (en la bodega que se ve).
+     *
+     * @return array{productos: int, con: int, sin: int, negativa: int, infinito: int}
+     */
+    public function resumen(): array
+    {
+        $activos = fn (): Builder => Producto::query()->activos();
+        $infinito = $this->bodegaEntera() ? $activos()->count() : $this->porExistencia($activos(), 'infinito')->count();
+
+        return [
+            'productos' => $activos()->count(),
+            'con'       => $this->porExistencia($activos(), 'con')->count(),
+            'sin'       => $this->porExistencia($activos(), 'sin')->count(),
+            'negativa'  => $this->porExistencia($activos(), 'negativa')->count(),
+            'infinito'  => $infinito,
+        ];
+    }
+
+    /**
+     * Lo que se está viendo con las tarjetas (null: todos).
+     */
+    public function seVe(): ?string
+    {
+        $valor = $this->getTableFilterState('existencia')['value'] ?? null;
+
+        return is_string($valor) && array_key_exists($valor, self::VER) ? $valor : null;
+    }
+
+    /**
+     * Una tarjeta de arriba: ver solo esos (o todos, con '').
+     */
+    public function verSolo(string $cual): void
+    {
+        $this->tableFilters['existencia']['value'] = array_key_exists($cual, self::VER) ? $cual : null;
+        $this->updatedTableFilters();
+    }
+
+    /**
+     * Si el producto se vende sin límite en la bodega que se ve y por qué:
+     * 'bodega' (la bodega entera), 'producto' (en todas las bodegas) o
+     * 'aqui' (solo en esta, con desde cuándo y quién); null si no. Sin
+     * bodega escogida, solo el de todas.
+     *
+     * @return array{de: string, desde: Carbon|null, por: string|null, motivo: string|null}|null
+     */
+    public function sinLimiteAqui(Producto $producto): ?array
+    {
+        $aqui = $this->bodega() !== null && (bool) $producto->getAttribute('stock_infinito_aqui');
+        $desde = $producto->getAttribute('stock_infinito_desde');
+        $por = $producto->getAttribute('stock_infinito_quien');
+        $motivo = $producto->getAttribute('stock_infinito_motivo');
+
+        return match (true) {
+            $this->bodegaEntera()     => ['de' => 'bodega', 'desde' => null, 'por' => null, 'motivo' => null],
+            $producto->stock_infinito => ['de' => 'producto', 'desde' => null, 'por' => null, 'motivo' => null],
+            $aqui                     => [
+                'de'     => 'aqui',
+                'desde'  => is_string($desde) ? Carbon::parse($desde) : null,
+                'por'    => is_string($por) ? $por : null,
+                'motivo' => is_string($motivo) && $motivo !== '' ? $motivo : null,
+            ],
+            default => null,
+        };
+    }
+
+    /**
+     * Lo que hay de cada presentación, la más grande primero, sin las que
+     * están en 0: [['cantidad' => 100, 'sigla' => 'CJ24'], …].
+     *
+     * @return list<array{cantidad: int, sigla: string}>
+     */
+    public static function cajitas(Producto $producto): array
+    {
+        $cantidades = self::porPresentacion($producto);
+        $cajitas = [];
+
+        foreach ($producto->presentaciones->sortByDesc('contenido') as $presentacion) {
+            $cantidad = $cantidades[$presentacion->id] ?? 0;
+
+            if ($cantidad !== 0) {
+                $cajitas[] = ['cantidad' => $cantidad, 'sigla' => $presentacion->sigla()];
+            }
+        }
+
+        return $cajitas;
+    }
+
+    /**
+     * Lo que hay en unidades base (la suma que trae la consulta).
+     */
+    public static function unidades(Producto $producto): int
+    {
+        $unidades = $producto->getAttribute('unidades');
+
+        return is_numeric($unidades) ? (int) $unidades : 0;
+    }
+
     public function table(Table $table): Table
     {
         return $table
@@ -127,16 +285,9 @@ class Existencias extends Page implements HasTable
                     ->weight('semibold')
                     ->wrap()
                     ->description(fn (Producto $record): string => "{$record->codigo} · {$record->proveedor->etiqueta()}"),
-                TextColumn::make('existencia')
+                ViewColumn::make('hay')
                     ->label('Hay')
-                    ->state(fn (Producto $record): string => $record->existenciaPorPresentacion(self::porPresentacion($record)))
-                    ->description(fn (Producto $record): ?string => $record->stock_infinito ? 'stock infinito' : null)
-                    ->color(fn (Producto $record): string => match (true) {
-                        self::unidades($record) > 0 => 'success',
-                        self::unidades($record) < 0 => 'danger',
-                        default                     => 'gray',
-                    })
-                    ->weight('semibold'),
+                    ->view('filament.inventario.existencias.hay'),
                 TextColumn::make('unidades')
                     ->label('En unidades')
                     ->state(fn (Producto $record): int => self::unidades($record))
@@ -144,19 +295,27 @@ class Existencias extends Page implements HasTable
                     ->alignEnd()
                     // Es la suma que trae la consulta (alias), no una columna de productos.
                     ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('unidades', $direction === 'desc' ? 'desc' : 'asc'))
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
+                ViewColumn::make('stock_infinito_aqui')
+                    ->label('Stock ∞')
+                    ->view('filament.inventario.existencias.interruptor')
+                    ->alignCenter()
+                    ->tooltip(fn (Producto $record): string => $this->ayudaDelInterruptor($record))
+                    ->action($this->stockInfinito())
+                    ->visible(fn (): bool => $this->bodega() !== null),
                 TextColumn::make('ultimo_movimiento')
                     ->label('Último movimiento')
                     ->since()
                     ->dateTimeTooltip('d/m/Y h:i a')
                     ->placeholder('Nunca')
                     ->color('gray')
+                    ->description(fn (Producto $record): ?string => self::tipoDelUltimo($record), position: 'above')
                     ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderByRaw('ultimo_movimiento '.($direction === 'desc' ? 'DESC' : 'ASC').' NULLS LAST')),
             ])
             ->defaultSort('descripcion')
             ->striped()
             ->paginated([25, 50, 100])
-            ->searchPlaceholder('Código o nombre del producto')
+            ->searchPlaceholder('Código o nombre')
             ->filters([
                 SelectFilter::make('bodega')
                     ->label('Bodega')
@@ -167,7 +326,7 @@ class Existencias extends Page implements HasTable
                     ->visible(Acceso::veTodo()),
                 SelectFilter::make('existencia')
                     ->label('Existencia')
-                    ->options(['con' => 'Con existencia', 'sin' => 'Sin existencia', 'negativa' => 'En negativo'])
+                    ->options(self::VER)
                     ->query(fn (Builder $query, array $data): Builder => $this->porExistencia($query, $data['value'] ?? null)),
                 SelectFilter::make('proveedor_id')
                     ->label('Proveedor')
@@ -181,16 +340,26 @@ class Existencias extends Page implements HasTable
                     ->default(true),
             ])
             ->recordActions([
-                $this->conteoInterno(),
                 $this->movimiento(false),
                 $this->movimiento(true),
                 AjustarExistenciaAction::make()->label('Contar'),
                 ActionGroup::make([
+                    $this->conteoInterno(),
                     Action::make('verProducto')
                         ->label('Ver producto y su kárdex')
                         ->icon(Heroicon::OutlinedEye)
                         ->url(fn (Producto $record): string => ProductoResource::getUrl('view', ['record' => $record])),
                 ]),
+            ])
+            ->toolbarActions([
+                $this->stockInfinitoEnVarios(true),
+                $this->stockInfinitoEnVarios(false),
+                BulkAction::make('excelDeLosMarcados')
+                    ->label('Excel')
+                    ->icon(Heroicon::OutlinedArrowDownTray)
+                    ->color('gray')
+                    ->action(fn (Collection $records): BinaryFileResponse => $this->excel($records))
+                    ->deselectRecordsAfterCompletion(),
             ])
             ->emptyStateHeading('No hay productos con eso')
             ->emptyStateDescription('Si el producto no está en el catálogo, créelo con «Producto nuevo» y después dele entrada.');
@@ -209,6 +378,22 @@ class Existencias extends Page implements HasTable
                 ->tooltip('¿No está en la lista? Créelo en Productos y precios y después dele entrada aquí.')
                 ->url(fn (): string => ProductoResource::getUrl('create'))
                 ->visible(fn (): bool => ProductoResource::canCreate()),
+            Action::make('excel')
+                ->label('Excel')
+                ->icon(Heroicon::OutlinedArrowDownTray)
+                ->color('gray')
+                ->tooltip('Lo que se ve en la lista (con los filtros y la búsqueda), en un Excel.')
+                ->action(function (): ?BinaryFileResponse {
+                    $consulta = $this->getFilteredSortedTableQuery();
+
+                    return $consulta === null ? null : $this->excel($consulta->get());
+                }),
+            Action::make('subirConteo')
+                ->label('Subir conteo')
+                ->icon(Heroicon::OutlinedArrowUpTray)
+                ->color('gray')
+                ->tooltip('El conteo de toda la bodega en la plantilla de Excel (se sube en el Kárdex).')
+                ->url(fn (): string => Kardex::getUrl(['action' => 'subirConteo'])),
             Action::make('irAlKardex')
                 ->label('Kárdex')
                 ->icon(Heroicon::OutlinedArrowsRightLeft)
@@ -220,7 +405,9 @@ class Existencias extends Page implements HasTable
     /**
      * Los productos con lo que hay en la bodega (o en todas): "unidades" (en
      * unidades base, para ordenar), las existencias cargadas (cuánto de cada
-     * presentación) y la fecha de su último movimiento.
+     * presentación), su último movimiento (cuándo y de qué tipo) y, con una
+     * bodega, su stock infinito en ella (si lo tiene, desde cuándo, quién y
+     * por qué).
      *
      * @return Builder<Producto>
      */
@@ -234,16 +421,16 @@ class Existencias extends Page implements HasTable
             ->whereColumn('existencias.producto_id', 'productos.id')
             ->when($bodega !== null, fn (Builder $query): Builder => $query->where('existencias.bodega_id', $bodega));
 
-        $ultimo = MovimientoInventario::query()
-            ->select('movimientos_inventario.created_at')
+        $ultimo = fn (string $columna): Builder => MovimientoInventario::query()
+            ->select("movimientos_inventario.{$columna}")
             ->whereColumn('movimientos_inventario.producto_id', 'productos.id')
             ->when($bodega !== null, fn (Builder $query): Builder => $query->where('movimientos_inventario.bodega_id', $bodega))
             ->orderByDesc('movimientos_inventario.id')
             ->limit(1);
 
-        return Producto::query()
+        $consulta = Producto::query()
             ->select('productos.*')
-            ->addSelect(['unidades' => $unidades, 'ultimo_movimiento' => $ultimo])
+            ->addSelect(['unidades' => $unidades, 'ultimo_movimiento' => $ultimo('created_at'), 'ultimo_tipo' => $ultimo('tipo')])
             ->with([
                 'proveedor',
                 'presentaciones.unidadMedida',
@@ -254,10 +441,35 @@ class Existencias extends Page implements HasTable
                     }
                 },
             ]);
+
+        if ($bodega === null) {
+            return $consulta;
+        }
+
+        $enLaBodega = fn (string $columna): Builder => ProductoBodega::query()
+            ->select("producto_bodega.{$columna}")
+            ->whereColumn('producto_bodega.producto_id', 'productos.id')
+            ->where('producto_bodega.bodega_id', $bodega)
+            ->where('producto_bodega.stock_infinito', true)
+            ->limit(1);
+
+        return $consulta->addSelect([
+            'stock_infinito_aqui'   => $enLaBodega('stock_infinito'),
+            'stock_infinito_desde'  => $enLaBodega('stock_infinito_desde'),
+            'stock_infinito_motivo' => $enLaBodega('stock_infinito_motivo'),
+            'stock_infinito_quien'  => User::query()
+                ->select('users.name')
+                ->join('producto_bodega as sq', 'sq.stock_infinito_por', '=', 'users.id')
+                ->whereColumn('sq.producto_id', 'productos.id')
+                ->where('sq.bodega_id', $bodega)
+                ->where('sq.stock_infinito', true)
+                ->limit(1),
+        ]);
     }
 
     /**
-     * Filtro «Existencia»: con algo, en cero o en negativo (en la bodega que se ve).
+     * Filtro «Existencia» (y las tarjetas): con algo, en cero, en negativo o
+     * con stock infinito (en la bodega que se ve).
      *
      * @param Builder<Producto> $query
      *
@@ -272,8 +484,308 @@ class Existencias extends Page implements HasTable
             'con'      => $query->whereHas('existencias', fn (Builder $q): Builder => $enBodega($q)->where('cantidad', '>', 0)),
             'sin'      => $query->whereDoesntHave('existencias', fn (Builder $q): Builder => $enBodega($q)->where('cantidad', '!=', 0)),
             'negativa' => $query->whereHas('existencias', fn (Builder $q): Builder => $enBodega($q)->where('cantidad', '<', 0)),
+            'infinito' => $this->bodegaEntera() ? $query : $query->sinLimiteEn($bodega),
             default    => $query,
         };
+    }
+
+    /**
+     * Lo que dice el interruptor al pasarle encima.
+     */
+    private function ayudaDelInterruptor(Producto $producto): string
+    {
+        $sinLimite = $this->sinLimiteAqui($producto);
+
+        return match ($sinLimite['de'] ?? null) {
+            'bodega'   => 'Toda la bodega está con stock infinito (se quita en Administración → Bodegas).',
+            'producto' => 'Con stock infinito en todas las bodegas (se quita en Productos y precios).',
+            'aqui'     => 'Con stock infinito en esta bodega'.self::desdeYQuien($sinLimite).'. Toque para quitarlo.',
+            default    => 'Toque para ponerle stock infinito en esta bodega.',
+        };
+    }
+
+    /**
+     * " desde el 05/12/2026 · R. GONZALEZ · TODAVÍA NO SE HA CONTADO".
+     *
+     * @param array{de: string, desde: Carbon|null, por: string|null, motivo: string|null}|null $sinLimite
+     */
+    private static function desdeYQuien(?array $sinLimite): string
+    {
+        if ($sinLimite === null) {
+            return '';
+        }
+
+        $partes = array_filter([
+            $sinLimite['desde'] === null ? null : 'desde el '.$sinLimite['desde']->format('d/m/Y'),
+            $sinLimite['por'],
+            $sinLimite['motivo'],
+        ]);
+
+        return $partes === [] ? '' : ' '.implode(' · ', $partes);
+    }
+
+    /**
+     * De qué fue el último movimiento: "Conteo interno", "Despacho", "Baja"…
+     */
+    private static function tipoDelUltimo(Producto $producto): ?string
+    {
+        $tipo = TipoMovimiento::tryFrom((string) $producto->getAttribute('ultimo_tipo'));
+
+        return $tipo === null ? null : Str::before($tipo->getLabel(), ' (');
+    }
+
+    /**
+     * El interruptor «Stock ∞» de un renglón: sin stock infinito, lo pone
+     * (dice qué pasa y se puede anotar el motivo); con el de esta bodega, lo
+     * quita y deja lo que hay de verdad (como conteo interno). El de todas
+     * las bodegas y el de la bodega entera solo se explican.
+     */
+    private function stockInfinito(): Action
+    {
+        return Action::make('stockInfinito')
+            ->modalHeading(fn (Producto $record): string => match ($this->estadoDe($record)) {
+                null    => 'Poner stock infinito',
+                'aqui'  => 'Quitar stock infinito',
+                default => 'Stock infinito',
+            })
+            ->modalDescription(fn (Producto $record): string => "{$record->descripcion} · {$record->codigo}. ".match ($this->estadoDe($record)) {
+                null       => "Solo en {$this->nombreBodega()}; las demás bodegas siguen igual.",
+                'aqui'     => 'Desde ahora cada venta descuenta. Déjelo en lo que hay de verdad: lo que cambie queda en el kárdex como conteo interno.',
+                'producto' => 'Tiene stock infinito en todas las bodegas: se quita en Productos y precios.',
+                default    => 'Toda la bodega está con stock infinito: se quita en Administración → Bodegas.',
+            })
+            ->modalWidth(Width::Large)
+            ->fillForm(fn (Producto $record): array => $this->estadoDe($record) === 'aqui'
+                ? ['bodega_id' => $this->bodega(), 'quedan' => self::loQueHay($record, (int) $this->bodega())]
+                : ['motivo' => null])
+            ->schema(fn (Producto $record): array => match ($this->estadoDe($record)) {
+                null => [
+                    View::make('filament.inventario.existencias.que-pasa')
+                        ->viewData(['hay' => EntradaOBaja::hay((int) $this->bodega(), $record)]),
+                    TextInput::make('motivo')
+                        ->label('Motivo (opcional)')
+                        ->placeholder('Ej. todavía no se ha contado')
+                        ->maxLength(200),
+                ],
+                'aqui' => [
+                    Hidden::make('bodega_id'),
+                    TextEntry::make('desde')
+                        ->label('Con stock infinito')
+                        ->state(fn (): string => ltrim(self::desdeYQuien($this->sinLimiteAqui($this->conSuStock($record))))),
+                    Grid::make(['default' => 2])->schema(self::camposDeConteo($record)),
+                ],
+                default => [],
+            })
+            ->modalSubmitActionLabel(fn (Producto $record): string => $this->estadoDe($record) === 'aqui' ? 'Quitar y guardar lo que hay' : 'Poner stock infinito')
+            ->modalSubmitAction(fn (Action $action, Producto $record): Action|false => in_array($this->estadoDe($record), ['producto', 'bodega'], true) ? false : $action)
+            ->modalCancelActionLabel(fn (Producto $record): string => in_array($this->estadoDe($record), ['producto', 'bodega'], true) ? 'Cerrar' : 'Cancelar')
+            ->action(function (array $data, Producto $record, Action $action): void {
+                $usuario = Acceso::usuario();
+                $bodega = $this->bodega();
+
+                if ($usuario === null || $bodega === null) {
+                    Notification::make()->title('Escoja la bodega')->danger()->send();
+                    $action->halt();
+
+                    return;
+                }
+
+                $estado = $this->estadoDe($record);
+                $servicio = app(StockInfinitoEnBodega::class);
+
+                if ($estado === null) {
+                    $servicio->poner($bodega, [$record->id], is_string($data['motivo'] ?? null) ? $data['motivo'] : null, $usuario);
+
+                    Notification::make()
+                        ->title('Stock infinito puesto')
+                        ->body("{$record->descripcion}: se vende sin límite en {$this->nombreBodega()} y sus ventas no descuentan. Lo que hay se queda igual.")
+                        ->success()
+                        ->send();
+
+                    return;
+                }
+
+                if ($estado !== 'aqui') {
+                    return;
+                }
+
+                $quedan = [];
+
+                foreach (is_array($data['quedan'] ?? null) ? $data['quedan'] : [] as $id => $cantidad) {
+                    if (is_numeric($id) && is_numeric($cantidad)) {
+                        $quedan[(int) $id] = (int) $cantidad;
+                    }
+                }
+
+                try {
+                    $cambiaron = $servicio->quitarYContar($bodega, $record, $quedan, $usuario);
+                } catch (ReglaNegocioException $e) {
+                    Notification::make()->title($e->getMessage())->danger()->send();
+                    $action->halt();
+
+                    return;
+                }
+
+                Notification::make()
+                    ->title('Stock infinito quitado')
+                    ->body("{$record->descripcion}: desde ahora cada venta descuenta. Hay ".EntradaOBaja::hay($bodega, $record).'.'.($cambiaron > 0 ? ' El conteo quedó en el kárdex.' : ''))
+                    ->success()
+                    ->send();
+            });
+    }
+
+    /**
+     * Cómo está el stock infinito del producto en la bodega que se ve (lo
+     * lee de la base, no de la lista): 'bodega', 'producto', 'aqui' o null.
+     */
+    private function estadoDe(Producto $producto): ?string
+    {
+        $bodega = $this->bodega();
+
+        return match (true) {
+            $bodega === null                                           => null,
+            $this->bodegaEntera()                                      => 'bodega',
+            $producto->stock_infinito                                  => 'producto',
+            StockInfinitoEnBodega::de($bodega, [$producto->id]) !== [] => 'aqui',
+            default                                                    => null,
+        };
+    }
+
+    /**
+     * El producto con su stock infinito en la bodega que se ve (desde
+     * cuándo, quién y por qué), para el modal.
+     */
+    private function conSuStock(Producto $producto): Producto
+    {
+        $renglon = StockInfinitoEnBodega::renglon((int) $this->bodega(), $producto->id);
+
+        $producto->setAttribute('stock_infinito_aqui', $renglon !== null);
+        $producto->setAttribute('stock_infinito_desde', $renglon?->stock_infinito_desde?->toDateTimeString());
+        $producto->setAttribute('stock_infinito_quien', $renglon?->puestoPor?->name);
+        $producto->setAttribute('stock_infinito_motivo', $renglon?->stock_infinito_motivo);
+
+        return $producto;
+    }
+
+    /**
+     * «Poner stock infinito» o «Quitar stock infinito» a los marcados, en la
+     * bodega que se ve (administración sin bodega escogida: la escoge).
+     */
+    private function stockInfinitoEnVarios(bool $poner): BulkAction
+    {
+        return BulkAction::make($poner ? 'ponerStockInfinito' : 'quitarStockInfinito')
+            ->label($poner ? 'Poner stock infinito' : 'Quitar stock infinito')
+            ->icon($poner ? Heroicon::OutlinedCheckCircle : Heroicon::OutlinedXCircle)
+            ->color($poner ? 'primary' : 'gray')
+            ->modalHeading(fn (Collection $records): string => ($poner ? 'Poner stock infinito a ' : 'Quitar el stock infinito a ').($records->count() === 1 ? '1 producto' : $records->count().' productos'))
+            ->modalDescription($poner
+                ? 'En la bodega se venden sin límite y sus ventas, devoluciones y cambios no les mueven la existencia; las compras, entradas, bajas y conteos sí. Lo que hay se queda igual y las demás bodegas siguen igual.'
+                : 'Desde ahora sus ventas descuentan de la bodega. Lo que hay se queda igual: después cuéntelos con «Contar» o «Conteo interno».')
+            ->modalWidth(Width::Large)
+            ->modalSubmitActionLabel($poner ? 'Poner stock infinito' : 'Quitar stock infinito')
+            ->schema(fn (): array => array_values(array_filter([
+                $this->bodega() === null
+                    ? Select::make('bodega_id')
+                        ->label('Bodega')
+                        ->options(fn (): array => Bodega::query()->activas()->orderBy('nombre')->pluck('nombre', 'id')->all())
+                        ->required()
+                    : null,
+                $poner
+                    ? TextInput::make('motivo')
+                        ->label('Motivo (opcional)')
+                        ->placeholder('Ej. todavía no se ha contado')
+                        ->maxLength(200)
+                    : null,
+            ])))
+            ->action(function (array $data, Collection $records) use ($poner): void {
+                $usuario = Acceso::usuario();
+                $bodega = $usuario !== null && $usuario->veTodasLasBodegas() ? ($this->bodega() ?? self::entero($data['bodega_id'] ?? null)) : $usuario?->bodega_id;
+
+                if ($usuario === null || $bodega === null) {
+                    Notification::make()->title('Escoja la bodega')->danger()->send();
+
+                    return;
+                }
+
+                $ids = [];
+
+                foreach ($records as $producto) {
+                    if ($producto instanceof Producto) {
+                        $ids[] = $producto->id;
+                    }
+                }
+
+                $servicio = app(StockInfinitoEnBodega::class);
+                $cambiaron = $poner
+                    ? $servicio->poner($bodega, $ids, is_string($data['motivo'] ?? null) ? $data['motivo'] : null, $usuario)
+                    : $servicio->quitar($bodega, $ids);
+
+                Notification::make()
+                    ->title(match (true) {
+                        $cambiaron === 0 => 'Ya estaban así',
+                        $poner           => $cambiaron === 1 ? '1 producto con stock infinito' : "{$cambiaron} productos con stock infinito",
+                        default          => $cambiaron === 1 ? '1 producto vuelve a descontar' : "{$cambiaron} productos vuelven a descontar",
+                    })
+                    ->body(Bodega::query()->whereKey($bodega)->value('nombre'))
+                    ->success()
+                    ->send();
+            })
+            ->deselectRecordsAfterCompletion();
+    }
+
+    /**
+     * El Excel de esos productos (los de la lista o los marcados): código,
+     * producto, proveedor, lo que hay, en unidades, si tiene stock infinito
+     * y su último movimiento.
+     *
+     * @param iterable<mixed> $productos
+     */
+    private function excel(iterable $productos): BinaryFileResponse
+    {
+        $bodega = $this->bodega();
+        $codigo = $bodega === null ? 'todas' : mb_strtolower((string) Bodega::query()->whereKey($bodega)->value('codigo'));
+        $sistema = Kardex::sistema();
+        $filas = [];
+
+        foreach ($productos as $producto) {
+            if (! $producto instanceof Producto) {
+                continue;
+            }
+
+            $sinLimite = $this->sinLimiteAqui($producto);
+            $ultimo = $producto->getAttribute('ultimo_movimiento');
+            $tipo = self::tipoDelUltimo($producto);
+
+            $filas[] = [
+                $producto->codigo,
+                $producto->descripcion,
+                $producto->proveedor->nombre,
+                $producto->existenciaPorPresentacion(self::porPresentacion($producto)),
+                self::unidades($producto),
+                match ($sinLimite['de'] ?? null) {
+                    'bodega'   => 'TODA LA BODEGA',
+                    'producto' => 'EN TODAS LAS BODEGAS',
+                    'aqui'     => 'SÍ'.self::desdeYQuien($sinLimite),
+                    default    => '',
+                },
+                is_string($ultimo) ? Carbon::parse($ultimo)->format('d/m/Y h:i a').($tipo === null ? '' : ' · '.$tipo) : 'NUNCA',
+            ];
+        }
+
+        $hoja = new HojaReporte('Existencias', [
+            'Productos y existencias · '.$this->nombreBodega(),
+            'Al '.now()->format('d/m/Y h:i a').' · '.(Acceso::usuario()->name ?? ''),
+        ], [
+            'Código'            => HojaReporte::TEXTO,
+            'Producto'          => HojaReporte::TEXTO,
+            'Proveedor'         => HojaReporte::TEXTO,
+            'Hay'               => HojaReporte::TEXTO,
+            'En unidades'       => HojaReporte::ENTERO,
+            'Stock infinito'    => HojaReporte::TEXTO,
+            'Último movimiento' => HojaReporte::TEXTO,
+        ], $filas);
+
+        return Excel::download($hoja, ($sistema === '' ? '' : $sistema.'-').'existencias-'.$codigo.'-'.now()->format('Y-m-d').'.xlsx');
     }
 
     /**
@@ -608,16 +1120,6 @@ class Existencias extends Page implements HasTable
         }
 
         return $cantidades;
-    }
-
-    /**
-     * Lo que hay en unidades base (la suma que trae la consulta).
-     */
-    private static function unidades(Producto $producto): int
-    {
-        $unidades = $producto->getAttribute('unidades');
-
-        return is_numeric($unidades) ? (int) $unidades : 0;
     }
 
     /**

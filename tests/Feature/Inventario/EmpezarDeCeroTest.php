@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Inventario\StockInfinitoEnBodega;
 use App\Models\Bodega;
 use App\Models\Cliente;
 use App\Models\Producto;
@@ -49,6 +50,15 @@ test('sin stock infinito lo apaga en las bodegas y en los productos', function (
 
     expect($bodega->fresh()?->stock_infinito)->toBeFalse()
         ->and($producto->fresh()?->stock_infinito)->toBeFalse();
+
+    // También el de un producto en una sola bodega (Productos y existencias).
+    app(StockInfinitoEnBodega::class)->poner($bodega->id, [$producto->id], null, User::factory()->create());
+
+    $this->artisan('inventario:sin-stock-infinito')
+        ->expectsOutputToContain('Stock infinito apagado en 1 producto de una sola bodega.')
+        ->assertSuccessful();
+
+    expect(StockInfinitoEnBodega::de($bodega->id, [$producto->id]))->toBe([]);
 
     $this->artisan('inventario:sin-stock-infinito')
         ->expectsOutputToContain('ya estaba apagado')

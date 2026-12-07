@@ -47,7 +47,7 @@ use LogicException;
  * @property Carbon|null $precio_actualizado_at
  * @property int|null $precio_actualizado_por
  * @property bool $activo
- * @property bool $stock_infinito se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (App\Domain\Inventario\ModoInventario)
+ * @property bool $stock_infinito se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (App\Domain\Inventario\ModoInventario); el de una sola bodega está en producto_bodega
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Proveedor $proveedor
@@ -82,6 +82,13 @@ class Producto extends Model
     protected $attributes = [
         'stock_infinito' => false,
     ];
+
+    /**
+     * Si tiene stock infinito solo en la bodega con que se cargó (en memoria,
+     * no se guarda): lo pone ModoInventario::sinLimite(). El de todas las
+     * bodegas es $stock_infinito; cualquiera de los dos: sinLimite().
+     */
+    public bool $sinLimiteEnBodega = false;
 
     /**
      * @return array<string, string>
@@ -343,6 +350,38 @@ class Producto extends Model
             ->whereColumn('producto_bodega.producto_id', 'productos.id')
             ->where('producto_bodega.bodega_id', $bodegaId)
             ->where('producto_bodega.se_vende', false));
+    }
+
+    /**
+     * Se vende sin límite y sus ventas no mueven la existencia: con stock
+     * infinito en todas las bodegas o en la bodega con que se cargó
+     * (ModoInventario::sinLimite()). La bodega entera va aparte
+     * (ModoInventario::stockInfinito()).
+     */
+    public function sinLimite(): bool
+    {
+        return $this->stock_infinito || $this->sinLimiteEnBodega;
+    }
+
+    /**
+     * Los que tienen stock infinito en esa bodega: el de todas las bodegas o
+     * el de ella (producto_bodega). Sin bodega, el de todas o el de
+     * cualquiera.
+     *
+     * @param Builder<Producto> $query
+     *
+     * @return Builder<Producto>
+     */
+    public function scopeSinLimiteEn(Builder $query, ?int $bodegaId): Builder
+    {
+        return $query->where(fn (Builder $q): Builder => $q
+            ->where('productos.stock_infinito', true)
+            ->orWhereExists(fn (QueryBuilder $pb): QueryBuilder => $pb
+                ->selectRaw('1')
+                ->from('producto_bodega')
+                ->whereColumn('producto_bodega.producto_id', 'productos.id')
+                ->when($bodegaId !== null, fn (QueryBuilder $b): QueryBuilder => $b->where('producto_bodega.bodega_id', $bodegaId))
+                ->where('producto_bodega.stock_infinito', true)));
     }
 
     /**

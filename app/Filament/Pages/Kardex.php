@@ -9,7 +9,6 @@ use App\Domain\Inventario\ConteoDeInventario;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Enums\TipoMovimiento;
 use App\Exports\PlantillaConteo;
-use App\Filament\Resources\Productos\Actions\AjustarExistenciaAction;
 use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Bodega;
@@ -66,8 +65,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *    que no trae ya no (ConteoDeInventario::inventarioCompleto); el "Conteo
  *    para cuadrar" solo cambia lo que viene.
  *
- * Para cuadrar un solo producto, "Ajustar un producto": se busca, se
- * escribe lo contado de cada presentación y el motivo (AjustarExistenciaAction).
+ * Un solo producto se cuadra en Inventario → Productos y existencias
+ * («Contar», «Conteo interno», «Entrada» y «Baja» en su renglón).
  *
  * Lo usan administración (escoge la bodega) y el encargado (la suya), con
  * el permiso de ajustar existencias.
@@ -123,11 +122,18 @@ class Kardex extends Page implements HasTable
     }
 
     /**
-     * Cuántos productos activos tienen stock infinito (Productos y precios).
+     * Cuántos productos activos tienen stock infinito: en todas las bodegas
+     * (Productos y precios) o en la del encargado (Productos y existencias;
+     * administración: en cualquiera).
      */
     public function productosConStockInfinito(): int
     {
-        return Producto::query()->activos()->where('stock_infinito', true)->count();
+        $usuario = Acceso::usuario();
+
+        return Producto::query()
+            ->activos()
+            ->sinLimiteEn(($usuario?->veTodasLasBodegas() ?? false) ? null : ($usuario->bodega_id ?? 0))
+            ->count();
     }
 
     public function table(Table $table): Table
@@ -211,7 +217,6 @@ class Kardex extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
-            AjustarExistenciaAction::buscando(),
             Action::make('plantilla')
                 ->label('Descargar plantilla')
                 ->icon(Heroicon::OutlinedArrowDownTray)
@@ -314,10 +319,20 @@ class Kardex extends Page implements HasTable
      */
     public static function archivoDePlantilla(Bodega $bodega): string
     {
-        $dominio = parse_url(config()->string('app.url'), PHP_URL_HOST);
-        $sistema = Str::slug(Str::before(is_string($dominio) ? $dominio : '', '.'));
+        $sistema = self::sistema();
 
         return ($sistema === '' ? '' : $sistema.'-').'conteo-'.mb_strtolower($bodega->codigo).'-'.now()->format('Y-m-d').'.xlsx';
+    }
+
+    /**
+     * De qué sistema es, para el nombre de los Excel: lo primero del dominio
+     * (alianza.hozana.cloud → alianza); vacío si no se sabe.
+     */
+    public static function sistema(): string
+    {
+        $dominio = parse_url(config()->string('app.url'), PHP_URL_HOST);
+
+        return Str::slug(Str::before(is_string($dominio) ? $dominio : '', '.'));
     }
 
     /**

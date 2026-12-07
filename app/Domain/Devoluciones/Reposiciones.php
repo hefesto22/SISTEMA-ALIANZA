@@ -17,6 +17,7 @@ use App\Models\Devolucion;
 use App\Models\Existencia;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
+use App\Models\Producto;
 use App\Models\Reposicion;
 use App\Models\User;
 
@@ -162,10 +163,13 @@ final class Reposiciones
         $devolucion = $reposicion->devolucion;
         $nota = mb_strtoupper("Cambio {$devolucion->numero} · para {$reposicion->cliente->nombre} · {$detalle}");
 
-        foreach ($reposicion->productos() as $fila) {
+        $filas = $reposicion->productos();
+        $sinLimite = ModoInventario::sinLimite(array_map(fn (array $fila): Producto => $fila['presentacion']->producto, $filas), $reposicion->bodega_id);
+
+        foreach ($filas as $fila) {
             $presentacion = $fila['presentacion'];
 
-            if ($presentacion->producto->stock_infinito) {
+            if (in_array($presentacion->producto_id, $sinLimite, true)) {
                 continue;
             }
 

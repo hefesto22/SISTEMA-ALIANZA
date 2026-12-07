@@ -80,7 +80,7 @@ final class ValidarDespachoAction
             ? ' Ya viene ajustado a lo que hay.'
             : '';
 
-        $conInfinito = $pedido->items()->whereHas('producto', fn (Builder $producto): Builder => $producto->where('stock_infinito', true))->exists();
+        $conInfinito = $pedido->items()->whereHas('producto', fn (Builder $producto): Builder => $producto->sinLimiteEn($pedido->bodega_id))->exists();
 
         $descuenta = match (true) {
             ModoInventario::stockInfinito($pedido->bodega_id) => 'La bodega está con stock infinito: no se descuenta nada',

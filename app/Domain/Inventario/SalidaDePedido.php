@@ -11,6 +11,7 @@ use App\Models\MovimientoInventario;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Presentacion;
+use App\Models\Producto;
 use App\Models\User;
 
 /**
@@ -52,8 +53,8 @@ final class SalidaDePedido
 
         $pedido->loadMissing(['items.presentacion.unidadMedida', 'items.producto']);
 
-        // Los productos con stock infinito no se mueven.
-        $infinitos = array_values(array_map(intval(...), $pedido->items->filter(fn (PedidoItem $item): bool => $item->producto->stock_infinito)->pluck('producto_id')->all()));
+        // Los productos con stock infinito (en todas las bodegas o en esta) no se mueven.
+        $infinitos = ModoInventario::sinLimite($pedido->items->map(fn (PedidoItem $item): Producto => $item->producto), $pedido->bodega_id);
 
         $this->abrir($pedido, $abrir, $usuario, $infinitos);
         $this->abrirSiNoAlcanzan($pedido, $usuario, $antes, $infinitos);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Pedidos;
 
 use App\Domain\Inventario\Disponible;
+use App\Domain\Inventario\ModoInventario;
 use App\Enums\EstadoPedido;
 use App\Models\Bodega;
 use App\Models\Pedido;
@@ -111,6 +112,7 @@ final class HojaDeAlisto
             uasort($productos, fn (array $a, array $b): int => [$a['producto']->descripcion, $a['producto']->codigo] <=> [$b['producto']->descripcion, $b['producto']->codigo]);
 
             $hay = LoQueAlcanza::existencias((int) $bodegaId, array_keys($productos));
+            ModoInventario::sinLimite(array_map(fn (array $producto): Producto => $producto['producto'], $productos), (int) $bodegaId);
             $porId = $deLaBodega->keyBy('id')->all();
             $cobra = [];
             $regalos = [];
@@ -127,8 +129,8 @@ final class HojaDeAlisto
                     $regalos[] = self::renglon($producto['producto'], $presentaciones, $producto['regalo'], $producto['paraRegalo'], $porId);
                 }
 
-                // Los de stock infinito nunca faltan.
-                $falta = $producto['producto']->stock_infinito ? null : self::falta($producto, $presentaciones, $hay);
+                // Los de stock infinito (en todas las bodegas o en esta) nunca faltan.
+                $falta = $producto['producto']->sinLimite() ? null : self::falta($producto, $presentaciones, $hay);
 
                 if ($falta !== null) {
                     $faltan[] = $producto['producto']->descripcion.' ('.$falta.')';

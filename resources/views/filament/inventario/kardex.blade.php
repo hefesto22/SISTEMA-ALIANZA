@@ -29,7 +29,7 @@
                         $productos === 0 ? '' : ($productos === 1 ? '1 producto' : number_format($productos).' productos'),
                     ])) }}.
                 </b>
-                <span>Se vende sin límite y sus ventas no mueven la existencia; las compras y los conteos sí. Cuando suba el conteo, apáguelo en Administración → Bodegas o en Productos y precios.</span>
+                <span>Se vende sin límite y sus ventas no mueven la existencia; las compras y los conteos sí. Cuando suba el conteo, apáguelo: la bodega en Administración → Bodegas; el producto en Productos y existencias (en esta bodega) o en Productos y precios (en todas).</span>
             </div>
         </div>
     @endif

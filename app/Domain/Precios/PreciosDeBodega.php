@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Precios;
 
+use App\Domain\Inventario\ModoInventario;
 use App\Models\PrecioBodega;
 use App\Models\Presentacion;
 use App\Models\Producto;
@@ -81,15 +82,19 @@ final class PreciosDeBodega
     }
 
     /**
-     * Las presentaciones de esos productos con los valores de la bodega (las carga si no venían).
+     * Las presentaciones de esos productos con los valores de la bodega (las
+     * carga si no venían), y en cada producto si tiene stock infinito en ella
+     * (ModoInventario::sinLimite(): $producto->sinLimite()).
      *
      * @param iterable<Producto> $productos
      */
     public static function aProductos(iterable $productos, ?int $bodegaId): void
     {
+        $lista = [];
         $presentaciones = [];
 
         foreach ($productos as $producto) {
+            $lista[] = $producto;
             $producto->loadMissing('presentaciones');
 
             foreach ($producto->presentaciones as $presentacion) {
@@ -98,6 +103,7 @@ final class PreciosDeBodega
         }
 
         self::aplicar($presentaciones, $bodegaId);
+        ModoInventario::sinLimite($lista, $bodegaId);
     }
 
     /**

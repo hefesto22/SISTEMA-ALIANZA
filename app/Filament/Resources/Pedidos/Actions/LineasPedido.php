@@ -96,6 +96,7 @@ final class LineasPedido
     public static function datos(Pedido $pedido, bool $segunExistencia = false): array
     {
         $items = $pedido->items()->with(['producto.presentaciones.unidadMedida', 'presentacion.unidadMedida'])->where('bonificacion', false)->orderBy('id')->get();
+        ModoInventario::sinLimite($items->map(fn (PedidoItem $item): Producto => $item->producto), $pedido->bodega_id);
         $existencias = LoQueAlcanza::existencias($pedido->bodega_id, $items->pluck('producto_id')->unique()->values()->all());
         [$mueve, $salio] = self::movimiento($pedido);
 
@@ -155,15 +156,18 @@ final class LineasPedido
             ->buscar($buscar)
             ->whereHas('presentaciones', fn (Builder $presentaciones): Builder => $presentaciones->where('activo', true));
 
+        [$sinLimite, $valores] = ModoInventario::sqlSinLimite($pedido->bodega_id);
+
         $productos = Producto::query()
             ->fromSub(Disponible::conColumnas($conPresentacion, $pedido->bodega_id), 'productos')
-            ->orderByRaw('CASE WHEN stock_infinito OR existencia_bodega > 0 THEN 0 ELSE 1 END')
+            ->orderByRaw("CASE WHEN {$sinLimite} OR existencia_bodega > 0 THEN 0 ELSE 1 END", $valores)
             ->orderByRaw('CASE WHEN UPPER(codigo) = ? THEN 0 ELSE 1 END', [mb_strtoupper($buscar)])
             ->orderBy('descripcion')
             ->limit(self::RESULTADOS)
             ->with('presentaciones.unidadMedida')
             ->get();
 
+        ModoInventario::sinLimite($productos, $pedido->bodega_id);
         [$mueve, $salio] = self::movimiento($pedido);
         $existencias = LoQueAlcanza::existencias($pedido->bodega_id, $productos->modelKeys());
         $resultados = [];
@@ -185,7 +189,7 @@ final class LineasPedido
                 'descripcion'  => $producto->descripcion,
                 'hay'          => self::hayTexto($producto, $existencias),
                 'hay_unidades' => $enBodega,
-                'infinito'     => $producto->stock_infinito,
+                'infinito'     => $producto->sinLimite(),
                 'filas'        => $filas,
             ];
         }
@@ -360,7 +364,7 @@ final class LineasPedido
             // De ESTA presentación: lo que hay en la bodega y lo que ya sacó el pedido.
             'hay_pres'   => $existencias[$presentacion->id] ?? 0,
             'salio_pres' => $salio[$presentacion->id] ?? 0,
-            'mueve'      => $mueve && ! $producto->stock_infinito,
+            'mueve'      => $mueve && ! $producto->sinLimite(),
             'sale'       => $sale,
             // Solo en la base: qué caja se abre y cuántas, si las sueltas no alcanzan (la escoge el modal).
             'abrir_de'    => null,

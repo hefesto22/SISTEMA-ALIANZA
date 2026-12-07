@@ -11,7 +11,6 @@ use App\Models\Bodega;
 use App\Models\Existencia;
 use App\Models\Presentacion;
 use App\Models\Producto;
-use App\Support\Busqueda;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -32,9 +31,9 @@ use Illuminate\Support\Facades\DB;
  * en el kárdex como nota). Sirve para cuadrar un producto, dañados o
  * faltantes. Los costos no cambian.
  *
- * Está en Productos y precios (make(): el producto del renglón) y en el
- * Kárdex (buscando(): se busca el producto). El encargado ajusta su
- * bodega; administración escoge la bodega.
+ * Está en Productos y precios («Ajustar existencia») y en Productos y
+ * existencias («Contar»), en el renglón del producto. El encargado ajusta
+ * su bodega; administración escoge la bodega.
  */
 final class AjustarExistenciaAction
 {
@@ -60,50 +59,6 @@ final class AjustarExistenciaAction
             ])
             ->action(function (array $data, Producto $record): void {
                 self::guardar($record, $data);
-            });
-    }
-
-    /**
-     * En el Kárdex: se busca el producto (por código o nombre) y se ajusta igual.
-     */
-    public static function buscando(): Action
-    {
-        $producto = fn (Get $get): ?Producto => self::producto($get('producto_id'));
-
-        return Action::make('ajustarProducto')
-            ->label('Ajustar un producto')
-            ->icon(Heroicon::OutlinedClipboardDocumentList)
-            ->color('gray')
-            ->visible(fn (): bool => Acceso::puede('AjustarExistencia:Producto'))
-            ->modalHeading('Ajustar la existencia de un producto')
-            ->modalDescription(self::DESCRIPCION)
-            ->modalWidth(Width::Large)
-            ->modalSubmitActionLabel('Guardar conteo')
-            ->fillForm(fn (): array => ['bodega_id' => Acceso::veTodo() ? null : Acceso::usuario()?->bodega_id, 'producto_id' => null, 'conteo' => [], 'nota' => null])
-            ->schema([
-                self::campoBodega($producto),
-                Select::make('producto_id')
-                    ->label('Producto')
-                    ->placeholder('Busque por código o nombre')
-                    ->searchable()
-                    ->getSearchResultsUsing(fn (string $search): array => self::buscar($search))
-                    ->getOptionLabelUsing(fn (mixed $value): ?string => self::producto($value)?->descripcion)
-                    ->required()
-                    ->live()
-                    ->afterStateUpdated(function (mixed $state, Get $get, Set $set): void {
-                        $elegido = self::producto($state);
-                        $set('conteo', $elegido === null ? [] : self::conteo($elegido, self::bodegaDe(Acceso::veTodo() ? $get('bodega_id') : Acceso::usuario()?->bodega_id))['conteo']);
-                    }),
-                self::hayAhora($producto)->visible(fn (Get $get): bool => self::producto($get('producto_id')) !== null),
-                Grid::make(['default' => 2])->schema(fn (Get $get): array => ($elegido = self::producto($get('producto_id'))) === null ? [] : self::campos($elegido)),
-                self::motivo(),
-            ])
-            ->action(function (array $data): void {
-                $elegido = self::producto($data['producto_id'] ?? null);
-
-                if ($elegido !== null) {
-                    self::guardar($elegido, $data);
-                }
             });
     }
 
@@ -232,27 +187,6 @@ final class AjustarExistenciaAction
             ->body($producto->descripcion.': '.($cambios === 0 ? $despues : $producto->existenciaPorPresentacion($antes).' → '.$despues))
             ->success()
             ->send();
-    }
-
-    /**
-     * Para el buscador: hasta 30 productos por código o nombre ("J1 · JABON …").
-     *
-     * @return array<int, string>
-     */
-    private static function buscar(string $texto): array
-    {
-        return Busqueda::en(Producto::query(), ['productos.codigo', 'productos.descripcion'], $texto)
-            ->orderByDesc('activo')
-            ->orderBy('descripcion')
-            ->limit(30)
-            ->get(['id', 'codigo', 'descripcion'])
-            ->mapWithKeys(fn (Producto $producto): array => [$producto->id => "{$producto->codigo} · {$producto->descripcion}"])
-            ->all();
-    }
-
-    private static function producto(mixed $id): ?Producto
-    {
-        return is_numeric($id) && (int) $id > 0 ? Producto::query()->with('presentaciones.unidadMedida')->find((int) $id) : null;
     }
 
     /**

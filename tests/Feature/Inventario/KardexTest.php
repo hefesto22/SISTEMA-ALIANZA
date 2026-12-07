@@ -8,6 +8,7 @@ use App\Domain\Inventario\AjustarExistencia;
 use App\Domain\Inventario\ConteoDeInventario;
 use App\Domain\Inventario\ModoInventario;
 use App\Domain\Inventario\RegistrarCompra;
+use App\Domain\Inventario\StockInfinitoEnBodega;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Domain\Pedidos\ValidarVarios;
@@ -235,6 +236,37 @@ test('un producto con stock infinito se vende sin límite en cualquier bodega y 
         ->and(Existencia::en($this->otra->id, $this->jabon->id))->toBe(0);
 });
 
+test('un producto con stock infinito solo en una bodega se vende sin límite ahí y no mueve su existencia; en las demás se controla', function (): void {
+    facturacionLista();
+    Configuracion::actual()->update(['controlar_existencias' => true, 'notas_credito' => false]);
+    app(StockInfinitoEnBodega::class)->poner($this->bodega->id, [$this->jabon->id], 'todavía no se cuenta', $this->encargado);
+
+    $pedido = pedidoDelKardex($this->bodega, $this->vendedor, [[$this->cj12, 2], [$this->un, 5]]);
+    $filas = LineasPedido::datos($pedido, segunExistencia: true)['items'];
+
+    // Sale todo lo pedido y no mueve la bodega; para "Validar los N" nunca falta.
+    expect(array_column($filas, 'sale'))->toBe([2, 5])
+        ->and(array_values(array_unique(array_column($filas, 'mueve'))))->toBe([false])
+        ->and(ValidarVarios::queNoAlcanza([pedidoDelKardex($this->bodega, $this->vendedor, [[$this->cj12, 40]])->id]))->toBe([]);
+
+    app(ValidarDespacho::class)->ejecutar($pedido, [], $this->encargado);
+    imprimir($pedido, $this->encargado);
+
+    $pedido = $pedido->fresh() ?? $pedido;
+    app(RegistrarDevolucion::class)->ejecutar($pedido, TipoDevolucion::Credito, [
+        $pedido->items()->where('presentacion_id', $this->un->id)->sole()->id => ['buenas' => 2],
+    ], $this->encargado);
+
+    expect($pedido->estado)->toBe(EstadoPedido::Impreso)
+        ->and(MovimientoInventario::query()->count())->toBe(0)
+        ->and(Existencia::en($this->bodega->id, $this->jabon->id))->toBe(0);
+
+    // En la otra bodega se controla: sin inventario no alcanza.
+    $deOtra = pedidoDelKardex($this->otra, User::factory()->create(['bodega_id' => $this->otra->id]), [[$this->cj12, 7]]);
+
+    expect(fn () => app(ValidarDespacho::class)->ejecutar($deOtra, [], $this->admin))->toThrow(ReglaNegocioException::class, 'No alcanza');
+});
+
 test('en Productos y precios se enciende el stock infinito de un producto o de varios a la vez; el vendedor no lo ve', function (): void {
     $suave = Producto::factory()->precio(5.0, 7.0)->create();
     $this->actingAs($this->encargado);
@@ -455,28 +487,12 @@ test('el encargado revisa y guarda el conteo de su bodega desde el kárdex', fun
     expect(Existencia::en($this->otra->id, $this->jabon->id))->toBe(0);
 });
 
-test('en el kárdex se busca un producto y se ajusta su existencia; el motivo es obligatorio y queda como nota', function (): void {
+test('en el kárdex ya no se ajusta un producto: eso está en Productos y existencias («Contar»)', function (): void {
     $this->actingAs($this->encargado);
 
     Livewire::test(Kardex::class)
-        ->assertActionVisible('ajustarProducto')
-        ->callAction('ajustarProducto', data: ['producto_id' => $this->jabon->id, 'conteo' => [$this->cj12->id => 2, $this->un->id => 5], 'nota' => 'Conteo de fin de mes'])
-        ->assertHasNoActionErrors()
-        ->assertNotified('Existencia ajustada');
-
-    $ajustes = MovimientoInventario::query()->orderBy('id')->get();
-
-    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([2, 5])
-        ->and($ajustes->pluck('tipo')->unique()->all())->toBe([TipoMovimiento::Ajuste])
-        ->and($ajustes->pluck('nota')->unique()->all())->toBe(['CONTEO DE FIN DE MES'])
-        ->and($ajustes->pluck('user_id')->unique()->all())->toBe([$this->encargado->id]);
-
-    // Sin motivo no se guarda.
-    Livewire::test(Kardex::class)
-        ->callAction('ajustarProducto', data: ['producto_id' => $this->jabon->id, 'conteo' => [$this->cj12->id => 1, $this->un->id => 5], 'nota' => ''])
-        ->assertHasActionErrors(['nota' => 'required']);
-
-    expect(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(2);
+        ->assertActionExists('subirConteo')
+        ->assertActionDoesNotExist('ajustarProducto');
 
     $this->actingAs($this->vendedor);
     $this->get(Kardex::getUrl())->assertForbidden();

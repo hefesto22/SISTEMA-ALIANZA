@@ -5,21 +5,29 @@ declare(strict_types=1);
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\AjustarExistencia;
 use App\Domain\Inventario\EntradaOBaja;
+use App\Domain\Inventario\ModoInventario;
+use App\Domain\Inventario\StockInfinitoEnBodega;
 use App\Enums\Rol;
 use App\Enums\TipoMovimiento;
+use App\Exports\HojaReporte;
 use App\Filament\Pages\Existencias;
+use App\Filament\Pages\Kardex;
 use App\Models\Bodega;
 use App\Models\Existencia;
 use App\Models\MovimientoInventario;
 use App\Models\Producto;
+use App\Models\ProductoBodega;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
+use Maatwebsite\Excel\Facades\Excel;
 
 /*
  * Inventario → Productos y existencias: lo que hay de cada producto en la
- * bodega y, en cada renglón, "Entrada" (lo que no se había registrado),
- * "Baja" (dañado, vencido…) y "Contar". Todo queda en el kárdex.
+ * bodega (arriba las tarjetas, que también filtran) y, en cada renglón,
+ * "Entrada" (lo que no se había registrado), "Baja" (dañado, vencido…),
+ * "Contar", "Conteo interno" y el interruptor del stock infinito en esa
+ * bodega. Todo queda en el kárdex.
  */
 beforeEach(function (): void {
     Filament::setCurrentPanel('admin');
@@ -52,9 +60,9 @@ test('el encargado ve lo que hay en su bodega; el vendedor no entra', function (
     Livewire::test(Existencias::class)
         ->assertOk()
         ->assertCanSeeTableRecords([$this->jabon, $this->cafe])
-        ->assertSee('3 CJ12')
+        ->assertSeeText('3 CJ12')
         // Lo de Ocotepeque no es de su bodega.
-        ->assertDontSee('7 UN')
+        ->assertDontSeeText('7 UN')
         ->filterTable('existencia', 'con')
         ->assertCanSeeTableRecords([$this->jabon])
         ->assertCanNotSeeTableRecords([$this->cafe])
@@ -125,11 +133,11 @@ test('administración escoge la bodega de la lista y la del movimiento', functio
     $this->actingAs($this->admin);
 
     Livewire::test(Existencias::class)
-        ->assertSee('3 CJ12')
-        ->assertSee('7 UN')
+        ->assertSeeText('3 CJ12')
+        ->assertSeeText('7 UN')
         ->filterTable('bodega', $this->otra->id)
-        ->assertSee('7 UN')
-        ->assertDontSee('3 CJ12')
+        ->assertSeeText('7 UN')
+        ->assertDontSeeText('3 CJ12')
         ->callTableAction('baja', $this->jabon, data: ['bodega_id' => $this->otra->id, 'motivo' => 'CONSUMO', 'cantidades' => [$this->un->id => 2]])
         ->assertHasNoTableActionErrors()
         ->assertNotified('Baja registrada');
@@ -179,4 +187,173 @@ test('conteo interno: cada presentación sale con lo que hay y se deja en lo que
         ->toThrow(ReglaNegocioException::class, 'debe ser de 0 a 99,999.')
         ->and(fn () => app(EntradaOBaja::class)->conteoInterno($this->bodega->id, $this->jabon, [], null, $this->encargado))
         ->toThrow(ReglaNegocioException::class, 'Escriba cuánto hay de alguna presentación.');
+});
+
+test('contar: deja cada presentación en lo contado; el motivo es obligatorio y queda como nota', function (): void {
+    $this->actingAs($this->encargado);
+
+    Livewire::test(Existencias::class)
+        ->callTableAction('ajustarExistencia', $this->jabon, data: ['conteo' => [$this->cj12->id => 2, $this->un->id => 5], 'nota' => 'Conteo de fin de mes'])
+        ->assertHasNoTableActionErrors()
+        ->assertNotified('Existencia ajustada');
+
+    $ajustes = MovimientoInventario::query()->where('nota', 'CONTEO DE FIN DE MES')->get();
+
+    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([2, 5])
+        ->and($ajustes)->toHaveCount(2)
+        ->and($ajustes->pluck('tipo')->unique()->all())->toBe([TipoMovimiento::Ajuste])
+        ->and($ajustes->pluck('user_id')->unique()->all())->toBe([$this->encargado->id]);
+
+    // Sin motivo no se guarda.
+    Livewire::test(Existencias::class)
+        ->callTableAction('ajustarExistencia', $this->jabon, data: ['conteo' => [$this->cj12->id => 1, $this->un->id => 5], 'nota' => ''])
+        ->assertHasTableActionErrors(['nota' => 'required']);
+
+    expect(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(2);
+});
+
+test('las tarjetas de arriba cuentan y, al tocarlas, dejan ver solo esos', function (): void {
+    app(StockInfinitoEnBodega::class)->poner($this->bodega->id, [$this->cafe->id], null, $this->admin);
+    $this->actingAs($this->encargado);
+
+    $pagina = Livewire::test(Existencias::class);
+
+    expect($pagina->instance()->resumen())->toBe(['productos' => 2, 'con' => 1, 'sin' => 1, 'negativa' => 0, 'infinito' => 1]);
+
+    $pagina->call('verSolo', 'infinito')
+        ->assertCanSeeTableRecords([$this->cafe])
+        ->assertCanNotSeeTableRecords([$this->jabon])
+        ->call('verSolo', 'con')
+        ->assertCanSeeTableRecords([$this->jabon])
+        ->assertCanNotSeeTableRecords([$this->cafe])
+        ->call('verSolo', '')
+        ->assertCanSeeTableRecords([$this->jabon, $this->cafe])
+        ->assertActionHasUrl('subirConteo', Kardex::getUrl(['action' => 'subirConteo']));
+
+    // En la otra bodega el café no tiene stock infinito.
+    $this->actingAs($this->admin);
+
+    expect(Livewire::test(Existencias::class)->filterTable('bodega', $this->otra->id)->instance()->resumen()['infinito'])->toBe(0);
+});
+
+test('stock infinito en la bodega: al ponerlo dice qué pasa y queda quién y por qué; solo en esa bodega', function (): void {
+    $this->actingAs($this->encargado);
+
+    Livewire::test(Existencias::class)
+        ->assertTableColumnVisible('stock_infinito_aqui')
+        ->mountTableAction('stockInfinito', $this->jabon)
+        ->assertMountedActionModalSee(['Poner stock infinito', 'Solo en BODEGA COPÁN', 'sin límite', 'no le suben ni le bajan', 'sí lo mueven', '3 CJ12', 'se queda igual'])
+        ->fillForm(['motivo' => 'todavía no se ha contado'])
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertNotified('Stock infinito puesto');
+
+    $renglon = ProductoBodega::query()->where('producto_id', $this->jabon->id)->sole();
+
+    expect([$renglon->bodega_id, $renglon->stock_infinito, $renglon->se_vende, $renglon->stock_infinito_por, $renglon->stock_infinito_motivo])
+        ->toBe([$this->bodega->id, true, true, $this->encargado->id, 'TODAVÍA NO SE HA CONTADO'])
+        ->and($renglon->stock_infinito_desde)->not->toBeNull()
+        // Lo que hay se queda igual.
+        ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(3)
+        ->and(ModoInventario::sinLimite([$this->jabon], $this->bodega->id))->toBe([$this->jabon->id])
+        ->and(ModoInventario::sinLimite([$this->jabon], $this->otra->id))->toBe([])
+        ->and($this->jabon->sinLimite())->toBeFalse()
+        ->and(Producto::query()->sinLimiteEn($this->bodega->id)->pluck('id')->all())->toBe([$this->jabon->id])
+        ->and(Producto::query()->sinLimiteEn($this->otra->id)->count())->toBe(0);
+
+    Livewire::test(Existencias::class)
+        ->assertSeeText('Sin límite')
+        ->assertSeeText('hay 3 CJ12');
+});
+
+test('al quitar el stock infinito se deja lo que hay de verdad, como conteo interno', function (): void {
+    app(StockInfinitoEnBodega::class)->poner($this->bodega->id, [$this->jabon->id], 'sin contar', $this->admin);
+    $this->actingAs($this->encargado);
+
+    // Sale lleno con lo que hay: 3 CJ12 y 0 UN.
+    Livewire::test(Existencias::class)
+        ->mountTableAction('stockInfinito', $this->jabon)
+        ->assertMountedActionModalSee(['Quitar stock infinito', 'desde el '.now()->format('d/m/Y'), 'SIN CONTAR', 'Quitar y guardar lo que hay'])
+        ->assertSchemaStateSet(['quedan.'.$this->un->id => 0, 'quedan.'.$this->cj12->id => 3])
+        ->fillForm(['quedan' => [$this->cj12->id => 2, $this->un->id => 4]])
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertNotified('Stock infinito quitado');
+
+    $movimientos = MovimientoInventario::query()->where('tipo', TipoMovimiento::ConteoInterno)->orderBy('presentacion_id')->get();
+
+    expect([Existencia::de($this->bodega->id, $this->cj12->id), Existencia::de($this->bodega->id, $this->un->id)])->toBe([2, 4])
+        ->and($movimientos->pluck('nota')->unique()->all())->toBe([mb_strtoupper('Conteo interno · '.StockInfinitoEnBodega::AL_QUITAR)])
+        ->and(ProductoBodega::query()->where('producto_id', $this->jabon->id)->sole()->stock_infinito)->toBeFalse()
+        ->and(ModoInventario::sinLimite([$this->jabon], $this->bodega->id))->toBe([]);
+
+    // Ya sin stock infinito no hay qué quitar.
+    expect(fn () => app(StockInfinitoEnBodega::class)->quitarYContar($this->bodega->id, $this->jabon, [], $this->encargado))
+        ->toThrow(ReglaNegocioException::class, 'JABON BEST no tiene stock infinito en esta bodega.');
+});
+
+test('el stock infinito de todas las bodegas y el de la bodega entera se ven encendidos pero no se cambian aquí', function (): void {
+    $this->jabon->update(['stock_infinito' => true]);
+    $this->actingAs($this->encargado);
+
+    Livewire::test(Existencias::class)
+        ->mountTableAction('stockInfinito', $this->jabon)
+        ->assertMountedActionModalSee(['se quita en Productos y precios'])
+        ->callMountedAction();
+
+    $this->bodega->update(['stock_infinito' => true]);
+
+    Livewire::test(Existencias::class)
+        ->assertSeeText('Toda la bodega está con stock infinito.')
+        ->mountTableAction('stockInfinito', $this->cafe)
+        ->assertMountedActionModalSee(['se quita en Administración → Bodegas'])
+        ->callMountedAction();
+
+    expect(ProductoBodega::query()->count())->toBe(0);
+});
+
+test('marcando varios se les pone o se les quita el stock infinito en la bodega; administración escoge cuál', function (): void {
+    $this->actingAs($this->admin);
+
+    // Sin bodega escogida, la pide.
+    Livewire::test(Existencias::class)
+        ->assertTableColumnHidden('stock_infinito_aqui')
+        ->callTableBulkAction('ponerStockInfinito', [$this->jabon, $this->cafe], data: ['bodega_id' => $this->otra->id, 'motivo' => 'apertura'])
+        ->assertNotified('2 productos con stock infinito');
+
+    expect(StockInfinitoEnBodega::de($this->otra->id, [$this->jabon->id, $this->cafe->id]))->toEqualCanonicalizing([$this->jabon->id, $this->cafe->id])
+        ->and(StockInfinitoEnBodega::de($this->bodega->id, [$this->jabon->id, $this->cafe->id]))->toBe([]);
+
+    Livewire::test(Existencias::class)
+        ->filterTable('bodega', $this->otra->id)
+        ->callTableBulkAction('quitarStockInfinito', [$this->jabon])
+        ->assertNotified('1 producto vuelve a descontar')
+        ->callTableBulkAction('quitarStockInfinito', [$this->jabon])
+        ->assertNotified('Ya estaban así');
+
+    expect(StockInfinitoEnBodega::de($this->otra->id, [$this->jabon->id, $this->cafe->id]))->toBe([$this->cafe->id])
+        // Lo que había se queda igual.
+        ->and(Existencia::de($this->otra->id, $this->un->id))->toBe(7);
+});
+
+test('el Excel trae lo que se ve, con el nombre del sistema y de la bodega', function (): void {
+    Excel::fake();
+    config(['app.url' => 'https://alianza.hozana.cloud']);
+    app(StockInfinitoEnBodega::class)->poner($this->bodega->id, [$this->cafe->id], null, $this->admin);
+    $this->actingAs($this->encargado);
+
+    Livewire::test(Existencias::class)
+        ->callAction('excel')
+        ->assertHasNoActionErrors();
+
+    Excel::assertDownloaded('alianza-existencias-cop-'.now()->format('Y-m-d').'.xlsx', function (HojaReporte $hoja): bool {
+        $filas = $hoja->array();
+
+        // Arriba dos líneas, una en blanco y los títulos.
+        return str_starts_with((string) $filas[0][0], 'Productos y existencias · BODEGA COPÁN')
+            && $filas[3][0] === 'Código'
+            && $filas[4] === ['C1', 'CAFE MOLIDO', $this->cafe->proveedor->nombre, '0', 0, 'SÍ desde el '.now()->format('d/m/Y').' · '.$this->admin->name, 'NUNCA']
+            && $filas[5][3] === '3 CJ12'
+            && $filas[5][4] === 36;
+    });
 });

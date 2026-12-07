@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Domain\Pedidos;
 
+use App\Domain\Inventario\ModoInventario;
 use App\Models\Existencia;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Presentacion;
+use App\Models\Producto;
 
 /**
  * Con "controlar existencias": cuánto alcanza a salir de cada línea de un
@@ -34,6 +36,7 @@ final class LoQueAlcanza
     public static function delPedido(Pedido $pedido, ?array $pide = null): array
     {
         $items = $pedido->items()->with(['producto.presentaciones', 'presentacion'])->where('bonificacion', false)->orderBy('id')->get();
+        ModoInventario::sinLimite($items->map(fn (PedidoItem $item): Producto => $item->producto), $pedido->bodega_id);
         $pide ??= [];
         $sale = [];
 
@@ -45,7 +48,7 @@ final class LoQueAlcanza
     }
 
     /**
-     * @param list<PedidoItem> $items con presentacion y producto.presentaciones
+     * @param list<PedidoItem> $items con presentacion y producto.presentaciones (y el producto con ModoInventario::sinLimite())
      * @param array<int, int> $sale [id de línea => lo que pidió]
      * @param array<int, int> $existencias [presentacion_id => lo que hay en la bodega]
      *
@@ -55,7 +58,7 @@ final class LoQueAlcanza
     {
         $quedan = $existencias;
         // Los de stock infinito salen completos.
-        $items = array_values(array_filter($items, fn (PedidoItem $item): bool => ! $item->producto->stock_infinito));
+        $items = array_values(array_filter($items, fn (PedidoItem $item): bool => ! $item->producto->sinLimite()));
 
         foreach ($items as $item) {
             if (! $item->presentacion->es_base) {
