@@ -122,31 +122,43 @@
 
     @foreach ($pagos as $titulo => $lista)
         @if ($lista !== [])
+            @php
+                // Desde el 2026-12-07 solo se anota cuánto fue cada uno; los de antes pueden traer factura, banco y número.
+                $conDetalle = collect($lista)->contains(fn (array $pago): bool => filled($pago['factura'] ?? null) || filled($pago['banco'] ?? null) || filled($pago['referencia'] ?? null));
+            @endphp
             <section class="rp-seccion">
                 <h2>{{ $titulo }}</h2>
                 <div class="rp-tabla">
                     <table>
                         <thead>
                             <tr>
-                                <th>Factura</th>
-                                <th>Banco</th>
-                                <th>{{ $titulo === 'Cheques' ? 'Número' : 'Referencia' }}</th>
+                                @if ($conDetalle)
+                                    <th>Factura</th>
+                                    <th>Banco</th>
+                                    <th>{{ $titulo === 'Cheques' ? 'Número' : 'Referencia' }}</th>
+                                @else
+                                    <th>#</th>
+                                @endif
                                 <th class="n">Monto</th>
                             </tr>
                         </thead>
                         <tbody>
                             @foreach ($lista as $pago)
                                 <tr>
-                                    <td class="dia">{{ $pago['factura'] ?? '—' }}</td>
-                                    <td>{{ $pago['banco'] ?? '—' }}</td>
-                                    <td class="dia">{{ $pago['referencia'] ?? '—' }}</td>
+                                    @if ($conDetalle)
+                                        <td class="dia">{{ $pago['factura'] ?? '—' }}</td>
+                                        <td>{{ $pago['banco'] ?? '—' }}</td>
+                                        <td class="dia">{{ $pago['referencia'] ?? '—' }}</td>
+                                    @else
+                                        <td class="dia">{{ $loop->iteration }}</td>
+                                    @endif
                                     <td class="n">{{ number_format($pago['monto'], 2) }}</td>
                                 </tr>
                             @endforeach
                         </tbody>
                         <tfoot>
                             <tr>
-                                <td colspan="3">Total</td>
+                                <td colspan="{{ $conDetalle ? 3 : 1 }}">Total</td>
                                 <td class="n">{{ number_format(array_sum(array_column($lista, 'monto')), 2) }}</td>
                             </tr>
                         </tfoot>

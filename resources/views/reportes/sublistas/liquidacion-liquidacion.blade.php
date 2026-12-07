@@ -124,16 +124,22 @@
 
 @foreach ($pagos as $titulo => $lista)
     @if ($lista !== [])
+        @php
+            // Desde el 2026-12-07 solo se anota cuánto fue cada uno; los de antes pueden traer factura, banco y número.
+            $conDetalle = collect($lista)->contains(fn (array $pago): bool => filled($pago['factura'] ?? null) || filled($pago['banco'] ?? null) || filled($pago['referencia'] ?? null));
+        @endphp
         <section class="seccion">
-            <h2>{{ $titulo }} <small>{{ count($lista) }} · con el banco y el {{ $titulo === 'Cheques' ? 'número' : 'número de referencia' }}</small></h2>
+            <h2>{{ $titulo }} <small>{{ count($lista) }}{{ $conDetalle ? ' · con el banco y el '.($titulo === 'Cheques' ? 'número' : 'número de referencia') : '' }}</small></h2>
             <div class="sl-ancha">
                 <table class="sl">
                     <thead>
                         <tr>
                             <th class="num">#</th>
-                            <th>Factura</th>
-                            <th>Banco</th>
-                            <th>{{ $titulo === 'Cheques' ? 'Número' : 'Referencia' }}</th>
+                            @if ($conDetalle)
+                                <th>Factura</th>
+                                <th>Banco</th>
+                                <th>{{ $titulo === 'Cheques' ? 'Número' : 'Referencia' }}</th>
+                            @endif
                             <th class="n">Monto (L)</th>
                         </tr>
                     </thead>
@@ -141,16 +147,18 @@
                         @foreach ($lista as $i => $pago)
                             <tr class="fila">
                                 <td class="num">{{ $i + 1 }}</td>
-                                <td class="cod">{{ $pago['factura'] ?? '—' }}</td>
-                                <td>{{ $pago['banco'] ?? '—' }}</td>
-                                <td class="cod">{{ $pago['referencia'] ?? '—' }}</td>
+                                @if ($conDetalle)
+                                    <td class="cod">{{ $pago['factura'] ?? '—' }}</td>
+                                    <td>{{ $pago['banco'] ?? '—' }}</td>
+                                    <td class="cod">{{ $pago['referencia'] ?? '—' }}</td>
+                                @endif
                                 <td class="dinero">{{ number_format($pago['monto'], 2) }}</td>
                             </tr>
                         @endforeach
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="4">Total</td>
+                            <td colspan="{{ $conDetalle ? 4 : 1 }}">Total</td>
                             <td class="n">L {{ number_format(array_sum(array_column($lista, 'monto')), 2) }}</td>
                         </tr>
                     </tfoot>

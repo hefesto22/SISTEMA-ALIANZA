@@ -28,7 +28,6 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Repeater\TableColumn;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
@@ -62,7 +61,9 @@ use Illuminate\Support\Facades\Gate;
  *    entregó pasa al manifiesto siguiente (en una carga de antes, regresa a
  *    la bodega).
  *  - Lo que trajo: el efectivo, y los cheques y las transferencias uno por
- *    uno (de qué factura, banco, número o referencia, monto).
+ *    uno, solo cuánto fue cada uno (2026-12-07, pedido del cliente; antes
+ *    también de qué factura, el banco y el número o la referencia, que
+ *    LiquidarCarga sigue aceptando).
  *    «Lo justo» llena el efectivo con lo que le toca traer.
  *  - Al lado, el cuadre en vivo (CuentaCarga): debía traer, trajo y la
  *    diferencia. Si es de centavos (menos de L 1.00), cuadra con redondeo:
@@ -95,9 +96,6 @@ class Liquidacion extends Page
     private ?array $cuenta = null;
 
     private ?string $cuentaDe = null;
-
-    /** @var array<int, string>|null */
-    private ?array $opciones = null;
 
     public function mount(int|string $record): void
     {
@@ -300,8 +298,9 @@ class Liquidacion extends Page
                                         }),
                                 )
                                 ->live(debounce: 600),
-                            $this->pagos('cheques', 'Cheques', 'Número', 'Agregar cheque')->columnSpanFull(),
-                            $this->pagos('transferencias', 'Transferencias', 'Referencia', 'Agregar transferencia')->columnSpanFull(),
+                            // Al lado del efectivo: solo cuánto fue cada cheque y cada transferencia.
+                            $this->pagos('cheques', 'Cheques', 'Agregar cheque'),
+                            $this->pagos('transferencias', 'Transferencias', 'Agregar transferencia'),
                         ]),
                 ])->columnSpan(['default' => 1, 'xl' => 2]),
 
@@ -633,32 +632,17 @@ class Liquidacion extends Page
     }
 
     /**
-     * Cheques o transferencias: una fila por cada uno.
+     * Cheques o transferencias: una fila por cada uno, solo con cuánto fue
+     * (2026-12-07, pedido del cliente: "solo que diga cuánto fue en cada una").
      */
-    private function pagos(string $nombre, string $titulo, string $referencia, string $agregar): Repeater
+    private function pagos(string $nombre, string $titulo, string $agregar): Repeater
     {
         return Repeater::make($nombre)
             ->label($titulo)
             ->table([
-                TableColumn::make('Factura'),
-                TableColumn::make('Banco'),
-                TableColumn::make($referencia),
-                TableColumn::make('Monto')->markAsRequired(),
+                TableColumn::make('Cuánto fue')->markAsRequired(),
             ])
             ->schema([
-                Select::make('factura_id')
-                    ->hiddenLabel()
-                    ->options(fn (): array => $this->opcionesDeFacturas())
-                    ->placeholder('De cuál (opcional)')
-                    ->searchable(),
-                TextInput::make('banco')
-                    ->hiddenLabel()
-                    ->placeholder('Ej. BAC')
-                    ->maxLength(80),
-                TextInput::make('referencia')
-                    ->hiddenLabel()
-                    ->placeholder($referencia === 'Número' ? 'Número del cheque' : 'Referencia')
-                    ->maxLength(80),
                 TextInput::make('monto')
                     ->hiddenLabel()
                     ->prefix('L')
@@ -672,28 +656,6 @@ class Liquidacion extends Page
             ->addActionAlignment(Alignment::Start)
             ->reorderable(false)
             ->live();
-    }
-
-    /**
-     * Las facturas de la liquidación para "De cuál": "4106 · PULPERÍA LA ROCA".
-     *
-     * @return array<int, string>
-     */
-    private function opcionesDeFacturas(): array
-    {
-        if ($this->opciones !== null) {
-            return $this->opciones;
-        }
-
-        $opciones = [];
-
-        foreach ($this->carga()->renglones()->with('factura')->get() as $renglon) {
-            if (! $renglon->factura->estaAnulada()) {
-                $opciones[$renglon->factura_id] = HojaDeCarga::corto($renglon->factura->numero).' · '.$renglon->factura->cliente_nombre;
-            }
-        }
-
-        return $this->opciones = $opciones;
     }
 
     /**
