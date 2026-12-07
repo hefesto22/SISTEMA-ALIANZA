@@ -32,7 +32,7 @@ use Livewire\Attributes\Renderless;
  *
  * Arriba un buscador: se toca un producto y entra a la lista (si ya está,
  * le suma uno). Cada producto es una fila corta; al abrirla, un − y + por
- * cada presentación que se vende (UN, CJ12, FD6…), subtotal y quitar. Todo eso pasa en el teléfono, sin ir al servidor por
+ * cada presentación que se vende (UN, CJ12, FB6…), subtotal y quitar. Todo eso pasa en el teléfono, sin ir al servidor por
  * cada toque; al servidor solo van la búsqueda, el total con promociones
  * (cada que se deja de tocar) y Guardar.
  *

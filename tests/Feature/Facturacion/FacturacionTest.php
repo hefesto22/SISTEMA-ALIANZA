@@ -29,6 +29,7 @@ use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\Promocion;
 use App\Models\Ruta;
+use App\Models\UnidadMedida;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -486,7 +487,7 @@ test('cada bodega escoge en qué papel salen sus facturas', function (): void {
         ->and($this->oco->fresh()?->formato_factura)->toBe(FormatoFactura::Continuo);
 });
 
-test('en la factura las cajas y las unidades de un producto van en un renglón (CJ y UN); el regalo de la promoción, en el suyo', function (): void {
+test('en la factura las cajas y las unidades de un producto van en un renglón (Bulto y Unid.); el regalo de la promoción, en el suyo', function (): void {
     // Por cada unidad de toalla, 1 unidad del exento gratis.
     $toalla = Producto::factory()->precio(20.0, 25.0)->create();
     $promo = Promocion::factory()->para($toalla, $this->exento)->create();
@@ -523,7 +524,50 @@ test('en la factura las cajas y las unidades de un producto van en un renglón (
     $this->actingAs($this->encargados['COP'])
         ->get(route('pedidos.imprimir', ['pedido' => $pedido, 'hoja' => 'carta']))
         ->assertOk()
-        ->assertSeeInOrder(['CJ', 'UN', 'Código', $this->exento->descripcion, $toalla->descripcion, "Gratis por la promoción {$promo->codigo}", $this->gravado->descripcion]);
+        ->assertSeeInOrder(['Bulto', 'Unid.', 'Código', $this->exento->descripcion, $toalla->descripcion, "Gratis por la promoción {$promo->codigo}", $this->gravado->descripcion]);
+});
+
+test('cada cantidad va con su medida: en Bulto las cajas, los sacos y los fardos (SQ, FB), en Unid. las unidades; abajo qué es cada una', function (): void {
+    // Un saco que se vende solo en saco (su base es SQ) y un fardo de 6 que también se vende por unidad.
+    $azucar = Producto::factory()->exento()->precio(900.0, 1000.0)->create(['descripcion' => 'AZUCAR SACO 50 LB']);
+    presentacion($azucar)->forceFill(['unidad_medida_id' => UnidadMedida::query()->where('codigo', 'SQ')->valueOrFail('id')])->save();
+    $papel = Producto::factory()->precio(20.0, 25.0)->conPresentacion('FB', 6)->create(['descripcion' => 'PAPEL HIGIENICO 4 ROLLOS']);
+
+    $pedido = Pedido::query()->create([
+        'bodega_id'   => $this->cop->id,
+        'cliente_id'  => Cliente::factory()->create(['bodega_id' => $this->cop->id])->id,
+        'vendedor_id' => $this->vendedores['COP']->id,
+        'fecha'       => now(),
+    ]);
+    $pedido->items()->create(['producto_id' => $this->exento->id, 'presentacion_id' => caja($this->exento)->id, 'cantidad' => 3]);
+    $pedido->items()->create(['producto_id' => $azucar->id, 'presentacion_id' => presentacion($azucar)->id, 'cantidad' => 2]);
+    $pedido->items()->create(['producto_id' => $papel->id, 'presentacion_id' => presentacion($papel, 6)->id, 'cantidad' => 5]);
+    $pedido->items()->create(['producto_id' => $papel->id, 'presentacion_id' => presentacion($papel)->id, 'cantidad' => 4]);
+    app(RecalcularPedido::class)->ejecutar($pedido);
+
+    $pedido = $pedido->fresh(ImprimirPedidoController::RELACIONES) ?? $pedido;
+    $renglones = RenglonFactura::delPedido($pedido, validado: false);
+    $leyenda = 'CJ = caja, SQ = saco, FB = fardo, UN = unidad';
+
+    expect(array_map(fn (RenglonFactura $renglon): array => [$renglon->bulto(), $renglon->suelto()], $renglones))->toBe([
+        ['3 CJ', null],
+        ['2 SQ', null],
+        ['5 FB', '4 UN'],
+    ])
+        ->and(RenglonFactura::leyenda($renglones))->toBe($leyenda);
+
+    // En carta y en la matricial.
+    $this->actingAs($this->encargados['COP'])
+        ->get(route('pedidos.imprimir', ['pedido' => $pedido, 'hoja' => 'carta']))
+        ->assertOk()
+        ->assertSeeInOrder(['Bulto', 'Unid.', 'Código', '3 CJ', '2 SQ', '5 FB', '4 UN', $leyenda]);
+
+    $texto = implode("\n", (new FacturaMatricial(DatosFiscales::actual()))->paginas($pedido)[0]);
+
+    expect($texto)->toContain('Bulto')
+        ->toContain('Unid.')
+        ->toContain('2 SQ')
+        ->toContain($leyenda);
 });
 
 test('en la LX-350 la factura sale en texto para QZ Tray: lo mismo en pantalla y en el ESC/P, con un salto de página por forma', function (): void {

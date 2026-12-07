@@ -19,7 +19,8 @@
     "Entregar a" con el negocio y el nombre del cliente si no va a su RTN, y en el espacio del
     R.T.N. el RTN o el DNI: App\Domain\Facturacion\Receptor), CAI, fecha y
     forma de pago y el vendedor (su código; el nombre solo si no tiene código) a la
-    derecha; datos del adquiriente exonerado; el detalle (CJ y UN,
+    derecha; datos del adquiriente exonerado; el detalle (Bulto y Unid., cada
+    cantidad con su medida: "3 CJ", "2 SQ", "4 UN";
     Código, Descripción, Precio Unit. (lo que sale cada unidad, uno solo
     aunque vayan cajas y sueltas), Desc., I.S.V. y Total con ISV, G
     gravado / E exento; renglones de App\Domain\Facturacion\RenglonFactura)
@@ -201,6 +202,8 @@
         $direccion = collect([$cliente->direccion, $cliente->municipio?->nombre, $cliente->municipio?->departamento?->nombre])->filter()->implode(', ');
         $fecha = $factura ? $factura->fecha_emision->copy()->locale('es')->isoFormat('DD/MM/YYYY hh:mm:ss a') : $pedido->fecha->format('d/m/Y');
         $renglones = \App\Domain\Facturacion\RenglonFactura::delPedido($pedido, $validado);
+        // "CJ = caja, SQ = saco, UN = unidad": las medidas que salen, junto a G / E.
+        $medidas = \App\Domain\Facturacion\RenglonFactura::leyenda($renglones);
     @endphp
 
     <div class="hoja">
@@ -305,8 +308,8 @@
         <table class="detalle">
             <thead>
             <tr>
-                <th class="cant">CJ</th>
-                <th class="cant">UN</th>
+                <th class="cant">Bulto</th>
+                <th class="cant">Unid.</th>
                 <th class="codigo">Código</th>
                 <th class="descripcion">Descripción del Producto</th>
                 <th class="num">Precio Unit.</th>
@@ -318,21 +321,9 @@
             </thead>
             <tbody>
             @foreach ($renglones as $renglon)
-                @php
-                    $cajas = $renglon->cajas();
-                    $unidades = $renglon->unidades();
-                @endphp
                 <tr @class(['regalo' => $renglon->esRegalo(), 'tachado' => $renglon->noSale()])>
-                    <td class="cant">
-                        @if ($cajas !== null)
-                            {{ $cajas }}@if ($renglon->medidaCaja()) <small>{{ $renglon->medidaCaja() }}</small>@endif
-                        @endif
-                    </td>
-                    <td class="cant">
-                        @if ($unidades !== null)
-                            {{ $unidades }}@if ($renglon->medidaSuelta()) <small>{{ $renglon->medidaSuelta() }}</small>@endif
-                        @endif
-                    </td>
+                    <td class="cant">{{ $renglon->bulto() }}</td>
+                    <td class="cant">{{ $renglon->suelto() }}</td>
                     <td class="codigo">{{ $renglon->producto()->codigo }}</td>
                     <td class="descripcion">
                         {{ $renglon->producto()->descripcion }}
@@ -349,7 +340,7 @@
             @endforeach
             </tbody>
         </table>
-        <div class="fin">Fin del Detalle de la {{ $factura ? 'Factura' : 'Pedido' }} &nbsp;·&nbsp; G = gravado 15 %, E = exento</div>
+        <div class="fin">Fin del Detalle de la {{ $factura ? 'Factura' : 'Pedido' }} &nbsp;·&nbsp; G = gravado 15 %, E = exento @if ($medidas !== '') &nbsp;·&nbsp; {{ $medidas }} @endif</div>
 
         <div class="pie">
             <div>

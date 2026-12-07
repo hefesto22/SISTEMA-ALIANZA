@@ -4,16 +4,20 @@ declare(strict_types=1);
 
 namespace App\Domain\Devoluciones;
 
+use App\Domain\Facturacion\Medidas;
 use App\Models\Devolucion;
 use App\Models\DevolucionItem;
 use App\Models\Producto;
+use App\Models\UnidadMedida;
 
 /**
  * Un renglón del detalle de la nota de crédito (o la constancia), como en
  * la factura (App\Domain\Facturacion\RenglonFactura): un producto con lo
- * que regresó en caja (CJ12, FD6…) en la columna CJ y lo suelto en la
- * columna UN, en el mismo renglón. Lo de otro estado (dañado, bueno) y el
- * regalo de una promoción van en su propio renglón.
+ * que regresó en bulto (CJ12, FB6…) en la columna Bulto y lo suelto en la
+ * columna Unid., en el mismo renglón, cada uno con su medida ("3 CJ",
+ * "4 UN"); lo suelto en otra medida que no es UN y solo (un saco), en
+ * Bulto. Lo de otro estado (dañado, bueno) y el regalo de una promoción
+ * van en su propio renglón.
  *
  * Los montos salen de lo que se abonó (`devolucion_items`): el precio de
  * la factura por unidad, el descuento que tenía (lo de la factura menos lo
@@ -22,6 +26,9 @@ use App\Models\Producto;
 final class RenglonNota
 {
     private ?DevolucionItem $caja = null;
+
+    /** La primera línea de lo suelto: de ella sale su medida. */
+    private ?DevolucionItem $suelta = null;
 
     private int $cajas = 0;
 
@@ -70,7 +77,7 @@ final class RenglonNota
     }
 
     /**
-     * Cuántas en caja (columna CJ); null si no regresó en caja.
+     * Cuántas en caja (la presentación que trae varias); null si no regresó en caja.
      */
     public function cajas(): ?int
     {
@@ -78,7 +85,7 @@ final class RenglonNota
     }
 
     /**
-     * Cuántas sueltas (columna UN); null si no regresaron sueltas.
+     * Cuántas sueltas; null si no regresaron sueltas.
      */
     public function unidades(): ?int
     {
@@ -86,13 +93,60 @@ final class RenglonNota
     }
 
     /**
-     * La medida de la caja si no es CJ ("FD", "SC"), para ponerla junto a la cantidad.
+     * La columna Bulto: "3 CJ", "5 FB" o, si regresó solo en una medida que
+     * no es UN, "2 SQ". null si no regresó nada en bulto.
      */
-    public function medidaCaja(): ?string
+    public function bulto(): ?string
     {
-        $medida = $this->caja?->presentacion->unidadMedida->codigo;
+        if ($this->caja !== null) {
+            return Medidas::conMedida($this->cajas, $this->caja->presentacion->unidadMedida);
+        }
 
-        return $medida === null || $medida === 'CJ' ? null : $medida;
+        return $this->sueltaVaEnBulto() && $this->suelta !== null
+            ? Medidas::conMedida($this->sueltas, $this->suelta->presentacion->unidadMedida)
+            : null;
+    }
+
+    /**
+     * La columna Unid.: "4 UN". null si no regresó nada suelto o si va en
+     * la columna Bulto.
+     */
+    public function suelto(): ?string
+    {
+        $suelta = $this->suelta;
+
+        if ($suelta === null || ! $this->haySueltas || $this->sueltaVaEnBulto()) {
+            return null;
+        }
+
+        return Medidas::conMedida($this->sueltas, $suelta->presentacion->unidadMedida);
+    }
+
+    /**
+     * Las medidas del renglón, para la leyenda: [código => nombre].
+     *
+     * @return array<string, string>
+     */
+    public function medidas(): array
+    {
+        $medidas = [];
+
+        foreach (array_filter([$this->caja, $this->suelta]) as $item) {
+            $unidad = $item->presentacion->unidadMedida;
+            $medidas[$unidad->codigo] = $unidad->nombre;
+        }
+
+        return $medidas;
+    }
+
+    /**
+     * "CJ = caja, SQ = saco, UN = unidad": las medidas de esos renglones.
+     *
+     * @param list<self> $renglones
+     */
+    public static function leyenda(array $renglones): string
+    {
+        return Medidas::leyenda(array_map(fn (self $renglon): array => $renglon->medidas(), $renglones));
     }
 
     /**
@@ -197,6 +251,7 @@ final class RenglonNota
             $this->caja ??= $item;
             $this->cajas += $item->cantidad;
         } else {
+            $this->suelta ??= $item;
             $this->haySueltas = true;
             $this->sueltas += $item->cantidad;
         }
@@ -215,5 +270,15 @@ final class RenglonNota
     private static function esCaja(DevolucionItem $item): bool
     {
         return $item->presentacion->contenido > 1;
+    }
+
+    /**
+     * Regresó solo lo suelto y en una medida que no es UN (un saco): va en Bulto.
+     */
+    private function sueltaVaEnBulto(): bool
+    {
+        return $this->caja === null
+            && $this->suelta !== null
+            && $this->suelta->presentacion->unidadMedida->codigo !== UnidadMedida::BASE;
     }
 }

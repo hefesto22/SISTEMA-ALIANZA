@@ -155,7 +155,7 @@ final class HojaDeCarga
 
     /**
      * Lo que va en el camión, un renglón por producto como en la factura:
-     * cuántas cajas (la presentación que trae varias: CJ12, FD6…; si van
+     * cuántas cajas (la presentación que trae varias: CJ12, FB6…; si van
      * de más de un tamaño, cada una con su sigla) y cuántas unidades
      * sueltas (la base), de los pedidos de las facturas que salieron en el
      * camión. Los regalos de las promociones y lo de los cambios que lleva

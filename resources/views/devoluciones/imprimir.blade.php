@@ -11,7 +11,7 @@
       emisión y "Original: Cliente - Copia: Emisor".
     - Art. 26 (llenado): adquirente y su RTN (los mismos de la factura,
       App\Domain\Facturacion\Receptor), la factura que la origina (CAI,
-      número y fecha de emisión), el motivo, las unidades (CJ y UN), el
+      número y fecha de emisión), el motivo, las unidades (Bulto y Unid.), el
       detalle con el ISV por tarifa, el total en números y en letras, en
       lempiras, la fecha de emisión y nombre, identidad y firma de quien la
       recibe.
@@ -66,6 +66,8 @@
     $queSeLeDa = $credito ? 'Se le acredita lo que pagó' : 'Se le repone lo mismo en el próximo viaje (orden de cambio)';
 
     $descuento = round(array_sum(array_map(fn (\App\Domain\Devoluciones\RenglonNota $r): float => $r->descuento(), $renglones)), 2);
+    // "CJ = caja, SQ = saco, UN = unidad": las medidas que salen, junto a G / E.
+    $medidas = \App\Domain\Devoluciones\RenglonNota::leyenda($renglones);
     $exento = $devolucion->importe_exento;
     $gravado = $devolucion->importe_gravado;
 @endphp
@@ -269,8 +271,8 @@
     <table class="detalle">
         <thead>
         <tr>
-            <th class="cant">CJ</th>
-            <th class="cant">UN</th>
+            <th class="cant">Bulto</th>
+            <th class="cant">Unid.</th>
             <th class="codigo">Código</th>
             <th class="descripcion">Descripción del Producto</th>
             <th class="num">Precio Unit.</th>
@@ -283,12 +285,8 @@
         <tbody>
         @foreach ($renglones as $renglon)
             <tr>
-                <td class="cant">
-                    @if ($renglon->cajas() !== null)
-                        {{ $renglon->cajas() }}@if ($renglon->medidaCaja()) <small>{{ $renglon->medidaCaja() }}</small>@endif
-                    @endif
-                </td>
-                <td class="cant">{{ $renglon->unidades() }}</td>
+                <td class="cant">{{ $renglon->bulto() }}</td>
+                <td class="cant">{{ $renglon->suelto() }}</td>
                 <td class="codigo">{{ $renglon->producto()->codigo }}</td>
                 <td class="descripcion">
                     {{ $renglon->producto()->descripcion }}
@@ -305,7 +303,7 @@
         @endforeach
         </tbody>
     </table>
-    <div class="fin">Fin del Detalle de la {{ $nota ? 'Nota de Crédito' : 'Constancia' }} &nbsp;·&nbsp; G = gravado 15 %, E = exento</div>
+    <div class="fin">Fin del Detalle de la {{ $nota ? 'Nota de Crédito' : 'Constancia' }} &nbsp;·&nbsp; G = gravado 15 %, E = exento @if ($medidas !== '') &nbsp;·&nbsp; {{ $medidas }} @endif</div>
 
     <div class="pie">
         <div>

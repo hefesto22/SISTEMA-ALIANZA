@@ -10,7 +10,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * Línea de un pedido: un producto en una de sus presentaciones (UN, CJ12,
- * FD6…). `cantidad` es lo que pidió el cliente; `cantidad_despachada` es lo
+ * FB6…). `cantidad` es lo que pidió el cliente; `cantidad_despachada` es lo
  * que bodega confirmó que sale (null = sin validar). `contenido` son las
  * unidades base que trae la presentación (se copia al guardar la línea: si
  * después cambia la presentación, lo ya pedido no cambia). Las líneas con

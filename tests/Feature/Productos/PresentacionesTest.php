@@ -23,7 +23,7 @@ use Livewire\Livewire;
 
 /**
  * Presentaciones del mismo producto (mismo código): la base (UN, en lo que
- * se cuenta la existencia) y las que traen varias (CJ de 8, CJ de 12, FD de
+ * se cuenta la existencia) y las que traen varias (CJ de 8, CJ de 12, FB de
  * 6…), cada una con su precio.
  */
 beforeEach(function (): void {
@@ -37,13 +37,13 @@ beforeEach(function (): void {
 
     $this->un = UnidadMedida::query()->where('codigo', 'UN')->valueOrFail('id');
     $this->cj = UnidadMedida::query()->where('codigo', 'CJ')->valueOrFail('id');
-    $this->fd = UnidadMedida::query()->where('codigo', 'FD')->valueOrFail('id');
+    $this->fd = UnidadMedida::query()->where('codigo', 'FB')->valueOrFail('id');
 });
 
 test('el sistema trae las unidades de medida de siempre y cada producto nace con su UN', function (): void {
     $producto = Producto::factory()->conCaja(1)->create();
 
-    expect(UnidadMedida::query()->whereIn('codigo', ['UN', 'CJ', 'FD', 'SC', 'BT'])->count())->toBe(5)
+    expect(UnidadMedida::query()->whereIn('codigo', ['UN', 'CJ', 'FB', 'SQ', 'BT'])->count())->toBe(5)
         ->and($producto->unidad_medida_id)->toBe($this->un)
         ->and($producto->presentaciones()->count())->toBe(1)
         ->and($producto->presentacionBase()->sigla())->toBe('UN')
@@ -52,11 +52,11 @@ test('el sistema trae las unidades de medida de siempre y cada producto nace con
 });
 
 test('cada presentación se dice corta y en palabras', function (): void {
-    $producto = Producto::factory()->conPresentacion('FD', 6)->create();
+    $producto = Producto::factory()->conPresentacion('FB', 6)->create();
 
     expect(presentacion($producto)->sigla())->toBe('UN')
         ->and(presentacion($producto, 12)->sigla())->toBe('CJ12')
-        ->and(presentacion($producto, 6)->sigla())->toBe('FD6')
+        ->and(presentacion($producto, 6)->sigla())->toBe('FB6')
         ->and(presentacion($producto, 12)->nombre())->toBe('Caja de 12')
         ->and(presentacion($producto, 12)->etiqueta())->toBe('CJ12 · Caja de 12')
         ->and(presentacion($producto, 6)->enPalabras(3))->toBe('3 fardos de 6')
@@ -161,12 +161,12 @@ test('al editar se agrega una presentación (con costo estimado por unidad y pre
 
     $undoRepeaterFake();
 
-    // Costo estimado con el de la UN (50): FD6 = 300 → 300 ÷ 0.84 = 357.1429. La CJ12 no se toca.
+    // Costo estimado con el de la UN (50): FB6 = 300 → 300 ÷ 0.84 = 357.1429. La CJ12 no se toca.
     $fardo = presentacion($producto, 6);
     $cambio = CambioPrecio::query()->where('presentacion_id', $fardo->id)->sole();
 
     expect(presentacion($producto)->activo)->toBeFalse()
-        ->and($fardo->sigla())->toBe('FD6')
+        ->and($fardo->sigla())->toBe('FB6')
         ->and($fardo->costo)->toBe(300.0)
         ->and($fardo->precio)->toBe(357.1429)
         ->and($cambio->motivo)->toBe(MotivoCambioPrecio::Manual)
@@ -176,7 +176,7 @@ test('al editar se agrega una presentación (con costo estimado por unidad y pre
 });
 
 test('lo que trae una presentación que ya se usó no se cambia; si se quita, se desactiva; la que no se usó se borra', function (): void {
-    $producto = Producto::factory()->conPresentacion('FD', 6)->create();
+    $producto = Producto::factory()->conPresentacion('FB', 6)->create();
     $caja = caja($producto);
     $fardo = presentacion($producto, 6);
     Promocion::factory()->para($producto, Producto::factory()->create(), enCaja: true)->create();

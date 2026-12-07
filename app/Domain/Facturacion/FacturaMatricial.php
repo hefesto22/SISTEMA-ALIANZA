@@ -323,12 +323,9 @@ final class FacturaMatricial
         $conDescuento = false;
 
         foreach (RenglonFactura::delPedido($pedido, $pedido->estaValidado()) as $renglon) {
-            $cajas = $renglon->cajas();
-            $unidades = $renglon->unidades();
-
             $filas[] = [
-                'cj'          => $cajas === null ? '' : self::ascii(trim($cajas.' '.$renglon->medidaCaja())),
-                'un'          => $unidades === null ? '' : self::ascii(trim($unidades.' '.$renglon->medidaSuelta())),
+                'cj'          => self::ascii($renglon->bulto() ?? ''),
+                'un'          => self::ascii($renglon->suelto() ?? ''),
                 'codigo'      => self::ascii($renglon->producto()->codigo),
                 'descripcion' => self::ascii(self::limpio($renglon->producto()->descripcion)),
                 'precio'      => number_format($renglon->precioUnidad(), 2),
@@ -341,7 +338,7 @@ final class FacturaMatricial
             $conDescuento = $conDescuento || $renglon->descuento() != 0.0;
         }
 
-        $columnas = ['cj' => 'CJ', 'un' => 'UN', 'codigo' => 'Codigo', 'precio' => 'P.Unit', 'descuento' => 'Desc.', 'isv' => 'ISV', 'total' => 'Total', 'letra' => ''];
+        $columnas = ['cj' => 'Bulto', 'un' => 'Unid.', 'codigo' => 'Codigo', 'precio' => 'P.Unit', 'descuento' => 'Desc.', 'isv' => 'ISV', 'total' => 'Total', 'letra' => ''];
 
         if (! $conDescuento) {
             unset($columnas['descuento']);
@@ -359,7 +356,7 @@ final class FacturaMatricial
             $anchos[$clave] = $ancho;
         }
 
-        // Antes de la descripción: CJ, UN y código, cada uno con su espacio; después, el resto.
+        // Antes de la descripción: Bulto, Unid. y código, cada uno con su espacio; después, el resto.
         $antes = $anchos['cj'] + $anchos['un'] + $anchos['codigo'] + 3;
         $despues = (int) array_sum($anchos) - $anchos['cj'] - $anchos['un'] - $anchos['codigo'] + count($columnas) - 3;
         $descripcion = max(self::DESCRIPCION_MINIMA, $this->ancho - $antes - $despues);
@@ -415,7 +412,8 @@ final class FacturaMatricial
 
     /**
      * Fin del detalle, importes (a la derecha, con las leyendas a la
-     * izquierda), el total en letras y las firmas.
+     * izquierda: gravado o exento y las medidas que salen, "CJ = caja,
+     * SQ = saco, UN = unidad"), el total en letras y las firmas.
      *
      * @return list<string>
      */
@@ -461,6 +459,11 @@ final class FacturaMatricial
         }
 
         $leyendas[] = 'G = gravado 15%, E = exento';
+        $medidas = RenglonFactura::leyenda(RenglonFactura::delPedido($pedido, $pedido->estaValidado()));
+
+        if ($medidas !== '') {
+            $leyendas[] = $medidas;
+        }
 
         if ($factura !== null) {
             $leyendas[] = $this->fiscales->leyenda ?: 'La Factura Es Un Derecho, Exijala';

@@ -1,8 +1,8 @@
 {{--
     Hoja de carga de una carga de antes (las de un manifiesto se revisan con
     sus sublistas), con el diseño de las sublistas: lo que se sube al
-    camión, un renglón por producto con cuántas cajas (CJ) y cuántas
-    unidades (UN), como en la factura (con los regalos y lo de los cambios
+    camión, un renglón por producto con cuántos bultos (Bulto: CJ, SQ, FB…)
+    y cuántas unidades (Unid.), como en la factura (con los regalos y lo de los cambios
     sumados), los cambios que lleva y las facturas. Una casilla para ir
     marcando lo que se subió.
     Hoja: resources/views/reportes/sublista.blade.php (ImprimirCargaController, ?hoja=carga).
@@ -32,15 +32,15 @@
                         <th class="num">#</th>
                         <th>Código</th>
                         <th>Producto</th>
-                        <th class="n">CJ</th>
-                        <th class="n">UN</th>
+                        <th class="n">Bulto</th>
+                        <th class="n">Unid.</th>
                         <th class="c">&#10003;</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach ($productos as $i => $p)
                         @php
-                            // La sigla junto a la cantidad solo si no se sobreentiende (FD6, cajas de dos tamaños, BT).
+                            // La sigla junto a la cantidad solo si no se sobreentiende (FB6, cajas de dos tamaños, BT).
                             $conSigla = count($p['cajas']) > 1 || ($p['cajas'] !== [] && ! str_starts_with($p['cajas'][0]['sigla'], 'CJ'));
                         @endphp
                         <tr class="fila">

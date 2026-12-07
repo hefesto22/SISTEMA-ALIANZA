@@ -19,7 +19,7 @@ use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * Ver producto: sus datos y, por presentación (UN, CJ12, FD6…), si se
+ * Ver producto: sus datos y, por presentación (UN, CJ12, FB6…), si se
  * vende, el precio de venta (calculado o fijo), cuánto hay (en su bodega o
  * en todas), su costo promedio y la utilidad. Costos y precios de la bodega
  * del encargado (PreciosDeBodega); administración ve los de base.

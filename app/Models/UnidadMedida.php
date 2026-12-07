@@ -11,10 +11,12 @@ use Illuminate\Support\Carbon;
 
 /**
  * Unidad de medida en que entra y se vende un producto: UN (unidad), CJ
- * (caja), FD (fardo), SC (saco), BT (bote)… Con ella se arman las
- * presentaciones de cada producto ("CJ de 12", "FD de 6").
+ * (caja), FB (fardo), SQ (saco), BT (bote)… Con ella se arman las
+ * presentaciones de cada producto ("CJ de 12", "FB de 6"). Su código sale
+ * en la factura junto a cada cantidad ("5 FB").
  *
- * El sistema trae las más comunes (migración 2026_11_12_100000);
+ * El sistema trae las más comunes (migración 2026_11_12_100000; el saco y
+ * el fardo pasaron de SC y FD a SQ y FB en la 2026_12_14_100000);
  * administración agrega las que falten. No se borran: se desactivan.
  *
  * @property int $id

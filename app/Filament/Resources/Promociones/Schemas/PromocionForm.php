@@ -367,7 +367,7 @@ class PromocionForm
     }
 
     /**
-     * En qué presentación del producto ($campoProducto): UN, CJ12, FD6…
+     * En qué presentación del producto ($campoProducto): UN, CJ12, FB6…
      */
     private static function presentacion(string $campo, string $campoProducto): Select
     {

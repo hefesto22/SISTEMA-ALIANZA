@@ -7,13 +7,17 @@ namespace App\Domain\Facturacion;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Producto;
+use App\Models\UnidadMedida;
 use LogicException;
 
 /**
  * Un renglón del detalle de la factura impresa: un producto con lo que va
- * en caja (la presentación que trae varias: CJ12, FD6…) en la columna CJ
- * y lo que va suelto (la base) en la columna UN. Si van las dos salen en
- * el mismo renglón; si va solo una, la otra columna queda vacía.
+ * en bulto (la presentación que trae varias: CJ12, FB6…) en la columna
+ * Bulto y lo que va suelto (la base) en la columna Unid., cada uno con su
+ * medida ("3 CJ", "4 UN"; Medidas). Si van las dos salen en el mismo
+ * renglón; si va solo una, la otra columna queda vacía. Lo que se vende
+ * suelto en otra medida que no es UN y va solo (un saco, SQ) va en Bulto.
+ * Abajo de la tabla, la leyenda de las medidas que salen (leyenda()).
  *
  * Aparte, en su propio renglón: el regalo de una promoción (bonificación,
  * sin cobro), debajo de lo que lo ganó, y lo que bodega no despachó
@@ -96,7 +100,7 @@ final class RenglonFactura
     }
 
     /**
-     * Cuántas en caja (columna CJ); null si no va en caja.
+     * Cuántas en caja (la presentación que trae varias); null si no va en caja.
      */
     public function cajas(): ?int
     {
@@ -104,7 +108,7 @@ final class RenglonFactura
     }
 
     /**
-     * Cuántas sueltas (columna UN); null si no van sueltas.
+     * Cuántas sueltas (la presentación base); null si no van sueltas.
      */
     public function unidades(): ?int
     {
@@ -112,19 +116,56 @@ final class RenglonFactura
     }
 
     /**
-     * La medida de la caja si no es CJ ("FD", "SC"), para ponerla junto a la cantidad.
+     * La columna Bulto: "3 CJ", "5 FB" o, si va solo en una medida que no es
+     * UN, "2 SQ". null si no va nada en bulto.
      */
-    public function medidaCaja(): ?string
+    public function bulto(): ?string
     {
-        return self::medidaSiNoEs($this->caja, 'CJ');
+        $item = $this->caja ?? ($this->sueltaVaEnBulto() ? $this->suelta : null);
+
+        return $item === null ? null : Medidas::conMedida($this->cantidad($item), $item->presentacion->unidadMedida);
     }
 
     /**
-     * La medida de lo suelto si no es UN ("BT"), para ponerla junto a la cantidad.
+     * La columna Unid.: "4 UN" (o "6 BT" junto a un bulto). null si no va
+     * nada suelto o si va en la columna Bulto.
      */
-    public function medidaSuelta(): ?string
+    public function suelto(): ?string
     {
-        return self::medidaSiNoEs($this->suelta, 'UN');
+        $suelta = $this->suelta;
+
+        if ($suelta === null || $this->sueltaVaEnBulto()) {
+            return null;
+        }
+
+        return Medidas::conMedida($this->cantidad($suelta), $suelta->presentacion->unidadMedida);
+    }
+
+    /**
+     * Las medidas del renglón, para la leyenda: [código => nombre].
+     *
+     * @return array<string, string>
+     */
+    public function medidas(): array
+    {
+        $medidas = [];
+
+        foreach ($this->items() as $item) {
+            $unidad = $item->presentacion->unidadMedida;
+            $medidas[$unidad->codigo] = $unidad->nombre;
+        }
+
+        return $medidas;
+    }
+
+    /**
+     * "CJ = caja, SQ = saco, UN = unidad": las medidas de esos renglones.
+     *
+     * @param list<self> $renglones
+     */
+    public static function leyenda(array $renglones): string
+    {
+        return Medidas::leyenda(array_map(fn (self $renglon): array => $renglon->medidas(), $renglones));
     }
 
     /**
@@ -272,11 +313,14 @@ final class RenglonFactura
         return $item->contenido > 1;
     }
 
-    private static function medidaSiNoEs(?PedidoItem $item, string $codigo): ?string
+    /**
+     * Va solo lo suelto y en una medida que no es UN (un saco): va en Bulto.
+     */
+    private function sueltaVaEnBulto(): bool
     {
-        $medida = $item?->presentacion->unidadMedida->codigo;
-
-        return $medida === null || $medida === $codigo ? null : $medida;
+        return $this->caja === null
+            && $this->suelta !== null
+            && $this->suelta->presentacion->unidadMedida->codigo !== UnidadMedida::BASE;
     }
 
     /**

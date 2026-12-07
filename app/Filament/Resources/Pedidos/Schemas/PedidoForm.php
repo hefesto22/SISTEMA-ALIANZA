@@ -50,7 +50,7 @@ use Illuminate\Support\HtmlString;
 
 /**
  * Preventa: el vendedor escoge el cliente y agrega productos, cada uno en
- * sus presentaciones (UN, CJ12, FD6…).
+ * sus presentaciones (UN, CJ12, FB6…).
  * Los precios que ve son los de hoy; bodega los confirma al despachar.
  *
  * Pensada para el teléfono y para pedidos largos: los productos van en una

@@ -16,7 +16,7 @@ use LogicException;
 
 /**
  * Una forma de vender un producto (mismo código): la base (UN, trae 1) o un
- * empaque que trae varias (CJ de 8, CJ de 12, FD de 6, SC de 10…).
+ * empaque que trae varias (CJ de 8, CJ de 12, FB de 6, SQ de 10…).
  *
  * Cada presentación lleva su existencia en cada bodega (en ella: cuántas
  * CJ48, cuántas UN sueltas; las UN también entran cuando se abre una caja)
@@ -144,7 +144,7 @@ class Presentacion extends Model
     }
 
     /**
-     * Corto, para cantidades y listas: "UN", "CJ12", "FD6", "BT".
+     * Corto, para cantidades y listas: "UN", "CJ12", "FB6", "BT".
      */
     public function sigla(): string
     {

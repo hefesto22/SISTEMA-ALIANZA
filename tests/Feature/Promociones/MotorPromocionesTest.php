@@ -49,7 +49,7 @@ test('gratis es bonificación: el regalo se agrega aparte y no tiene que venir e
 });
 
 test('la condición cuenta la presentación exacta: 12 sueltas o 2 fardos de 6 no llenan una CJ12', function (): void {
-    $toffee = Producto::factory()->precio(20.0, 30.0)->conPresentacion('FD', 6)->create();
+    $toffee = Producto::factory()->precio(20.0, 30.0)->conPresentacion('FB', 6)->create();
     $promo = Promocion::factory()->para($toffee, $this->nutrine, enCaja: true)->create();
 
     $caja = $this->motor->calcular([lineaPromo(1, $toffee, 1, 12)], [$promo]);

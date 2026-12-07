@@ -1,6 +1,7 @@
 {{--
     Sublista de productos: un renglón por producto con lo que se cobra en
-    cajas (con su presentación, "CJ48") y en unidades sueltas, cada una en su
+    bultos (con su presentación si no es una sola caja: "2 FB6", "1 CJ48 ·
+    2 CJ24") y en unidades sueltas, cada una en su
     columna, y el total con ISV; abajo el total general. En papel lleva una
     columna «Recib.» para anotar lo que se recibió y una casilla para ir
     marcando. Los regalos de las promociones van aparte (no están sumados).
@@ -20,8 +21,9 @@
         ? ($cuantos === 1 ? 'el pedido' : 'los '.number_format($cuantos).' pedidos').' '.\App\Domain\Reportes\Sublista::estado($d['estado'], $cuantos)
         : ($cuantos === 1 ? 'la factura' : 'las '.number_format($cuantos).' facturas');
     $vacio = ($dePedidos ? 'No hay pedidos '.\App\Domain\Reportes\Sublista::estado($d['estado']) : 'No hay facturas vigentes').' para el camión '.($d['filtro'] === null ? 'en este manifiesto' : 'de '.$d['filtroNombre'].' en este manifiesto').'.';
+    // Una sola caja (CJ) va sin sigla; un fardo, un saco o dos cajas distintas, con ella.
     $cajas = function (array $fila): string {
-        if (count($fila['cajas']) === 1) {
+        if (count($fila['cajas']) === 1 && str_starts_with($fila['cajas'][0]['sigla'], 'CJ')) {
             return number_format($fila['cajas'][0]['cantidad']);
         }
 
@@ -46,7 +48,7 @@
                         <th>Código</th>
                         <th>Descripción</th>
                         <th class="udc">UDC</th>
-                        <th class="n">Cajas</th>
+                        <th class="n">Bultos</th>
                         <th class="n">Unid.</th>
                         <th class="n">Total (L)</th>
                         <th class="c">Recib.</th>
@@ -98,7 +100,7 @@
                     <th>Código</th>
                     <th>Descripción</th>
                     <th class="udc">UDC</th>
-                    <th class="n">Cajas</th>
+                    <th class="n">Bultos</th>
                     <th class="n">Unid.</th>
                     <th class="n">{{ $dePedidos ? 'Pedidos' : 'Facturas' }}</th>
                     <th class="c">&#10003;</th>

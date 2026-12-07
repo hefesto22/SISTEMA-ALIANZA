@@ -318,7 +318,7 @@ test('una línea con el id de otro pedido no lo toca: entra como nueva', functio
 
 test('no se vende en una presentación desactivada o sin precio: no sale en el buscador y no se guarda', function (): void {
     caja($this->producto)->forceFill(['activo' => false])->save();
-    $enFardo = Producto::factory()->precio(80.0, 100.0)->conPresentacion('FD', 6)->create(['descripcion' => 'ACEITE EN FARDO 6X1L']);
+    $enFardo = Producto::factory()->precio(80.0, 100.0)->conPresentacion('FB', 6)->create(['descripcion' => 'ACEITE EN FARDO 6X1L']);
     presentacion($enFardo, 6)->forceFill(['precio' => 0])->save();
 
     $this->actingAs($this->vendedor);
