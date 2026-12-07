@@ -263,15 +263,16 @@ test('al que le faltó se le devuelve el dinero en el acto y su nota sale de una
         ->assertMountedActionModalSee(['Lo mismo, en el próximo viaje', 'Su dinero', 'va con el manifiesto de hoy'])
         ->assertMountedActionModalDontSee('Ya se le cambió del camión')
         ->fillForm(['que' => DevolucionAction::FALTO])
-        ->assertMountedActionModalSee(['Su dinero, en el acto', 'Se le devuelve lo que pagó por lo que no recibió'])
+        ->assertMountedActionModalSee(['¿Regresa a stock?', 'Sí, regresa a stock', 'No, se dañó: es pérdida', 'Su dinero, en el acto', 'Se le devuelve lo que pagó por lo que no recibió'])
         ->assertMountedActionModalDontSee(['Se le lleva en el próximo viaje', 'Lo mismo, en el próximo viaje', 'va con el manifiesto de hoy']);
 
-    // A la Roca, al final, le faltó 1 (se le dio a la Bendición en un cambio): aunque llegue "Cambio",
-    // un faltante es crédito, sin orden de cambio, y su constancia (o nota) se manda a imprimir de una vez.
+    // A la Roca, al final, le faltó 1 (se le dio a la Bendición en un cambio y lo dañado regresó: no
+    // regresa a stock, es pérdida). Aunque llegue "Cambio", un faltante es crédito, sin orden de cambio,
+    // y su constancia (o nota) se manda a imprimir de una vez.
     Livewire::test(ViewPedido::class, ['record' => $roca->getRouteKey()])
         ->callAction('devolucion', data: [
             'que'    => DevolucionAction::FALTO,
-            'causa'  => DevolucionAction::POR_OTRO,
+            'causa'  => DevolucionAction::PERDIDA,
             'tipo'   => TipoDevolucion::Cambio->value,
             'lineas' => [['id' => $roca->items()->sole()->id, 'un' => 1]],
         ])
@@ -284,7 +285,7 @@ test('al que le faltó se le devuelve el dinero en el acto y su nota sale de una
     // Lo que se le dio a la Bendición es la pérdida (lo dañado regresó con el camión): queda en el faltante de la Roca.
     expect([$faltante->tipo, $faltante->falto, $faltante->items->sole()->faltante, $faltante->items->sole()->danado, $faltante->reposicion()->exists()])->toBe([TipoDevolucion::Credito, true, false, true, false])
         ->and($faltante->total)->toBeGreaterThan(0.0)
-        ->and($faltante->motivo)->toBe('LE FALTÓ: SE LE DIO A OTRO CLIENTE EN UN CAMBIO')
+        ->and($faltante->motivo)->toBe('LE FALTÓ: SE DAÑÓ EN EL CAMIÓN')
         ->and(Reposicion::query()->exists())->toBeFalse();
 
     // La Bendición regresó 1 dañada y se le da lo mismo en el próximo viaje: su orden de cambio

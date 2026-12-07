@@ -38,9 +38,9 @@ use Livewire\Component;
  * "Devolución" en un pedido ya entregado (impreso), en tres pasos:
  *
  *  1. Qué pasó: regresó producto dañado (pérdida), o le faltó producto de
- *     su factura (y por qué: se le dio a otro cliente en un cambio o se
- *     dañó en el camión, pérdida: lo dañado regresa con el camión; no se
- *     subió, vuelve a la bodega). Lo que no se anota estaba bien.
+ *     su factura y si eso regresa a stock (volvió bueno en el camión o no
+ *     se subió: vuelve a la bodega) o se dañó y es pérdida (2026-12-07,
+ *     pedido del cliente: solo esas dos). Lo que no se anota estaba bien.
  *  2. Qué regresó dañado o qué le faltó, producto por producto, en CJ (la
  *     presentación de la línea) y UN (unidades sueltas), como la factura.
  *  3. Qué se le da: si regresó dañado, lo mismo en el próximo viaje
@@ -51,8 +51,8 @@ use Livewire\Component;
  *
  * En la ruta el conductor va sacando producto y entrega completo a los
  * primeros; si a uno le cambió producto dañado con lo del camión, eso no se
- * registra: al que al final le falte se le registra el faltante ("Se le dio
- * a otro cliente"), y ahí queda la pérdida (2026-11-30, pedido del cliente;
+ * registra: al que al final le falte se le registra el faltante como
+ * pérdida ("No, se dañó: es pérdida"; 2026-11-30, pedido del cliente;
  * antes se registraba "Ya se le cambió del camión").
  *
  * La orden de cambio se imprime de una vez al registrar: así el conductor
@@ -80,24 +80,22 @@ final class DevolucionAction
 
     public const FALTO = 'falto';
 
-    public const POR_OTRO = 'otro';
+    /** Le faltó y lo que no recibió regresa a stock: volvió bueno en el camión o no se subió. */
+    public const REGRESA = 'bodega';
 
-    public const SE_DANO = 'danado';
+    /** Le faltó porque se dañó: es pérdida, no regresa al inventario. */
+    public const PERDIDA = 'danado';
 
-    public const NO_SALIO = 'bodega';
-
-    /** Por qué le faltó, en palabras (también es el motivo si no se escribe otro). */
+    /** Por qué le faltó, en palabras: es el motivo si no se escribe otro ("Le faltó: …"). */
     public const CAUSAS = [
-        self::POR_OTRO => 'Se le dio a otro cliente en un cambio',
-        self::SE_DANO  => 'Se dañó en el camión',
-        self::NO_SALIO => 'No se subió al camión',
+        self::REGRESA => 'No se le entregó',
+        self::PERDIDA => 'Se dañó en el camión',
     ];
 
-    /** Lo que dice debajo de "¿Por qué?", según lo escogido. */
+    /** Lo que dice debajo de "¿Regresa a stock?", según lo escogido. */
     private const AYUDA_CAUSA = [
-        self::POR_OTRO => 'Se usó en la ruta para cambiarle producto dañado a otro cliente. Es pérdida: lo dañado regresa con el camión.',
-        self::SE_DANO  => 'Es pérdida: lo dañado regresa con el camión.',
-        self::NO_SALIO => 'Nunca salió: vuelve a contar en la bodega.',
+        self::REGRESA => 'Volvió bueno en el camión (o no se subió): vuelve a contar en la bodega.',
+        self::PERDIDA => 'Se dañó y no se puede vender: no vuelve al inventario. Va al reporte de pérdidas y al acta de baja.',
     ];
 
     public static function make(): Action
@@ -121,7 +119,7 @@ final class DevolucionAction
             ->modalContentFooter(fn (): ViewContract => view('filament.devoluciones.formulario'))
             ->fillForm(fn (Pedido $record): array => [
                 'que'    => self::DEVOLVIO,
-                'causa'  => self::POR_OTRO,
+                'causa'  => null,
                 'tipo'   => TipoDevolucion::Cambio->value,
                 'lineas' => self::lineas($record),
             ])
@@ -142,19 +140,26 @@ final class DevolucionAction
                     ->markAsRequired(false)
                     ->required()
                     ->live(),
+                // Si le faltó: ¿regresa a stock o es pérdida? Solo esas dos (2026-12-07, pedido del cliente),
+                // sin escoger de antemano: decide el inventario.
                 ToggleButtons::make('causa')
-                    ->label('¿Por qué?')
+                    ->label('¿Regresa a stock?')
                     ->options([
-                        self::POR_OTRO => 'Se le dio a otro cliente',
-                        self::SE_DANO  => 'Se dañó en el camión',
-                        self::NO_SALIO => 'No se subió al camión',
+                        self::REGRESA => 'Sí, regresa a stock',
+                        self::PERDIDA => 'No, se dañó: es pérdida',
+                    ])
+                    ->colors([
+                        self::REGRESA => 'success',
+                        self::PERDIDA => 'danger',
                     ])
                     ->grouped()
                     ->inlineLabel()
                     ->helperText(function (Get $get): string {
                         $causa = $get('causa');
 
-                        return is_string($causa) && isset(self::AYUDA_CAUSA[$causa]) ? self::AYUDA_CAUSA[$causa] : self::AYUDA_CAUSA[self::POR_OTRO];
+                        return is_string($causa) && isset(self::AYUDA_CAUSA[$causa])
+                            ? self::AYUDA_CAUSA[$causa]
+                            : 'Escoja si lo que le faltó regresa a stock o es pérdida.';
                     })
                     ->extraFieldWrapperAttributes(['class' => 'dev-campo dev-sin-paso'])
                     ->markAsRequired(false)
@@ -222,7 +227,7 @@ final class DevolucionAction
                 }
 
                 $falto = ($data['que'] ?? null) === self::FALTO;
-                $causa = is_string($data['causa'] ?? null) && array_key_exists($data['causa'], self::CAUSAS) ? $data['causa'] : self::POR_OTRO;
+                $causa = is_string($data['causa'] ?? null) && array_key_exists($data['causa'], self::CAUSAS) ? $data['causa'] : self::PERDIDA;
                 $lineas = [];
 
                 foreach ((array) ($data['lineas'] ?? []) as $fila) {
@@ -234,9 +239,9 @@ final class DevolucionAction
                     $cajas = is_numeric($fila['cj'] ?? null) ? max(0, (int) $fila['cj']) : 0;
                     $unidades = is_numeric($fila['un'] ?? null) ? max(0, (int) $fila['un']) : 0;
 
-                    // Lo que regresó o le faltó es pérdida (dañado: en un cambio del camión, lo dañado
-                    // del otro cliente regresa con el camión), salvo lo que no se subió: vuelve a la bodega.
-                    $lineas[(int) $fila['id']] = $falto && $causa === self::NO_SALIO
+                    // Lo que regresó dañado es pérdida; lo que le faltó, según "¿Regresa a stock?":
+                    // sí, vuelve a la bodega (buenas); no, se dañó y es pérdida (dañadas).
+                    $lineas[(int) $fila['id']] = $falto && $causa === self::REGRESA
                         ? ['buenas' => $cajas, 'buenas_un' => $unidades]
                         : ['danadas' => $cajas, 'danadas_un' => $unidades];
                 }
