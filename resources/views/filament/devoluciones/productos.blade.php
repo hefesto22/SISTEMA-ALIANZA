@@ -1,9 +1,11 @@
 {{--
     La tabla de productos del formulario de devolución (campo "lineas" de
     App\Filament\Resources\Pedidos\Actions\DevolucionAction; diseño aprobado
-    del 2026-12-07): Producto · Salió · CJ · UN · ¿A stock? · Valor.
-    Lo que se anota en CJ y UN va al estado del formulario; la casilla que no
-    aplica sale con una raya. En ¿A stock?, marcado regresa a la bodega y sin
+    del 2026-12-07): Producto · Salió · Cuánto regresa · ¿A stock? · Valor.
+    En "Cuánto regresa" salen solo las casillas de la línea, cada una con su
+    medida al lado, como en la factura: la del empaque (CJ24, FB6…; campo
+    cj) y la de las sueltas o la de la línea si ya es por unidad (UN, SQ,
+    BT…; campo un). Lo que se anota va al estado del formulario. En ¿A stock?, marcado regresa a la bodega y sin
     marcar es pérdida (solo se puede tocar en la línea con algo anotado). La
     línea con algo anotado se marca y dice lo que vale. Los estilos están en
     filament/devoluciones/formulario.blade.php.
@@ -13,8 +15,8 @@
     $filas = is_array($getState()) ? $getState() : [];
     $lleno = fn (mixed $cantidad): bool => is_numeric($cantidad) && (int) $cantidad > 0;
     $casillas = [
-        'cj' => ['aplica' => 'con_cj', 'nombre' => 'Cajas'],
-        'un' => ['aplica' => 'con_un', 'nombre' => 'Unidades'],
+        'cj' => ['aplica' => 'con_cj', 'medida' => 'en_cj'],
+        'un' => ['aplica' => 'con_un', 'medida' => 'en_un'],
     ];
 @endphp
 
@@ -28,8 +30,7 @@
         <div class="dev-fila dev-cabeza" role="row">
             <span role="columnheader">Producto</span>
             <span role="columnheader" class="dev-col-salio">Salió</span>
-            <span role="columnheader" class="dev-centro">CJ</span>
-            <span role="columnheader" class="dev-centro">UN</span>
+            <span role="columnheader">Cuánto regresa</span>
             <span role="columnheader">¿A stock?</span>
             <span role="columnheader" class="dev-derecha dev-col-valor">Valor</span>
         </div>
@@ -53,24 +54,28 @@
                     @endif
                 </span>
 
-                @foreach ($casillas as $campo => $casilla)
-                    <span role="cell">
+                <span class="dev-cant" role="cell">
+                    @foreach ($casillas as $campo => $casilla)
                         @if ($fila[$casilla['aplica']] ?? false)
-                            <input
-                                type="number"
-                                min="0"
-                                step="1"
-                                inputmode="numeric"
-                                placeholder="0"
-                                aria-label="{{ $casilla['nombre'] }} de {{ $fila['producto'] ?? '' }}"
-                                wire:model.live.debounce.500ms="{{ $statePath }}.{{ $i }}.{{ $campo }}"
-                                @class(['dev-cantidad', 'dev-lleno' => $lleno($fila[$campo] ?? null)])
-                            >
-                        @else
-                            <span class="dev-no-aplica" title="Esta línea no se anota en {{ strtoupper($campo) }}">—</span>
+                            @if ($campo === 'un' && ($fila['con_cj'] ?? false))
+                                <span class="dev-mas" aria-hidden="true">+</span>
+                            @endif
+                            <span class="dev-par">
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    inputmode="numeric"
+                                    placeholder="0"
+                                    aria-label="{{ $fila[$casilla['medida']] ?? strtoupper($campo) }} de {{ $fila['producto'] ?? '' }}"
+                                    wire:model.live.debounce.500ms="{{ $statePath }}.{{ $i }}.{{ $campo }}"
+                                    @class(['dev-cantidad', 'dev-lleno' => $lleno($fila[$campo] ?? null)])
+                                >
+                                <span class="dev-sigla">{{ $fila[$casilla['medida']] ?? strtoupper($campo) }}</span>
+                            </span>
                         @endif
-                    </span>
-                @endforeach
+                    @endforeach
+                </span>
 
                 <span role="cell">
                     @if ($conAlgo)

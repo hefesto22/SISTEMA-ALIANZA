@@ -263,7 +263,7 @@ test('el formulario dice en qué salió cada producto, la caja se anota en cajas
     // Ya no se pregunta qué pasó ni qué se le da (2026-12-07): motivo de la lista, la tabla con ¿A stock? y la nota.
     Livewire::test(ViewPedido::class, ['record' => $this->pedido->getRouteKey()])
         ->mountAction('devolucion')
-        ->assertMountedActionModalSee(['Motivo', '¿Qué regresó o no recibió?', 'marque lo que vuelve a stock', '¿A stock?', '10 UN', '1 CJ12', 'son 12 UN', 'Nada anotado todavía'])
+        ->assertMountedActionModalSee(['Motivo', '¿Qué regresó o no recibió?', 'marque lo que vuelve a stock', 'Cuánto regresa', '¿A stock?', '10 UN', '1 CJ12', 'son 12 UN', 'Nada anotado todavía'])
         ->assertMountedActionModalDontSee(['¿Qué pasó?', 'Lo mismo, en el próximo viaje', '¿Qué se le da?'])
         ->fillForm([
             'motivo_devolucion_id' => MotivoDevolucion::query()->where('codigo', 'MD-202')->sole()->id,

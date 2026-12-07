@@ -3,8 +3,8 @@
     (App\Filament\Resources\Pedidos\Actions\DevolucionAction; diseño aprobado
     del 2026-12-07): el motivo y la nota con la etiqueta a la izquierda (con
     su número: 1, 3); la tabla de productos
-    (filament/devoluciones/productos.blade.php) con casillas claras para CJ y
-    UN y el interruptor ¿A stock? (verde: regresa; rojo: pérdida); y abajo el
+    (filament/devoluciones/productos.blade.php) con casillas claras, cada una
+    con su medida al lado (CJ24, FB6, UN, SQ…), y el interruptor ¿A stock? (verde: regresa; rojo: pérdida); y abajo el
     resumen en un recuadro (filament/devoluciones/resumen.blade.php). Sirve
     en claro y en oscuro.
 --}}
@@ -33,7 +33,7 @@
 
     .dev-tabla { overflow: hidden; border: 1px solid var(--gray-200); border-radius: 0.75rem; background: #fff; }
     .dark .dev-tabla { border-color: rgb(255 255 255 / 0.1); background: rgb(255 255 255 / 0.02); }
-    .dev-fila { display: grid; grid-template-columns: minmax(0, 1fr) 12rem 4.75rem 4.75rem 7.25rem 6.5rem; gap: 0.75rem; align-items: center; padding: 0.5rem 0.875rem; }
+    .dev-fila { display: grid; grid-template-columns: minmax(0, 1fr) 11.5rem 14rem 7.25rem 6.5rem; gap: 0.75rem; align-items: center; padding: 0.5rem 0.875rem; }
     .dev-fila + .dev-fila { border-top: 1px solid var(--gray-100); }
     .dark .dev-fila + .dev-fila { border-top-color: rgb(255 255 255 / 0.06); }
     .dev-cabeza { padding-block: 0.5rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--gray-500); background: var(--gray-50); }
@@ -58,8 +58,13 @@
     .dark .dev-cantidad::placeholder { color: var(--gray-500); }
     .dev-cantidad:focus, .dark .dev-cantidad:focus { border-color: var(--primary-500); box-shadow: 0 0 0 1px var(--primary-500); }
     .dev-cantidad.dev-lleno, .dark .dev-cantidad.dev-lleno { border-color: var(--primary-500); font-weight: 600; }
-    .dev-no-aplica { display: block; text-align: center; color: var(--gray-300); }
-    .dark .dev-no-aplica { color: var(--gray-600); }
+    .dev-cant { display: flex; align-items: center; gap: 0.625rem; }
+    .dev-par { display: inline-flex; align-items: center; gap: 0.375rem; }
+    .dev-par .dev-cantidad { width: 3.5rem; }
+    .dev-sigla { min-width: 2.25rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8125rem; font-weight: 600; color: var(--gray-700); }
+    .dark .dev-sigla { color: var(--gray-300); }
+    .dev-mas { font-size: 0.8125rem; color: var(--gray-400); }
+    .dark .dev-mas { color: var(--gray-600); }
 
     .dev-valor { font-size: 0.875rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--gray-400); }
     .dark .dev-valor { color: var(--gray-500); }
@@ -87,8 +92,9 @@
 
     /* En pantallas angostas: sin Salió ni Valor en columnas (Salió va debajo del producto). */
     @media (max-width: 639px) {
-        .dev-fila { grid-template-columns: minmax(0, 1fr) 3.75rem 3.75rem 2.5rem; gap: 0.5rem; padding-inline: 0.625rem; }
-        .dev-col-salio, .dev-col-valor, .dev-stock-si, .dev-stock-no { display: none; }
+        .dev-fila { grid-template-columns: minmax(0, 1fr) 7.25rem 2.5rem; gap: 0.5rem; padding-inline: 0.625rem; }
+        .dev-col-salio, .dev-col-valor, .dev-stock-si, .dev-stock-no, .dev-mas { display: none; }
+        .dev-cant { flex-direction: column; align-items: flex-start; gap: 0.375rem; }
         .dev-salio-movil { display: inline; }
     }
 

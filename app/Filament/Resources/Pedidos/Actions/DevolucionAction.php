@@ -300,13 +300,14 @@ final class DevolucionAction
      * formulario: el producto, en qué salió ("1 CJ12"), cuánto queda por
      * devolver ("son 12 UN"; "ya devolvió 3 UN · quedan 9 UN") y en qué se
      * anota: CJ si la línea es una caja (en su presentación) y UN si es en
-     * unidades o la caja se puede abrir en sueltas.
+     * unidades o la caja se puede abrir en sueltas; y la medida de cada
+     * casilla (en_cj, en_un: "FB6", "UN", "SQ"…), que sale a su lado.
      *
      * También lo que vale una caja y una unidad (neto_cj y neto_un, sin ISV,
      * con el descuento de la línea; como las cobra RegistrarDevolucion) y si
      * va gravado, para la columna Valor; y ¿A stock? (sin marcar: pérdida).
      *
-     * @return list<array{id: int, producto: string, codigo: string, salio: string, puede: string, con_cj: bool, con_un: bool, contenido: int, neto_cj: float, neto_un: float, gravado: bool, stock: bool, cj: null, un: null}>
+     * @return list<array{id: int, producto: string, codigo: string, salio: string, puede: string, con_cj: bool, con_un: bool, en_cj: string|null, en_un: string|null, contenido: int, neto_cj: float, neto_un: float, gravado: bool, stock: bool, cj: null, un: null}>
      */
     public static function lineas(Pedido $pedido): array
     {
@@ -331,13 +332,16 @@ final class DevolucionAction
                 : [$puede, $devuelto, ($sueltas ?? $item->presentacion)->sigla()];
 
             $filas[] = [
-                'id'        => $item->id,
-                'producto'  => $item->producto->descripcion.($item->bonificacion ? ' (regalo)' : ''),
-                'codigo'    => (string) $item->producto->codigo,
-                'salio'     => number_format($cobradas).' '.$sigla,
-                'puede'     => $ya > 0 ? "ya devolvió {$ya} {$en} · quedan {$cuantas} {$en}" : ($sueltas !== null ? "son {$cuantas} {$en}" : ''),
-                'con_cj'    => $contenido > 1,
-                'con_un'    => $contenido === 1 || $sueltas !== null,
+                'id'       => $item->id,
+                'producto' => $item->producto->descripcion.($item->bonificacion ? ' (regalo)' : ''),
+                'codigo'   => (string) $item->producto->codigo,
+                'salio'    => number_format($cobradas).' '.$sigla,
+                'puede'    => $ya > 0 ? "ya devolvió {$ya} {$en} · quedan {$cuantas} {$en}" : ($sueltas !== null ? "son {$cuantas} {$en}" : ''),
+                'con_cj'   => $contenido > 1,
+                'con_un'   => $contenido === 1 || $sueltas !== null,
+                // La medida de cada casilla, como en la factura: "CJ24", "FB6"; "UN", "SQ", "BT".
+                'en_cj'     => $contenido > 1 ? $sigla : null,
+                'en_un'     => $contenido === 1 || $sueltas !== null ? ($sueltas ?? $item->presentacion)->sigla() : null,
                 'contenido' => $contenido,
                 'neto_cj'   => $cobradas > 0 ? round(($item->subtotal - $item->descuento) / $cobradas, 4) : 0.0,
                 'neto_un'   => $cobradas > 0 ? round(($item->subtotal - $item->descuento) / $cobradas / ($sueltas !== null ? $contenido : 1), 4) : 0.0,
