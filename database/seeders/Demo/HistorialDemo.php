@@ -24,6 +24,7 @@ use App\Domain\Pedidos\ValidarDespacho;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
+use App\Enums\MotivoDiferencia;
 use App\Enums\Rol;
 use App\Enums\TipoDevolucion;
 use App\Models\Bodega;
@@ -950,7 +951,7 @@ final class HistorialDemo
     /**
      * En la mañana, los manifiestos de antes de ayer y más viejos que siguen
      * abiertos se liquidan: todo entregado y el dinero completo (3 de cada
-     * 100 traen de menos, con su nota). Los que no tienen facturas (todo se
+     * 100 traen de menos, con su motivo y su nota). Los que no tienen facturas (todo se
      * anuló) se quedan como están.
      */
     private function liquidar(CarbonImmutable $dia): void
@@ -980,6 +981,7 @@ final class HistorialDemo
                 'efectivo'       => max(0.0, round($debe - $falta, 2)),
                 'cheques'        => [],
                 'transferencias' => [],
+                'motivo'         => $falta > 0 ? MotivoDiferencia::Vuelto : null,
                 'nota'           => $falta > 0 ? 'NO TRAJO COMPLETO EL VUELTO' : null,
             ], $encargado);
         }

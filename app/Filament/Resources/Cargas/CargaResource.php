@@ -38,8 +38,10 @@ use Illuminate\Support\Facades\Gate;
  * se carga el camión en el sistema): cada factura se entregó, o no se
  * entregó y se anula; cada orden de cambio se entregó o pasa al manifiesto
  * siguiente; se anotan el efectivo, los cheques y las transferencias, y
- * queda el cuadre (debía traer, trajo, diferencia). Aquí se consultan, se
- * siguen las que quedaron a medias y se imprimen (cobro y liquidación).
+ * queda el cuadre (debía traer, trajo, diferencia y, si faltó o sobró
+ * L 1.00 o más, por qué). Aquí se consultan (con el filtro Diferencia: las
+ * que cuadran, con faltante o con sobrante), se siguen las que quedaron a
+ * medias y se imprimen (cobro y liquidación).
  * Las ven y las liquidan los que despachan (CargaPolicy); el vendedor no.
  *
  * @extends \Filament\Resources\Resource<Carga>
@@ -168,6 +170,20 @@ class CargaResource extends Resource
                     ->label('Bodega')
                     ->relationship('bodega', 'nombre')
                     ->visible(fn (): bool => Acceso::veTodo()),
+                // Las de centavos cuadran (se liquidan con redondeo).
+                SelectFilter::make('diferencia')
+                    ->label('Diferencia')
+                    ->options([
+                        CuentaCarga::CUADRA => 'Cuadran (o con redondeo de centavos)',
+                        CuentaCarga::FALTA  => 'Con faltante',
+                        CuentaCarga::SOBRA  => 'Con sobrante',
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        CuentaCarga::CUADRA => $query->whereNotNull('cargas.diferencia')->whereRaw('ABS(cargas.diferencia) < ?', [CuentaCarga::REDONDEO]),
+                        CuentaCarga::FALTA  => $query->where('cargas.diferencia', '<=', -CuentaCarga::REDONDEO),
+                        CuentaCarga::SOBRA  => $query->where('cargas.diferencia', '>=', CuentaCarga::REDONDEO),
+                        default             => $query,
+                    }),
             ])
             ->recordActions([
                 Action::make('liquidar')

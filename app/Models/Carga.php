@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Domain\Cargas\CuentaCarga;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoCarga;
+use App\Enums\MotivoDiferencia;
 use Database\Factories\CargaFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -50,6 +52,7 @@ use Illuminate\Support\Carbon;
  * @property float|null $transferencias
  * @property float|null $trajo
  * @property float|null $diferencia
+ * @property MotivoDiferencia|null $motivo_diferencia por qué faltó o sobró (L 1.00 o más; en la nota, la explicación)
  * @property string|null $nota
  * @property Carbon|null $liquidada_at
  * @property int|null $liquidada_por
@@ -96,24 +99,25 @@ class Carga extends Model
     protected function casts(): array
     {
         return [
-            'bodega_id'      => 'integer',
-            'manifiesto_id'  => 'integer',
-            'repartidor_id'  => 'integer',
-            'fecha'          => 'date',
-            'estado'         => EstadoCarga::class,
-            'total_carga'    => 'float',
-            'entregado'      => 'float',
-            'no_entregado'   => 'float',
-            'credito'        => 'float',
-            'devuelto'       => 'float',
-            'debe_traer'     => 'float',
-            'efectivo'       => 'float',
-            'cheques'        => 'float',
-            'transferencias' => 'float',
-            'trajo'          => 'float',
-            'diferencia'     => 'float',
-            'liquidada_at'   => 'datetime',
-            'empezada_at'    => 'datetime',
+            'bodega_id'         => 'integer',
+            'manifiesto_id'     => 'integer',
+            'repartidor_id'     => 'integer',
+            'fecha'             => 'date',
+            'estado'            => EstadoCarga::class,
+            'total_carga'       => 'float',
+            'entregado'         => 'float',
+            'no_entregado'      => 'float',
+            'credito'           => 'float',
+            'devuelto'          => 'float',
+            'debe_traer'        => 'float',
+            'efectivo'          => 'float',
+            'cheques'           => 'float',
+            'transferencias'    => 'float',
+            'trajo'             => 'float',
+            'diferencia'        => 'float',
+            'motivo_diferencia' => MotivoDiferencia::class,
+            'liquidada_at'      => 'datetime',
+            'empezada_at'       => 'datetime',
         ];
     }
 
@@ -249,28 +253,27 @@ class Carga extends Model
     }
 
     /**
-     * "Cuadra", "Falta L 120.00" o "Sobra L 15.00" (vacío si no se ha liquidado).
+     * "Cuadra", "Cuadra (redondeo de 40 centavos)", "Falta L. 120.00" o
+     * "Sobra L. 15.00" (vacío si no se ha liquidado).
      */
     public function diferenciaTexto(): string
     {
-        if ($this->diferencia === null) {
-            return '';
-        }
-
-        return match (true) {
-            abs($this->diferencia) < 0.005 => 'Cuadra',
-            $this->diferencia < 0          => 'Falta '.lempiras(abs($this->diferencia)),
-            default                        => 'Sobra '.lempiras($this->diferencia),
-        };
+        return $this->diferencia === null ? '' : CuentaCarga::texto($this->diferencia);
     }
 
+    /**
+     * Verde si cuadra (también con redondeo de centavos), rojo si falta, amarillo si sobra.
+     */
     public function colorDiferencia(): string
     {
-        return match (true) {
-            $this->diferencia === null     => 'gray',
-            abs($this->diferencia) < 0.005 => 'success',
-            $this->diferencia < 0          => 'danger',
-            default                        => 'warning',
+        if ($this->diferencia === null) {
+            return 'gray';
+        }
+
+        return match (CuentaCarga::tipo($this->diferencia)) {
+            CuentaCarga::FALTA => 'danger',
+            CuentaCarga::SOBRA => 'warning',
+            default            => 'success',
         };
     }
 

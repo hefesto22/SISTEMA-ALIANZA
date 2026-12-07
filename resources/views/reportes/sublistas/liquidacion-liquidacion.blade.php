@@ -44,7 +44,9 @@
     </div>
 @endif
 
-@if (filled($d['nota']))
+@if ($d['motivo'] !== null)
+    <div class="nota-liq"><b>Por qué {{ ($c['diferencia'] ?? 0) < 0 ? 'faltó' : 'sobró' }}</b>{{ $d['motivo'] }}@if (filled($d['nota'])) · {{ $d['nota'] }}@endif</div>
+@elseif (filled($d['nota']))
     <div class="nota-liq"><b>Nota</b>{{ $d['nota'] }}</div>
 @endif
 

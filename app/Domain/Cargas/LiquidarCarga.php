@@ -10,6 +10,7 @@ use App\Domain\Pedidos\AnularNoEntregado;
 use App\Enums\AccionBitacora;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoCarga;
+use App\Enums\MotivoDiferencia;
 use App\Models\Bitacora;
 use App\Models\Carga;
 use App\Models\CargaFactura;
@@ -30,8 +31,11 @@ use Illuminate\Support\Facades\DB;
  *    bodega; Reposiciones).
  *  - Lo que trajo: efectivo, y los cheques y las transferencias uno por
  *    uno (de qué factura, banco, número o referencia, monto).
- *  - Se guarda el cuadre (CuentaCarga). Si no cuadra, la nota es
- *    obligatoria: por qué falta o sobra.
+ *  - Se guarda el cuadre (CuentaCarga). Una diferencia de centavos (menos
+ *    de L 1.00) se liquida en número cerrado, sin motivo (redondeo). Si
+ *    falta o sobra L 1.00 o más, se escoge por qué (MotivoDiferencia) y la
+ *    nota, que lo explica, es obligatoria. Los dos quedan en la liquidación
+ *    y en la bitácora del manifiesto.
  *
  * Un manifiesto no se liquida si le faltan pedidos por imprimir o si se
  * imprimió una factura suya después de abrir la liquidación. Queda
@@ -53,6 +57,7 @@ final class LiquidarCarga
      *     efectivo: float,
      *     cheques: list<array{factura_id?: int|null, banco?: string|null, referencia?: string|null, monto: float}>,
      *     transferencias: list<array{factura_id?: int|null, banco?: string|null, referencia?: string|null, monto: float}>,
+     *     motivo?: MotivoDiferencia|string|null,
      *     nota?: string|null
      * } $datos
      */
@@ -86,10 +91,7 @@ final class LiquidarCarga
             );
 
             $nota = trim((string) ($datos['nota'] ?? ''));
-
-            if (abs($cuenta['diferencia']) >= 0.005 && $nota === '') {
-                throw new ReglaNegocioException(CuentaCarga::texto($cuenta['diferencia']).': escriba en la nota por qué no cuadra.');
-            }
+            $motivo = self::motivo($datos['motivo'] ?? null, $cuenta['diferencia'], $nota);
 
             // Para la bitácora: de las vigentes, las que no se entregaron.
             $noSeEntregaron = $carga->renglones
@@ -102,20 +104,21 @@ final class LiquidarCarga
             $this->pagos($carga, CargaPago::TRANSFERENCIA, $datos['transferencias']);
 
             $carga->forceFill([
-                'estado'         => EstadoCarga::Liquidada,
-                'entregado'      => $cuenta['entregado'],
-                'credito'        => $cuenta['credito'],
-                'no_entregado'   => $cuenta['no_entregado'],
-                'devuelto'       => $cuenta['devuelto'],
-                'debe_traer'     => $cuenta['debe_traer'],
-                'efectivo'       => $cuenta['efectivo'],
-                'cheques'        => $cuenta['cheques'],
-                'transferencias' => $cuenta['transferencias'],
-                'trajo'          => $cuenta['trajo'],
-                'diferencia'     => $cuenta['diferencia'],
-                'nota'           => $nota === '' ? null : mb_strtoupper($nota),
-                'liquidada_at'   => now(),
-                'liquidada_por'  => $usuario->id,
+                'estado'            => EstadoCarga::Liquidada,
+                'entregado'         => $cuenta['entregado'],
+                'credito'           => $cuenta['credito'],
+                'no_entregado'      => $cuenta['no_entregado'],
+                'devuelto'          => $cuenta['devuelto'],
+                'debe_traer'        => $cuenta['debe_traer'],
+                'efectivo'          => $cuenta['efectivo'],
+                'cheques'           => $cuenta['cheques'],
+                'transferencias'    => $cuenta['transferencias'],
+                'trajo'             => $cuenta['trajo'],
+                'diferencia'        => $cuenta['diferencia'],
+                'motivo_diferencia' => $motivo,
+                'nota'              => $nota === '' ? null : mb_strtoupper($nota),
+                'liquidada_at'      => now(),
+                'liquidada_por'     => $usuario->id,
             ])->save();
 
             // Ya liquidado, el manifiesto no recibe más: lo que no se entregó va al abierto de hoy.
@@ -129,12 +132,37 @@ final class LiquidarCarga
                 $carga->manifiesto_id,
                 AccionBitacora::Liquido,
                 "Entregadas {$cuenta['entregadas']} de ".($cuenta['entregadas'] + $noSeEntregaron).' · debía traer '.lempiras($cuenta['debe_traer']).' · trajo '.lempiras($cuenta['trajo']).' · '.CuentaCarga::texto($cuenta['diferencia'])
+                    .($motivo === null ? '' : ' · '.$motivo->getLabel())
                     .($carga->nota === null ? '' : ' · '.$carga->nota),
                 $usuario,
             );
 
             return $carga;
         });
+    }
+
+    /**
+     * El motivo, si la diferencia lo pide (falta o sobra L 1.00 o más): tiene
+     * que servir para esa diferencia y la nota tiene que explicarlo. Con
+     * centavos o si cuadra, no lleva motivo.
+     */
+    private static function motivo(mixed $motivo, float $diferencia, string $nota): ?MotivoDiferencia
+    {
+        if (! CuentaCarga::pideMotivo($diferencia)) {
+            return null;
+        }
+
+        $motivo = $motivo instanceof MotivoDiferencia ? $motivo : (is_string($motivo) ? MotivoDiferencia::tryFrom($motivo) : null);
+
+        if ($motivo === null || ! $motivo->sirvePara($diferencia)) {
+            throw new ReglaNegocioException(CuentaCarga::texto($diferencia).': escoja por qué '.($diferencia < 0 ? 'falta' : 'sobra').'.');
+        }
+
+        if ($nota === '') {
+            throw new ReglaNegocioException(CuentaCarga::texto($diferencia).': explique en la nota qué pasó.');
+        }
+
+        return $motivo;
     }
 
     /**

@@ -51,6 +51,7 @@ final class HojaDeCarga
      *     devoluciones: list<array{numero: string, factura: string|null, cliente: string, tipo: string, credito: bool, total: float}>,
      *     credito: float,
      *     cuenta: array{salio: float, entregado: float, credito: float, no_entregado: float, devuelto: float, debe_traer: float, efectivo: float, cheques: float, transferencias: float, trajo: float, diferencia: float, texto: string, color: string}|null,
+     *     motivo: string|null,
      *     nota: string|null,
      *     liquido: string|null,
      *     liquidada_el: string|null
@@ -137,6 +138,7 @@ final class HojaDeCarga
             'transferencias' => self::pagos($carga, CargaPago::TRANSFERENCIA),
             'devoluciones'   => self::devoluciones($carga),
             'cuenta'         => self::cuenta($carga),
+            'motivo'         => $carga->motivo_diferencia?->getLabel(),
             'nota'           => $carga->nota,
             'liquido'        => $carga->liquidador?->name,
             'liquidada_el'   => $carga->liquidada_at?->format('d/m/Y h:i a'),

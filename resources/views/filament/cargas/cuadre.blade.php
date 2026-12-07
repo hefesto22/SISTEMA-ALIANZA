@@ -1,15 +1,30 @@
 {{--
     El cuadre en vivo al liquidar una carga (App\Filament\Resources\Cargas\Pages\Liquidacion):
-    arriba la diferencia en grande; debajo, de dónde sale lo que debía traer y
-    lo que trajo.
+    arriba la diferencia en grande ("Cuadra", "Cuadra con redondeo" si es de
+    centavos, "Falta L. …" o "Sobra L. …"); debajo, de dónde sale lo que
+    debía traer y lo que trajo. Si cuadra (o es de centavos), recuerda que
+    los centavos se liquidan en número cerrado, sin motivo.
     Datos: $c = App\Domain\Cargas\CuentaCarga::de(); $devoluciones (las de crédito, en texto).
 --}}
 @php
     /** @var array<string, int|float> $c */
     $devoluciones ??= [];
     $diferencia = (float) $c['diferencia'];
-    $cuadra = abs($diferencia) < 0.005;
-    $tono = $cuadra ? 'bien' : ($diferencia < 0 ? 'falta' : 'sobra');
+    $tipo = \App\Domain\Cargas\CuentaCarga::tipo($diferencia);
+    $tono = match ($tipo) {
+        \App\Domain\Cargas\CuentaCarga::FALTA => 'falta',
+        \App\Domain\Cargas\CuentaCarga::SOBRA => 'sobra',
+        default => 'bien',
+    };
+    $titulo = match ($tipo) {
+        \App\Domain\Cargas\CuentaCarga::CUADRA => 'Cuadra',
+        \App\Domain\Cargas\CuentaCarga::REDONDEADA => 'Cuadra con redondeo',
+        \App\Domain\Cargas\CuentaCarga::FALTA => 'Falta '.lempiras(abs($diferencia)),
+        default => 'Sobra '.lempiras($diferencia),
+    };
+    $detalle = $tipo === \App\Domain\Cargas\CuentaCarga::REDONDEADA
+        ? ($diferencia < 0 ? 'Faltan ' : 'Sobran ').\App\Domain\Cargas\CuentaCarga::centavos($diferencia).': se liquida en número cerrado, sin motivo.'
+        : 'Debía traer '.lempiras((float) $c['debe_traer']).' · trajo '.lempiras((float) $c['trajo']);
 @endphp
 
 <style>
@@ -35,10 +50,8 @@
 <div class="cq" aria-live="polite">
     <div @class(['cq-grande', $tono])>
         <span>Diferencia</span>
-        <strong>{{ \App\Domain\Cargas\CuentaCarga::texto($diferencia) }}</strong>
-        <small>
-            Debía traer {{ lempiras((float) $c['debe_traer']) }} · trajo {{ lempiras((float) $c['trajo']) }}
-        </small>
+        <strong>{{ $titulo }}</strong>
+        <small>{{ $detalle }}</small>
     </div>
 
     <div>
@@ -67,6 +80,10 @@
     @if ($devoluciones !== [])
         <p class="cq-nota">Devoluciones que se descuentan: {{ implode('; ', $devoluciones) }}.</p>
     @endif
+
+    @unless (\App\Domain\Cargas\CuentaCarga::pideMotivo($diferencia))
+        <p class="cq-nota">Si la diferencia es de centavos (menos de {{ lempiras(\App\Domain\Cargas\CuentaCarga::REDONDEO) }}), se liquida en número cerrado, sin motivo: queda anotada como redondeo.</p>
+    @endunless
 
     @if ((float) $c['anuladas'] > 0)
         <p class="cq-nota">Las facturas anuladas al corregir el pedido no se cobran: va la que las sustituye.</p>

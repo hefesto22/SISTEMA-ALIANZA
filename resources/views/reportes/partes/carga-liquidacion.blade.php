@@ -2,7 +2,8 @@
     Liquidación de un manifiesto (o de una carga de antes), en el panel (Ver
     liquidación, ya guardada): el cuadre que se guardó al liquidar (lo que
     debía traer y lo que trajo), qué pasó con cada factura y cada cambio que
-    llevaba, los cheques, las transferencias, las devoluciones y la nota.
+    llevaba, los cheques, las transferencias, las devoluciones y la nota (si
+    faltó o sobró L 1.00 o más, el motivo con su explicación).
     La hoja para imprimir es otra, con el diseño de las sublistas
     (reportes/sublistas/liquidacion-liquidacion; ImprimirCargaController).
     Datos: $d = App\Domain\Cargas\HojaDeCarga::datos() de una carga liquidada; $pantalla.
@@ -44,7 +45,10 @@
         </section>
     @endif
 
-    @if (filled($d['nota']))
+    @if ($d['motivo'] !== null)
+        {{-- Faltó o sobró L 1.00 o más: por qué y la explicación. --}}
+        <div class="cg-nota"><b>Por qué {{ ($c['diferencia'] ?? 0) < 0 ? 'faltó' : 'sobró' }}</b>{{ $d['motivo'] }}@if (filled($d['nota'])) · {{ $d['nota'] }}@endif</div>
+    @elseif (filled($d['nota']))
         <div class="cg-nota"><b>Nota</b>{{ $d['nota'] }}</div>
     @endif
 

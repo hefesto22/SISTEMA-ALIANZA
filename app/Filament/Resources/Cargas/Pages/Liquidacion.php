@@ -14,6 +14,7 @@ use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\ResumenDelDia;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoFactura;
+use App\Enums\MotivoDiferencia;
 use App\Enums\TipoDevolucion;
 use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
@@ -24,6 +25,7 @@ use App\Models\CargaReposicion;
 use App\Models\Devolucion;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
@@ -38,6 +40,7 @@ use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
@@ -60,10 +63,14 @@ use Illuminate\Support\Facades\Gate;
  *    la bodega).
  *  - Lo que trajo: el efectivo, y los cheques y las transferencias uno por
  *    uno (de qué factura, banco, número o referencia, monto).
+ *    «Lo justo» llena el efectivo con lo que le toca traer.
  *  - Al lado, el cuadre en vivo (CuentaCarga): debía traer, trajo y la
- *    diferencia. Si no cuadra, la nota es obligatoria.
+ *    diferencia. Si es de centavos (menos de L 1.00), cuadra con redondeo:
+ *    se liquida en número cerrado, sin motivo. Si falta o sobra L 1.00 o
+ *    más, se escoge por qué (MotivoDiferencia) y se explica en la nota.
  *
- * "Liquidar" pide confirmar con el resultado y lo guarda LiquidarCarga.
+ * "Liquidar" dice cómo queda ("Liquidar con faltante de L. 120.00"), pide
+ * confirmar con el resultado y lo guarda LiquidarCarga.
  *
  * @property Schema $form
  */
@@ -105,6 +112,7 @@ class Liquidacion extends Page
             'efectivo'       => null,
             'cheques'        => [],
             'transferencias' => [],
+            'motivo'         => null,
             'nota'           => null,
         ]);
     }
@@ -166,9 +174,10 @@ class Liquidacion extends Page
                                     // Lo que el cliente regresó: el modal de Devolución de esa factura.
                                     Action::make('devolver')
                                         ->label('Devolución')
-                                        ->tooltip('Registrar devolución')
                                         ->icon(Heroicon::OutlinedArrowUturnLeft)
                                         ->color('gray')
+                                        ->button()
+                                        ->outlined()
                                         ->visible(fn (): bool => Acceso::usuario()?->can('create', Devolucion::class) ?? false)
                                         ->action(function (array $arguments, Repeater $component): void {
                                             $fila = $component->getRawItemState((string) ($arguments['item'] ?? ''));
@@ -177,9 +186,9 @@ class Liquidacion extends Page
                                         }),
                                 ])
                                 ->table([
-                                    TableColumn::make('Factura'),
+                                    TableColumn::make('Factura')->width('5rem'),
                                     TableColumn::make('Cliente'),
-                                    TableColumn::make('Total')->alignment(Alignment::End),
+                                    TableColumn::make('Total')->alignment(Alignment::End)->width('9rem'),
                                     TableColumn::make('Qué pasó'),
                                 ])
                                 ->schema([
@@ -199,7 +208,8 @@ class Liquidacion extends Page
                                         ->helperText(fn (Get $get): string => trim((string) $get('detalle').' '.(string) $get('devuelto'))),
                                     TextEntry::make('ver_total')
                                         ->hiddenLabel()
-                                        ->state(fn (Get $get): string => lempiras((float) $get('monto')))
+                                        // Sin partirse en dos líneas ("L." arriba y el monto abajo).
+                                        ->state(fn (Get $get): string => str_replace(' ', "\u{00A0}", lempiras((float) $get('monto'))))
                                         ->alignEnd(),
                                     ToggleButtons::make('entrega')
                                         ->hiddenLabel()
@@ -278,6 +288,17 @@ class Liquidacion extends Page
                                 ->placeholder('0.00')
                                 ->required()
                                 ->validationMessages(['required' => 'Anote el efectivo que trajo (0 si no trajo).'])
+                                ->helperText('Lo que contó en caja.')
+                                ->hintAction(
+                                    Action::make('loJusto')
+                                        ->label(fn (): string => 'Lo justo: '.lempiras($this->loJusto()))
+                                        ->icon(Heroicon::OutlinedCheckCircle)
+                                        ->tooltip('Pone lo que le toca traer en efectivo: lo que debía traer menos los cheques y las transferencias.')
+                                        ->visible(fn (): bool => $this->loJusto() > 0)
+                                        ->action(function (Set $set): void {
+                                            $set('efectivo', number_format($this->loJusto(), 2, '.', ''));
+                                        }),
+                                )
                                 ->live(debounce: 600),
                             $this->pagos('cheques', 'Cheques', 'Número', 'Agregar cheque')->columnSpanFull(),
                             $this->pagos('transferencias', 'Transferencias', 'Referencia', 'Agregar transferencia')->columnSpanFull(),
@@ -294,12 +315,24 @@ class Liquidacion extends Page
                                     'c'            => $this->cuenta(),
                                     'devoluciones' => $this->devoluciones(),
                                 ]),
+                            // Falta o sobra L 1.00 o más: por qué (queda en la liquidación y en la bitácora).
+                            Radio::make('motivo')
+                                ->label(fn (): string => $this->cuenta()['diferencia'] < 0 ? '¿Por qué falta?' : '¿Por qué sobra?')
+                                ->options(fn (): array => MotivoDiferencia::opciones($this->cuenta()['diferencia']))
+                                ->descriptions(fn (): array => MotivoDiferencia::descripciones($this->cuenta()['diferencia']))
+                                ->visible(fn (): bool => $this->pideMotivo())
+                                ->required(fn (): bool => $this->pideMotivo())
+                                ->validationMessages([
+                                    'required' => 'Escoja por qué falta o sobra.',
+                                    'in'       => 'Escoja por qué falta o sobra.',
+                                ]),
                             Textarea::make('nota')
-                                ->label('Nota')
+                                ->label(fn (): string => $this->pideMotivo() ? 'Explíquelo' : 'Nota')
                                 ->rows(3)
-                                ->placeholder(fn (): string => $this->cuadra() ? 'Opcional' : 'Por qué falta o sobra')
-                                ->required(fn (): bool => ! $this->cuadra())
-                                ->validationMessages(['required' => 'No cuadra: escriba por qué falta o sobra.'])
+                                ->placeholder(fn (): string => $this->pideMotivo() ? 'Qué cliente, cuánto, cuándo lo paga…' : 'Opcional')
+                                ->helperText(fn (): ?string => $this->pideMotivo() ? 'Queda en la liquidación y en la bitácora del manifiesto, con su nombre y la hora.' : null)
+                                ->required(fn (): bool => $this->pideMotivo())
+                                ->validationMessages(['required' => 'Explique qué pasó: queda en la liquidación.'])
                                 ->maxLength(1000),
                             Actions::make([$this->accionLiquidar()])->fullWidth(),
                         ]),
@@ -336,7 +369,8 @@ class Liquidacion extends Page
     private function accionLiquidar(): Action
     {
         return Action::make('liquidar')
-            ->label('Liquidar')
+            ->label(fn (): string => $this->textoDelBoton())
+            ->color(fn (): string => $this->colorDelBoton())
             ->icon(Heroicon::OutlinedCheckCircle)
             ->size('lg')
             ->mountUsing(fn () => $this->form->validate())
@@ -411,21 +445,79 @@ class Liquidacion extends Page
         return $this->cuenta;
     }
 
-    private function cuadra(): bool
+    /**
+     * Si ya anotó el efectivo (aunque sea 0): antes, el cuadre todavía no dice nada.
+     */
+    private function conEfectivo(): bool
     {
-        return abs($this->cuenta()['diferencia']) < 0.005;
+        return is_numeric($this->data['efectivo'] ?? null);
+    }
+
+    /**
+     * Con el efectivo anotado, falta o sobra L 1.00 o más: hay que decir por qué.
+     */
+    private function pideMotivo(): bool
+    {
+        return $this->conEfectivo() && CuentaCarga::pideMotivo($this->cuenta()['diferencia']);
+    }
+
+    /**
+     * Lo que le toca traer en efectivo: lo que debía traer menos los cheques y las transferencias.
+     */
+    private function loJusto(): float
+    {
+        $c = $this->cuenta();
+
+        return round(max(0.0, $c['debe_traer'] - $c['cheques'] - $c['transferencias']), 2);
+    }
+
+    /**
+     * "Liquidar", "Liquidar con redondeo de 69 centavos", "Liquidar con
+     * faltante de L. 120.00" o "Liquidar con sobrante de L. 50.00".
+     */
+    private function textoDelBoton(): string
+    {
+        $diferencia = $this->cuenta()['diferencia'];
+
+        if (! $this->conEfectivo()) {
+            return 'Liquidar';
+        }
+
+        return match (CuentaCarga::tipo($diferencia)) {
+            CuentaCarga::CUADRA     => 'Liquidar',
+            CuentaCarga::REDONDEADA => 'Liquidar con redondeo de '.CuentaCarga::centavos($diferencia),
+            CuentaCarga::FALTA      => 'Liquidar con faltante de '.lempiras(abs($diferencia)),
+            default                 => 'Liquidar con sobrante de '.lempiras($diferencia),
+        };
+    }
+
+    /**
+     * Rojo si se liquida con faltante, amarillo con sobrante.
+     */
+    private function colorDelBoton(): string
+    {
+        if (! $this->conEfectivo()) {
+            return 'primary';
+        }
+
+        return match (CuentaCarga::tipo($this->cuenta()['diferencia'])) {
+            CuentaCarga::FALTA => 'danger',
+            CuentaCarga::SOBRA => 'warning',
+            default            => 'primary',
+        };
     }
 
     /**
      * Lo del formulario, como lo pide LiquidarCarga.
      *
-     * @return array{entregas: array<int, string>, cambios: array<int, string>, efectivo: float, cheques: list<array{factura_id: int|null, banco: string|null, referencia: string|null, monto: float}>, transferencias: list<array{factura_id: int|null, banco: string|null, referencia: string|null, monto: float}>, nota: string|null}
+     * @return array{entregas: array<int, string>, cambios: array<int, string>, efectivo: float, cheques: list<array{factura_id: int|null, banco: string|null, referencia: string|null, monto: float}>, transferencias: list<array{factura_id: int|null, banco: string|null, referencia: string|null, monto: float}>, motivo: string|null, nota: string|null}
      */
     private function datos(): array
     {
         $entregas = self::decisiones($this->data['facturas'] ?? []);
 
         $efectivo = $this->data['efectivo'] ?? null;
+        $motivo = $this->data['motivo'] ?? null;
         $nota = $this->data['nota'] ?? null;
 
         return [
@@ -434,6 +526,7 @@ class Liquidacion extends Page
             'efectivo'       => is_numeric($efectivo) ? (float) $efectivo : 0.0,
             'cheques'        => self::listaDePagos($this->data['cheques'] ?? []),
             'transferencias' => self::listaDePagos($this->data['transferencias'] ?? []),
+            'motivo'         => is_string($motivo) ? $motivo : null,
             'nota'           => is_string($nota) ? $nota : null,
         ];
     }
@@ -493,6 +586,11 @@ class Liquidacion extends Page
         $anular = $entregas[CuentaCarga::ANULAR] ?? 0;
 
         $partes = ['Debía traer '.lempiras($c['debe_traer']).' y trajo '.lempiras($c['trajo']).': '.mb_strtolower(CuentaCarga::texto($c['diferencia'])).'.'];
+        $motivo = MotivoDiferencia::tryFrom((string) $this->datos()['motivo']);
+
+        if ($this->pideMotivo() && $motivo !== null) {
+            $partes[] = 'Motivo: '.mb_strtolower($motivo->getLabel()).'.';
+        }
 
         if ($anular > 0) {
             $partes[] = ($anular === 1 ? '1 factura no se entregó y se anula' : "{$anular} facturas no se entregaron y se anulan").' (lo que llevaban regresa a la bodega).';
@@ -571,6 +669,7 @@ class Liquidacion extends Page
             ])
             ->defaultItems(0)
             ->addActionLabel($agregar)
+            ->addActionAlignment(Alignment::Start)
             ->reorderable(false)
             ->live();
     }

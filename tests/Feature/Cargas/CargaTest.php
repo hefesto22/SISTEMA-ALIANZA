@@ -19,6 +19,7 @@ use App\Enums\EstadoCarga;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
+use App\Enums\MotivoDiferencia;
 use App\Enums\Rol;
 use App\Enums\TipoDevolucion;
 use App\Filament\Resources\Cargas\CargaResource;
@@ -26,6 +27,7 @@ use App\Filament\Resources\Cargas\Pages\Liquidacion;
 use App\Filament\Resources\Cargas\Pages\ListCargas;
 use App\Filament\Resources\Cargas\Pages\ViewCarga;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
+use App\Models\Bitacora;
 use App\Models\Bodega;
 use App\Models\Carga;
 use App\Models\CargaFactura;
@@ -159,6 +161,7 @@ test('la que sustituye a una corregida entra en la misma liquidación; una factu
     $this->actingAs($this->encargado);
     $pantalla = Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()])
         ->set('data.efectivo', $nueva->total)
+        ->set('data.motivo', MotivoDiferencia::Otro->value)
         ->set('data.nota', 'PRUEBA');
     $tarde = pedidoParaCarga($this, 1);
 
@@ -170,12 +173,12 @@ test('la que sustituye a una corregida entra en la misma liquidación; una factu
 
     expect($carga->fresh()?->estado)->toBe(EstadoCarga::EnRuta);
 
-    $liquidada = app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => 0.0, 'cheques' => [], 'transferencias' => [], 'nota' => 'PRUEBA'], $this->encargado);
+    $liquidada = app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => 0.0, 'cheques' => [], 'transferencias' => [], 'motivo' => MotivoDiferencia::Otro, 'nota' => 'PRUEBA'], $this->encargado);
 
     expect($liquidada->estado)->toBe(EstadoCarga::Liquidada);
 });
 
-test('liquidar: lo entregado menos lo devuelto; la que no se entregó se anula y regresa; si no cuadra pide nota', function (): void {
+test('liquidar: lo entregado menos lo devuelto; la que no se entregó se anula y regresa; si no cuadra pide el motivo y la nota', function (): void {
     $uno = pedidoParaCarga($this, 10);
     $dos = pedidoParaCarga($this, 5);
     $tres = pedidoParaCarga($this, 4);
@@ -197,7 +200,9 @@ test('liquidar: lo entregado menos lo devuelto; la que no se entregó se anula y
     $liquidar = app(LiquidarCarga::class);
 
     expect(fn () => $liquidar->ejecutar($carga, ['entregas' => $entregas, 'efectivo' => $debe - 10, 'cheques' => [], 'transferencias' => []], $this->encargado))
-        ->toThrow(ReglaNegocioException::class, 'escriba en la nota');
+        ->toThrow(ReglaNegocioException::class, 'escoja por qué falta')
+        ->and(fn () => $liquidar->ejecutar($carga, ['entregas' => $entregas, 'efectivo' => $debe - 10, 'cheques' => [], 'transferencias' => [], 'motivo' => MotivoDiferencia::ClienteDebe], $this->encargado))
+        ->toThrow(ReglaNegocioException::class, 'explique en la nota');
 
     $antes = Existencia::de($this->bodega->id, $this->un->id);
     $facturaTres = facturaDe($tres);
@@ -312,14 +317,14 @@ test('bodega liquida el manifiesto desde Pedidos → Impreso, lo ve, imprime sus
     $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'cobro']))->assertOk()->assertSee(['Hoja de cobro', 'MAN-COP-00001']);
     $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'liquidacion']))->assertNotFound();
 
-    // Sin nota no se liquida si no cuadra; "Otra carga" ya no existe.
+    // Si falta L 1.00 o más no se liquida sin el motivo y la explicación; "Otra carga" ya no existe.
     Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()])
         ->assertOk()
         ->assertSee(['Liquidar manifiesto MAN-COP-00001', 'Entregada', 'No se entregó', 'Cuadre'])
         ->assertDontSee('Otra carga')
         ->set('data.efectivo', $total - 5)
         ->call('liquidar')
-        ->assertHasFormErrors(['nota']);
+        ->assertHasFormErrors(['motivo', 'nota']);
 
     expect($carga->fresh()?->estado)->toBe(EstadoCarga::EnRuta);
 
@@ -369,4 +374,82 @@ test('el vendedor no ve las liquidaciones y el encargado no ve las de otra bodeg
     $this->get(CargaResource::getUrl('index'))->assertOk();
     $this->get(CargaResource::getUrl('view', ['record' => $carga]))->assertNotFound();
     $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'cobro']))->assertForbidden();
+});
+
+test('al liquidar, los centavos se redondean sin motivo; si falta o sobra L 1.00 o más se dice por qué y queda en la liquidación y en la bitácora', function (): void {
+    $uno = pedidoParaCarga($this, 10);
+    $dos = pedidoParaCarga($this, 5);
+    $carga = app(LiquidacionDelManifiesto::class)->preparar(manifiestoDe($uno), $this->encargado);
+    $debe = CuentaCarga::de($carga, [], 0.0, [], [])['debe_traer'];
+
+    expect([CuentaCarga::tipo(0.0), CuentaCarga::tipo(-0.4), CuentaCarga::tipo(0.99), CuentaCarga::tipo(-1.0), CuentaCarga::tipo(1.0)])
+        ->toBe([CuentaCarga::CUADRA, CuentaCarga::REDONDEADA, CuentaCarga::REDONDEADA, CuentaCarga::FALTA, CuentaCarga::SOBRA])
+        ->and([CuentaCarga::texto(-0.4), CuentaCarga::texto(-0.01), CuentaCarga::texto(-120.0)])
+        ->toBe(['Cuadra (redondeo de 40 centavos)', 'Cuadra (redondeo de 1 centavo)', 'Falta '.lempiras(120)])
+        ->and(array_keys(MotivoDiferencia::opciones(-5.0)))->toBe(['cliente_debe', 'vuelto', 'billete', 'gasto_ruta', 'otro'])
+        ->and(array_keys(MotivoDiferencia::opciones(5.0)))->toBe(['abono', 'pago_de_mas', 'otro_dia', 'otro']);
+
+    $this->actingAs($this->encargado);
+
+    // Falta L 5.00: pide por qué (los de faltante) y la explicación; el botón dice con cuánto se liquida.
+    $pantalla = Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()])
+        ->set('data.efectivo', $debe - 5)
+        ->assertSee(['¿Por qué falta?', 'Un cliente quedó debiendo', 'Gasto en la ruta', 'Liquidar con faltante de '.lempiras(5)])
+        ->assertDontSee('Le pagaron de más')
+        ->call('liquidar')
+        ->assertHasFormErrors(['motivo', 'nota']);
+
+    // Un motivo de sobrante no sirve cuando falta.
+    expect(fn () => app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => $debe - 5, 'cheques' => [], 'transferencias' => [], 'motivo' => MotivoDiferencia::PagoDeMas, 'nota' => 'X'], $this->encargado))
+        ->toThrow(ReglaNegocioException::class, 'escoja por qué falta');
+
+    $pantalla->set('data.motivo', MotivoDiferencia::ClienteDebe->value)
+        ->set('data.nota', 'La pulpería pagó menos; el resto lo paga el lunes')
+        ->call('liquidar')
+        ->assertHasNoFormErrors()
+        ->assertRedirect(CargaResource::getUrl('view', ['record' => $carga]));
+
+    $carga->refresh();
+
+    expect([$carga->diferencia, $carga->diferenciaTexto(), $carga->colorDiferencia(), $carga->motivo_diferencia, $carga->nota])
+        ->toBe([-5.0, 'Falta '.lempiras(5), 'danger', MotivoDiferencia::ClienteDebe, 'LA PULPERÍA PAGÓ MENOS; EL RESTO LO PAGA EL LUNES'])
+        ->and(Bitacora::query()->where('manifiesto_id', $carga->manifiesto_id)->latest('id')->value('detalle'))
+        ->toContain('Falta '.lempiras(5).' · Un cliente quedó debiendo · LA PULPERÍA PAGÓ MENOS');
+
+    Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
+        ->assertSee(['Por qué faltó', 'Un cliente quedó debiendo', 'LA PULPERÍA PAGÓ MENOS']);
+
+    $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'liquidacion']))->assertOk()->assertSee(['Por qué faltó', 'Un cliente quedó debiendo']);
+
+    // El filtro Diferencia de Liquidaciones.
+    Livewire::test(ListCargas::class)
+        ->filterTable('diferencia', CuentaCarga::FALTA)
+        ->assertCanSeeTableRecords([$carga])
+        ->filterTable('diferencia', CuentaCarga::CUADRA)
+        ->assertCanNotSeeTableRecords([$carga]);
+
+    // Otro viaje del día (el manifiesto ya se liquidó: abre otro). Faltan 40 centavos: cuadra con redondeo, sin motivo ni nota.
+    $tres = pedidoParaCarga($this, 4);
+    $otra = app(LiquidacionDelManifiesto::class)->preparar(manifiestoDe($tres), $this->encargado);
+    $debeOtra = CuentaCarga::de($otra, [], 0.0, [], [])['debe_traer'];
+
+    expect($otra->id)->not->toBe($carga->id);
+
+    Livewire::test(Liquidacion::class, ['record' => $otra->getRouteKey()])
+        ->set('data.efectivo', $debeOtra - 0.4)
+        ->assertSee(['Cuadra con redondeo', 'Faltan 40 centavos', 'Liquidar con redondeo de 40 centavos'])
+        ->assertDontSee('¿Por qué falta?')
+        ->call('liquidar')
+        ->assertHasNoFormErrors()
+        ->assertNotified("{$otra->nombre()} liquidado: cuadra (redondeo de 40 centavos)");
+
+    $otra->refresh();
+
+    expect([$otra->diferencia, $otra->diferenciaTexto(), $otra->colorDiferencia(), $otra->motivo_diferencia, $otra->nota])
+        ->toBe([-0.4, 'Cuadra (redondeo de 40 centavos)', 'success', null, null]);
+
+    Livewire::test(ListCargas::class)
+        ->filterTable('diferencia', CuentaCarga::CUADRA)
+        ->assertCanSeeTableRecords([$otra])
+        ->assertCanNotSeeTableRecords([$carga]);
 });
