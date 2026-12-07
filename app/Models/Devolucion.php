@@ -35,7 +35,8 @@ use Illuminate\Support\Carbon;
  * @property TipoDevolucion $tipo
  * @property bool $falto no devolvió: le faltó producto de su factura (se le da crédito o se le lleva después)
  * @property bool $del_camion cambio que se le dio en el momento con lo que llevaba el camión
- * @property string|null $motivo
+ * @property string|null $motivo el motivo con su código y la nota ("MD-102 VENCIDO · …"), o el escrito antes del 2026-12-07
+ * @property int|null $motivo_devolucion_id el motivo de la lista (desde el 2026-12-07)
  * @property float $subtotal
  * @property float $importe_exento
  * @property float $importe_gravado
@@ -60,6 +61,7 @@ use Illuminate\Support\Carbon;
  * @property-read User|null $usuario
  * @property-read Collection<int, DevolucionItem> $items
  * @property-read Reposicion|null $reposicion
+ * @property-read MotivoDevolucion|null $motivoDevolucion
  */
 class Devolucion extends Model
 {
@@ -78,6 +80,7 @@ class Devolucion extends Model
         'falto',
         'del_camion',
         'motivo',
+        'motivo_devolucion_id',
     ];
 
     /**
@@ -121,6 +124,16 @@ class Devolucion extends Model
     public function factura(): BelongsTo
     {
         return $this->belongsTo(Factura::class);
+    }
+
+    /**
+     * El motivo de la lista (MD-102 VENCIDO…); las de antes del 2026-12-07 no tienen.
+     *
+     * @return BelongsTo<MotivoDevolucion, $this>
+     */
+    public function motivoDevolucion(): BelongsTo
+    {
+        return $this->belongsTo(MotivoDevolucion::class);
     }
 
     /**

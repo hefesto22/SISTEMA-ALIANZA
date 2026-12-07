@@ -13,6 +13,7 @@ use App\Filament\Support\Acceso;
 use App\Models\Devolucion;
 use App\Models\DevolucionItem;
 use App\Models\Manifiesto;
+use App\Models\MotivoDevolucion;
 use App\Support\Busqueda;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -58,7 +59,7 @@ class DevolucionResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $usuario = Acceso::usuario();
-        $query = Devolucion::query()->with(['pedido:id,numero', 'factura:id,manifiesto_id', 'factura.manifiesto:id,codigo,fecha', 'cliente:id,nombre', 'bodega:id,nombre,formato_factura', 'items.producto:id,descripcion', 'items.presentacion.unidadMedida', 'reposicion.cliente:id,nombre']);
+        $query = Devolucion::query()->with(['pedido:id,numero', 'factura:id,manifiesto_id', 'factura.manifiesto:id,codigo,fecha', 'cliente:id,nombre', 'bodega:id,nombre,formato_factura', 'items.producto:id,descripcion', 'items.presentacion.unidadMedida', 'reposicion.cliente:id,nombre', 'motivoDevolucion:id,codigo,nombre']);
 
         return $usuario === null ? $query->whereRaw('1 = 0') : $query->visiblesPara($usuario);
     }
@@ -106,6 +107,15 @@ class DevolucionResource extends Resource
                     ->size(TextSize::ExtraSmall)
                     ->wrap()
                     ->visibleFrom('md'),
+                // El de la lista (desde el 2026-12-07); al pasar el mouse, el motivo con la nota (o el escrito de antes).
+                TextColumn::make('motivoDevolucion.codigo')
+                    ->label('Motivo')
+                    ->badge()
+                    ->color('gray')
+                    ->placeholder('—')
+                    ->description(fn (Devolucion $record): ?string => $record->motivoDevolucion?->nombre)
+                    ->tooltip(fn (Devolucion $record): ?string => $record->motivo)
+                    ->visibleFrom('md'),
                 TextColumn::make('tipo')
                     ->badge()
                     ->description(fn (Devolucion $record): ?string => $record->falto ? 'Le faltó' : null),
@@ -139,6 +149,10 @@ class DevolucionResource extends Resource
             ->paginated([25, 50, 100])
             ->searchPlaceholder('Devolución, nota, pedido, manifiesto o cliente…')
             ->filters([
+                SelectFilter::make('motivo_devolucion_id')
+                    ->label('Motivo')
+                    ->options(fn (): array => MotivoDevolucion::todos())
+                    ->searchable(),
                 SelectFilter::make('tipo')
                     ->options(TipoDevolucion::class),
                 SelectFilter::make('manifiesto')

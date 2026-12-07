@@ -49,6 +49,8 @@ class RolesSistemaSeeder extends Seeder
                 ...$this->permisos('Cai', ['viewAny', 'view', 'create', 'update', 'delete']),
                 ...$this->permisos('Factura', ['viewAny', 'view']),
                 ...$this->permisos('Devolucion', ['viewAny', 'view', 'create']),
+                // La lista de motivos de devolución (bodega solo los escoge al registrar).
+                ...$this->permisos('MotivoDevolucion', ['viewAny', 'view', 'create', 'update']),
                 ...self::REPORTES,
                 ...$this->permisos('ComisionGrupo', ['viewAny', 'view', 'create', 'update', 'delete', 'escalaBodega']),
                 ...$this->permisos('ComisionMeta', ['viewAny', 'view', 'create', 'update', 'delete']),

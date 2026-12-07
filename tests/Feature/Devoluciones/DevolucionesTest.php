@@ -15,6 +15,7 @@ use App\Enums\TipoMovimiento;
 use App\Filament\Resources\Devoluciones\Pages\ListDevoluciones;
 use App\Filament\Resources\NotasCredito\Pages\ListNotasCredito;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
+use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
 use App\Filament\Resources\Pedidos\Pages\ViewPedido;
 use App\Models\Bodega;
 use App\Models\Cai;
@@ -24,6 +25,7 @@ use App\Models\Devolucion;
 use App\Models\DevolucionItem;
 use App\Models\Existencia;
 use App\Models\Manifiesto;
+use App\Models\MotivoDevolucion;
 use App\Models\MovimientoInventario;
 use App\Models\Pedido;
 use App\Models\Producto;
@@ -156,26 +158,39 @@ test('un pedido con devoluciones ya no se corrige; uno sin entregar no recibe de
 test('bodega registra la devolución desde el pedido y la ve en Devoluciones; el vendedor no', function (): void {
     $this->actingAs($this->encargado);
     $undoRepeaterFake = Repeater::fake();
+    $noLoQuiso = MotivoDevolucion::query()->where('codigo', 'MD-301')->sole();
 
+    // Sin motivo no se registra.
+    Livewire::test(ViewPedido::class, ['record' => $this->pedido->getRouteKey()])
+        ->callAction('devolucion', data: [
+            'lineas' => [['id' => $this->lineaUn->id, 'un' => 2]],
+        ])
+        ->assertHasActionErrors(['motivo_devolucion_id' => 'required']);
+
+    expect(Devolucion::query()->exists())->toBeFalse();
+
+    // Con el motivo de la lista: siempre se le devuelve el dinero en el acto y la constancia (o la nota) sale a imprimir.
     Livewire::test(ViewPedido::class, ['record' => $this->pedido->getRouteKey()])
         ->assertActionVisible('devolucion')
         ->callAction('devolucion', data: [
-            'tipo'   => TipoDevolucion::Credito->value,
-            'lineas' => [
+            'motivo_devolucion_id' => $noLoQuiso->id,
+            'lineas'               => [
                 ['id' => $this->lineaUn->id, 'un' => 2],
                 ['id' => $this->pedido->items()->where('presentacion_id', $this->cj12->id)->sole()->id],
             ],
-            'motivo' => 'cliente no lo quiso',
+            'nota' => 'cliente no lo quiso',
         ])
         ->assertHasNoActionErrors()
+        ->assertDispatched(ImprimirPedidoAction::EVENTO)
         ->assertNotified();
 
     $undoRepeaterFake();
 
     $devolucion = Devolucion::query()->sole();
 
-    // Con crédito (el campo entrega el enum, no el texto): no queda cambio por entregar. Lo que regresa es dañado.
+    // Crédito: no queda cambio por entregar. Sin marcar ¿A stock?, lo que regresa es pérdida (dañado).
     expect($devolucion->tipo)->toBe(TipoDevolucion::Credito)
+        ->and([$devolucion->motivo_devolucion_id, $devolucion->motivo])->toBe([$noLoQuiso->id, 'MD-301 NO LO QUISO · CLIENTE NO LO QUISO'])
         ->and($devolucion->reposicion()->exists())->toBeFalse()
         ->and($devolucion->items->map(fn (DevolucionItem $item): array => [$item->cantidad, $item->danado])->all())->toBe([[2, true]])
         ->and($devolucion->total)->toBe(23.0)
@@ -240,27 +255,32 @@ test('de una caja se devuelven unidades sueltas: se abonan y cuestan por unidad 
     expect($otra->items->sole()->cantidad)->toBe(1);
 });
 
-test('el formulario dice en qué salió cada producto y la caja se anota en cajas o en unidades sueltas', function (): void {
+test('el formulario dice en qué salió cada producto, la caja se anota en cajas o en unidades sueltas y lo marcado en ¿A stock? regresa a la bodega', function (): void {
     $this->actingAs($this->encargado);
     $undoRepeaterFake = Repeater::fake();
+    $antes = Existencia::de($this->bodega->id, $this->un->id);
 
+    // Ya no se pregunta qué pasó ni qué se le da (2026-12-07): motivo de la lista, la tabla con ¿A stock? y la nota.
     Livewire::test(ViewPedido::class, ['record' => $this->pedido->getRouteKey()])
         ->mountAction('devolucion')
-        ->assertMountedActionModalSee(['¿Qué pasó?', 'Regresó producto dañado', '¿Qué regresó dañado?', 'deje en blanco lo que estaba bien', '¿Qué se le da?', '10 UN', '1 CJ12', 'son 12 UN', 'Nada anotado todavía'])
+        ->assertMountedActionModalSee(['Motivo', '¿Qué regresó o no recibió?', 'marque lo que vuelve a stock', '¿A stock?', '10 UN', '1 CJ12', 'son 12 UN', 'Nada anotado todavía'])
+        ->assertMountedActionModalDontSee(['¿Qué pasó?', 'Lo mismo, en el próximo viaje', '¿Qué se le da?'])
         ->fillForm([
-            'tipo'   => TipoDevolucion::Credito->value,
-            'lineas' => [1 => ['un' => 3]],
+            'motivo_devolucion_id' => MotivoDevolucion::query()->where('codigo', 'MD-202')->sole()->id,
+            'lineas'               => [1 => ['un' => 3, 'stock' => true]],
         ])
-        // Abajo, cuánto va y qué va a pasar; el botón dice qué se registra.
-        ->assertMountedActionModalSee(['1 producto · 3 unidades · L.', 'Se le acredita', 'Registrar devolución'])
+        // Abajo, lo que se le devuelve en efectivo; el botón lo dice.
+        ->assertMountedActionModalSee(['Se le devuelve L.', 'en efectivo', '1 producto · 3 unidades', '1 regresa a stock', 'Registrar y devolver L.'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified();
 
     $undoRepeaterFake();
 
+    // Marcado en ¿A stock?: regresa sueltas a la bodega (no es pérdida).
     expect(Devolucion::query()->sole()->items->map(fn (DevolucionItem $item): array => [$item->presentacion_id, $item->cantidad, $item->danado])->all())
-        ->toBe([[$this->un->id, 3, true]]);
+        ->toBe([[$this->un->id, 3, false]])
+        ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe($antes + 3);
 });
 
 test('la nota de crédito sale como la factura (CAI 07, la factura que modifica, motivo, detalle con ISV y firmas), está en Notas de crédito y se imprime en la misma página', function (): void {

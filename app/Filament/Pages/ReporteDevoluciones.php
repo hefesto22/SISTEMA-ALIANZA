@@ -11,6 +11,7 @@ use App\Exports\ReporteDevolucionesExcel;
 use App\Filament\Support\Acceso;
 use App\Filament\Support\VistaImpresion;
 use App\Models\Bodega;
+use App\Models\MotivoDevolucion;
 use App\Models\Proveedor;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -88,6 +89,7 @@ class ReporteDevoluciones extends Page
             'hasta'        => Periodo::dia(request()->query('hasta')) ?? now()->toDateString(),
             'bodega_id'    => null,
             'proveedor_id' => null,
+            'motivo_id'    => null,
             'ver'          => DevolucionesDelPeriodo::ver(request()->query('ver')),
         ]);
     }
@@ -122,6 +124,12 @@ class ReporteDevoluciones extends Page
                         ->searchable()
                         ->live()
                         ->helperText(fn (Get $get): ?string => filled($get('proveedor_id')) ? null : 'Escoja uno para sacar lo dañado que se le reclama.'),
+                    Select::make('motivo_id')
+                        ->label('Motivo')
+                        ->placeholder('Todos los motivos')
+                        ->options(fn (): array => MotivoDevolucion::todos())
+                        ->searchable()
+                        ->live(),
                     Select::make('bodega_id')
                         ->label('Bodega')
                         ->placeholder('Todas las bodegas')
@@ -171,6 +179,7 @@ class ReporteDevoluciones extends Page
             Periodo::de(DevolucionesDelPeriodo::periodo($this->filtros['periodo'] ?? null), $this->filtros['desde'] ?? null, $this->filtros['hasta'] ?? null),
             AlcanceReporte::bodega($usuario, $this->filtros['bodega_id'] ?? null),
             AlcanceReporte::proveedor($this->filtros['proveedor_id'] ?? null),
+            MotivoDevolucion::deId($this->filtros['motivo_id'] ?? null),
         );
     }
 
@@ -185,7 +194,7 @@ class ReporteDevoluciones extends Page
     }
 
     /**
-     * Para la hoja de imprimir: las fechas ya resueltas, la bodega, el proveedor y lo que se ve.
+     * Para la hoja de imprimir: las fechas ya resueltas, la bodega, el proveedor, el motivo y lo que se ve.
      *
      * @return array<string, int|string>
      */
@@ -198,6 +207,7 @@ class ReporteDevoluciones extends Page
             'hasta'     => $reporte->periodo->hasta->toDateString(),
             'bodega'    => $reporte->bodega?->id,
             'proveedor' => $reporte->proveedor?->id,
+            'motivo'    => $reporte->motivo?->id,
             'ver'       => $this->ver(),
         ], fn (mixed $valor): bool => $valor !== null);
     }

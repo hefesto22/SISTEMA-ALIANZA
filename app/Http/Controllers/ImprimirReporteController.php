@@ -12,6 +12,7 @@ use App\Domain\Reportes\Periodo;
 use App\Domain\Reportes\VentasDelPeriodo;
 use App\Filament\Pages\ReporteDevoluciones;
 use App\Models\DatosFiscales;
+use App\Models\MotivoDevolucion;
 use App\Models\Proveedor;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -115,6 +116,7 @@ class ImprimirReporteController extends Controller
             Periodo::de('otro', $request->string('desde')->toString(), $request->string('hasta')->toString()),
             AlcanceReporte::bodega($usuario, $request->input('bodega')),
             AlcanceReporte::proveedor($request->input('proveedor')),
+            MotivoDevolucion::deId($request->input('motivo')),
         );
         $ver = DevolucionesDelPeriodo::ver($request->input('ver'));
 
@@ -141,6 +143,7 @@ class ImprimirReporteController extends Controller
             Periodo::de('otro', $request->string('desde')->toString(), $request->string('hasta')->toString()),
             AlcanceReporte::bodega($usuario, $request->input('bodega')),
             AlcanceReporte::proveedor($request->input('proveedor')),
+            MotivoDevolucion::deId($request->input('motivo')),
         );
 
         return response()->view('reportes.acta-de-baja', [

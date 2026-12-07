@@ -1,10 +1,12 @@
 {{--
-    Estilo del formulario de devolución o faltante, compacto
+    Estilo del formulario de devolución
     (App\Filament\Resources\Pedidos\Actions\DevolucionAction; diseño aprobado
-    del 2026-12-07): las preguntas con la etiqueta a la izquierda (con su
-    número: 1, 2, 3) y los botones a la derecha; la tabla de productos
+    del 2026-12-07): el motivo y la nota con la etiqueta a la izquierda (con
+    su número: 1, 3); la tabla de productos
     (filament/devoluciones/productos.blade.php) con casillas claras para CJ y
-    UN; y abajo el resumen en un recuadro. Sirve en claro y en oscuro.
+    UN y el interruptor ¿A stock? (verde: regresa; rojo: pérdida); y abajo el
+    resumen en un recuadro (filament/devoluciones/resumen.blade.php). Sirve
+    en claro y en oscuro.
 --}}
 <style>
     /* Preguntas: etiqueta a la izquierda, opciones a la derecha. */
@@ -17,6 +19,9 @@
     .dev-paso { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.25rem; height: 1.25rem; margin-right: 0.5rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 16%, transparent); }
     .dark .dev-paso { color: var(--primary-300); }
     .dev-sin-paso .fi-fo-field-label-content { padding-left: 1.75rem; }
+    @media (min-width: 640px) {
+        .dev-motivo .fi-fo-field-content-col { max-width: 28rem; }
+    }
 
     /* La tabla de productos. */
     .dev-productos { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -28,7 +33,7 @@
 
     .dev-tabla { overflow: hidden; border: 1px solid var(--gray-200); border-radius: 0.75rem; background: #fff; }
     .dark .dev-tabla { border-color: rgb(255 255 255 / 0.1); background: rgb(255 255 255 / 0.02); }
-    .dev-fila { display: grid; grid-template-columns: minmax(0, 1fr) 13rem 5.25rem 5.25rem 6.5rem; gap: 0.75rem; align-items: center; padding: 0.5rem 0.875rem; }
+    .dev-fila { display: grid; grid-template-columns: minmax(0, 1fr) 12rem 4.75rem 4.75rem 7.25rem 6.5rem; gap: 0.75rem; align-items: center; padding: 0.5rem 0.875rem; }
     .dev-fila + .dev-fila { border-top: 1px solid var(--gray-100); }
     .dark .dev-fila + .dev-fila { border-top-color: rgb(255 255 255 / 0.06); }
     .dev-cabeza { padding-block: 0.5rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--gray-500); background: var(--gray-50); }
@@ -62,14 +67,44 @@
     .dark .dev-con-algo .dev-valor { color: #fff; }
     .dev-vacio { padding: 1rem 0.875rem; font-size: 0.875rem; color: var(--gray-500); }
 
+    /* ¿A stock?: interruptor; marcado (verde) regresa, sin marcar (rojo) es pérdida. */
+    .dev-stock { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.8125rem; font-weight: 600; cursor: pointer; user-select: none; }
+    .dev-switch { position: relative; flex: none; width: 2.25rem; height: 1.25rem; margin: 0; border-radius: 999px; background: var(--gray-300); cursor: pointer; appearance: none; -webkit-appearance: none; transition: background 0.15s; }
+    .dark .dev-switch { background: rgb(255 255 255 / 0.15); }
+    .dev-switch::after { position: absolute; top: 2px; left: 2px; width: 1rem; height: 1rem; border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); content: ''; transition: left 0.15s; }
+    .dev-switch:checked, .dark .dev-switch:checked { background: var(--success-600); }
+    .dev-switch:checked::after { left: 1.125rem; }
+    .dev-switch:focus-visible { outline: 2px solid var(--primary-500); outline-offset: 2px; }
+    .dev-stock-si { color: var(--success-600); }
+    .dev-stock-no { color: var(--danger-600); }
+    .dark .dev-stock-si { color: var(--success-400); }
+    .dark .dev-stock-no { color: var(--danger-400); }
+    .dev-switch:checked ~ .dev-stock-no, .dev-switch:not(:checked) ~ .dev-stock-si { display: none; }
+    .dev-stock-vacio { cursor: default; font-weight: 400; color: var(--gray-400); }
+    .dark .dev-stock-vacio { color: var(--gray-600); }
+    .dev-switch-apagado { display: inline-block; width: 2.25rem; height: 1.25rem; border-radius: 999px; background: var(--gray-200); }
+    .dark .dev-switch-apagado { background: rgb(255 255 255 / 0.06); }
+
     /* En pantallas angostas: sin Salió ni Valor en columnas (Salió va debajo del producto). */
     @media (max-width: 639px) {
-        .dev-fila { grid-template-columns: minmax(0, 1fr) 4.25rem 4.25rem; gap: 0.5rem; padding-inline: 0.625rem; }
-        .dev-col-salio, .dev-col-valor { display: none; }
+        .dev-fila { grid-template-columns: minmax(0, 1fr) 3.75rem 3.75rem 2.5rem; gap: 0.5rem; padding-inline: 0.625rem; }
+        .dev-col-salio, .dev-col-valor, .dev-stock-si, .dev-stock-no { display: none; }
         .dev-salio-movil { display: inline; }
     }
 
     /* Abajo, el resumen en un recuadro. */
-    .dev-resumen { padding: 0.75rem 1rem; border: 1px solid var(--gray-200); border-radius: 0.75rem; background: var(--gray-50); font-variant-numeric: tabular-nums; }
+    .dev-resumen { padding: 0.875rem 1rem; border: 1px solid var(--gray-200); border-radius: 0.75rem; background: var(--gray-50); font-variant-numeric: tabular-nums; }
     .dark .dev-resumen { border-color: rgb(255 255 255 / 0.08); background: rgb(255 255 255 / 0.03); }
+    .dev-resumen-fila { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem 1rem; }
+    .dev-resumen-titulo { font-size: 0.9375rem; font-weight: 600; color: var(--gray-950); }
+    .dark .dev-resumen-titulo { color: #fff; }
+    .dev-resumen-sub { margin-top: 0.125rem; font-size: 0.8125rem; color: var(--gray-500); }
+    .dark .dev-resumen-sub { color: var(--gray-400); }
+    .dev-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .dev-chip { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.125rem 0.625rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .dev-chip::before { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: currentColor; content: ''; }
+    .dev-chip-si { color: var(--success-700); background: color-mix(in oklab, var(--success-500) 14%, transparent); }
+    .dev-chip-no { color: var(--danger-700); background: color-mix(in oklab, var(--danger-500) 14%, transparent); }
+    .dark .dev-chip-si { color: var(--success-400); }
+    .dark .dev-chip-no { color: var(--danger-400); }
 </style>

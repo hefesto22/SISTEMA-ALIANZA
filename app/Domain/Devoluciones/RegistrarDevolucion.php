@@ -19,6 +19,7 @@ use App\Models\Carga;
 use App\Models\Configuracion;
 use App\Models\Devolucion;
 use App\Models\DevolucionItem;
+use App\Models\MotivoDevolucion;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Presentacion;
@@ -73,10 +74,11 @@ final class RegistrarDevolucion
      * @param Pedido|null $seLeDebeA en un cambio: el pedido de otro cliente con cuyo producto ya se le dio el cambio (a ese otro se le queda debiendo)
      * @param bool $falto no devolvió: le faltó producto de su factura
      * @param bool $delCamion en un cambio: ya se le dio en el momento con lo que llevaba el camión
+     * @param MotivoDevolucion|null $motivoDevolucion el motivo de la lista (el formulario lo pide desde el 2026-12-07)
      */
-    public function ejecutar(Pedido $pedido, TipoDevolucion $tipo, array $lineas, User $usuario, ?string $motivo = null, ?Pedido $seLeDebeA = null, bool $falto = false, bool $delCamion = false): Devolucion
+    public function ejecutar(Pedido $pedido, TipoDevolucion $tipo, array $lineas, User $usuario, ?string $motivo = null, ?Pedido $seLeDebeA = null, bool $falto = false, bool $delCamion = false, ?MotivoDevolucion $motivoDevolucion = null): Devolucion
     {
-        return DB::transaction(function () use ($pedido, $tipo, $lineas, $usuario, $motivo, $seLeDebeA, $falto, $delCamion): Devolucion {
+        return DB::transaction(function () use ($pedido, $tipo, $lineas, $usuario, $motivo, $seLeDebeA, $falto, $delCamion, $motivoDevolucion): Devolucion {
             $pedido = Pedido::query()->with('cliente')->lockForUpdate()->findOrFail($pedido->id);
 
             if ($pedido->estado !== EstadoPedido::Impreso) {
@@ -113,6 +115,8 @@ final class RegistrarDevolucion
                 'falto'      => $falto,
                 'del_camion' => $delCamion,
                 'motivo'     => $motivo === '' ? null : mb_strtoupper($motivo),
+                // El de la lista (desde el 2026-12-07).
+                'motivo_devolucion_id' => $motivoDevolucion?->id,
             ]);
 
             $this->renglones($devolucion, $filas);

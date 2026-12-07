@@ -28,6 +28,6 @@
                 <li>{{ CambiosDelCamion::texto($fila) }}</li>
             @endforeach
         </ul>
-        <p>Al cliente al que al final le faltó, regístrelo en su factura: Devolución → «Le faltó producto» → «Se le dio a otro cliente en un cambio» (crédito o se le lleva en la próxima carga).</p>
+        <p>Al cliente al que al final le faltó, regístrelo en su factura: Devolución → motivo «MD-203 · SE LE DIO A OTRO CLIENTE» (se le devuelve el dinero; lo dañado es pérdida).</p>
     </div>
 @endif

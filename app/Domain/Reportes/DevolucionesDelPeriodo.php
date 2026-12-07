@@ -7,6 +7,7 @@ namespace App\Domain\Reportes;
 use App\Domain\Cargas\HojaDeCarga;
 use App\Enums\TipoDevolucion;
 use App\Models\Bodega;
+use App\Models\MotivoDevolucion;
 use App\Models\Proveedor;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +58,8 @@ final class DevolucionesDelPeriodo
         public readonly Periodo $periodo,
         public readonly ?Bodega $bodega,
         public readonly ?Proveedor $proveedor = null,
+        // Solo las devoluciones de ese motivo de la lista (desde el 2026-12-07).
+        public readonly ?MotivoDevolucion $motivo = null,
     ) {}
 
     public static function periodo(mixed $clave): string
@@ -91,11 +94,13 @@ final class DevolucionesDelPeriodo
     }
 
     /**
-     * "Todas las bodegas" o "BODEGA COPÁN · Proveedor: MERHONSA".
+     * "Todas las bodegas" o "BODEGA COPÁN · Proveedor: MERHONSA · Motivo: MD-102 · VENCIDO".
      */
     public function alcance(): string
     {
-        return $this->nombreBodega().($this->proveedor === null ? '' : ' · Proveedor: '.$this->proveedor->etiqueta());
+        return $this->nombreBodega()
+            .($this->proveedor === null ? '' : ' · Proveedor: '.$this->proveedor->etiqueta())
+            .($this->motivo === null ? '' : ' · Motivo: '.$this->motivo->etiqueta());
     }
 
     /**
@@ -106,6 +111,7 @@ final class DevolucionesDelPeriodo
         return collect([
             'devoluciones',
             $this->proveedor === null ? null : str($this->proveedor->etiqueta())->slug()->toString(),
+            $this->motivo === null ? null : str($this->motivo->codigo)->slug()->toString(),
             $ver === 'todo' ? null : str(self::VER[$ver])->slug()->toString(),
             $this->bodega === null ? 'todas' : str($this->bodega->codigo)->slug()->toString(),
             $this->periodo->enArchivo(),
@@ -417,6 +423,11 @@ final class DevolucionesDelPeriodo
         if ($this->proveedor !== null) {
             $donde .= ' AND pr.proveedor_id = ?';
             $filtro[] = $this->proveedor->id;
+        }
+
+        if ($this->motivo !== null) {
+            $donde .= ' AND d.motivo_devolucion_id = ?';
+            $filtro[] = $this->motivo->id;
         }
 
         $cte = <<<SQL
