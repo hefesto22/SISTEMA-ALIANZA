@@ -20,15 +20,12 @@ use App\Models\Devolucion;
 use App\Models\Pedido;
 use App\Models\Reposicion;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
+use Filament\Forms\Components\ViewField;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -114,7 +111,7 @@ final class DevolucionAction
                 'pedido '.$record->numero,
             ])))
             ->modalIcon(Heroicon::OutlinedArrowUturnLeft)
-            ->modalWidth(Width::FourExtraLarge)
+            ->modalWidth(Width::FiveExtraLarge)
             ->modalSubmitActionLabel(fn (Action $action): string => self::textoDelBoton($action->getRawData()))
             // Estilo compacto: etiquetas a la izquierda con su número, la tabla y el resumen.
             ->modalContentFooter(fn (): ViewContract => view('filament.devoluciones.formulario'))
@@ -161,51 +158,11 @@ final class DevolucionAction
                     ->visible(fn (Get $get): bool => $get('que') === self::FALTO)
                     ->live(),
 
-                // 2. Lo dañado o lo que le faltó, producto por producto, en cajas y en unidades (como en la factura), con lo que vale.
-                Repeater::make('lineas')
-                    ->label(fn (Get $get): HtmlString => self::paso(2, $get('que') === self::FALTO ? '¿Qué le faltó?' : '¿Qué regresó dañado?'))
-                    ->helperText(fn (Get $get): string => $get('que') === self::FALTO
-                        ? 'Anote solo lo que no recibió; deje en blanco lo demás.'
-                        : 'Anote solo lo que regresó; deje en blanco lo que estaba bien.')
-                    ->compact()
-                    ->table([
-                        TableColumn::make('Producto'),
-                        TableColumn::make('Salió')->width('150px'),
-                        TableColumn::make('CJ')->width('90px'),
-                        TableColumn::make('UN')->width('90px'),
-                        TableColumn::make('Valor')->width('110px')->alignment(Alignment::End),
-                    ])
-                    ->schema([
-                        Hidden::make('id'),
-                        Hidden::make('producto')->dehydrated(false),
-                        Hidden::make('codigo')->dehydrated(false),
-                        Hidden::make('salio')->dehydrated(false),
-                        Hidden::make('puede')->dehydrated(false),
-                        Hidden::make('con_cj')->dehydrated(false),
-                        Hidden::make('con_un')->dehydrated(false),
-                        Hidden::make('contenido')->dehydrated(false),
-                        Hidden::make('neto_cj')->dehydrated(false),
-                        Hidden::make('neto_un')->dehydrated(false),
-                        Hidden::make('gravado')->dehydrated(false),
-                        TextEntry::make('ver_producto')
-                            ->hiddenLabel()
-                            ->state(fn (Get $get): string => (string) $get('producto'))
-                            ->helperText(fn (Get $get): string => (string) $get('codigo'))
-                            ->weight(FontWeight::SemiBold),
-                        TextEntry::make('ver_salio')
-                            ->hiddenLabel()
-                            ->state(fn (Get $get): string => (string) $get('salio'))
-                            ->helperText(fn (Get $get): string => (string) $get('puede')),
-                        self::cantidad('cj', 'con_cj'),
-                        self::cantidad('un', 'con_un'),
-                        TextEntry::make('ver_valor')
-                            ->hiddenLabel()
-                            ->state(fn (Get $get): string => self::valor(self::fila($get)) > 0 ? str_replace(' ', "\u{00A0}", lempiras(self::valor(self::fila($get)))) : '—')
-                            ->alignEnd(),
-                    ])
-                    ->addable(false)
-                    ->deletable(false)
-                    ->reorderable(false),
+                // 2. Lo dañado o lo que le faltó, producto por producto, en cajas y en unidades (como en la factura),
+                // con lo que vale. Tabla propia (filament.devoluciones.productos), como el diseño aprobado.
+                ViewField::make('lineas')
+                    ->hiddenLabel()
+                    ->view('filament.devoluciones.productos'),
 
                 // 3. Qué se le da: una sola decisión.
                 ToggleButtons::make('tipo')
@@ -237,7 +194,7 @@ final class DevolucionAction
                     ->state(fn (Get $get): string => self::resumen($get('lineas')))
                     ->helperText(fn (Get $get): string => self::queVaAPasar($get('lineas'), $get('que') === self::FALTO, self::tipo($get('tipo'))))
                     ->weight(FontWeight::SemiBold)
-                    ->extraAttributes(['class' => 'dev-resumen']),
+                    ->extraEntryWrapperAttributes(['class' => 'dev-resumen']),
             ])
             ->action(function (array $data, Pedido $record, Component $livewire): void {
                 $usuario = Acceso::usuario();
@@ -256,8 +213,8 @@ final class DevolucionAction
                     }
 
                     // CJ: en la presentación de la línea (la caja); UN: unidades sueltas (en una línea en unidades, lo mismo).
-                    $cajas = is_numeric($fila['cj'] ?? null) ? (int) $fila['cj'] : 0;
-                    $unidades = is_numeric($fila['un'] ?? null) ? (int) $fila['un'] : 0;
+                    $cajas = is_numeric($fila['cj'] ?? null) ? max(0, (int) $fila['cj']) : 0;
+                    $unidades = is_numeric($fila['un'] ?? null) ? max(0, (int) $fila['un']) : 0;
 
                     // Lo que regresó o le faltó es pérdida (dañado: en un cambio del camión, lo dañado
                     // del otro cliente regresa con el camión), salvo lo que no se subió: vuelve a la bodega.
@@ -365,29 +322,13 @@ final class DevolucionAction
     }
 
     /**
-     * La fila de la tabla donde está $get (las cantidades y los precios).
-     *
-     * @return array<string, mixed>
-     */
-    private static function fila(Get $get): array
-    {
-        return [
-            'cj'      => $get('cj'),
-            'un'      => $get('un'),
-            'neto_cj' => $get('neto_cj'),
-            'neto_un' => $get('neto_un'),
-            'gravado' => $get('gravado'),
-        ];
-    }
-
-    /**
      * Lo que vale lo anotado en una línea, como lo cobra RegistrarDevolucion:
      * el precio de la caja o de la unidad (con el descuento de la línea),
-     * más el ISV si va gravado.
+     * más el ISV si va gravado. Lo usa la tabla (columna Valor).
      *
      * @param array<string, mixed> $fila
      */
-    private static function valor(array $fila): float
+    public static function valor(array $fila): float
     {
         $tasa = CalculadoraPrecio::tasaIsv();
         $valor = 0.0;
@@ -528,23 +469,5 @@ final class DevolucionAction
         }
 
         return $filas;
-    }
-
-    /**
-     * La cantidad de la línea en cajas (CJ) o en unidades (UN). Si la línea
-     * no se cuenta así (una en unidades no tiene CJ; una caja que no se abre,
-     * UN), la casilla sale apagada con una raya.
-     */
-    private static function cantidad(string $campo, string $aplica): TextInput
-    {
-        return TextInput::make($campo)
-            ->hiddenLabel()
-            ->numeric()
-            ->integer()
-            ->minValue(0)
-            ->extraInputAttributes(['class' => 'dev-numero'])
-            ->live(debounce: 500)
-            ->disabled(fn (Get $get): bool => ! $get($aplica))
-            ->placeholder(fn (Get $get): ?string => $get($aplica) ? null : '—');
     }
 }
