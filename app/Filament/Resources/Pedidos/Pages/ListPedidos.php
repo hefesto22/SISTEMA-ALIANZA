@@ -18,6 +18,7 @@ use App\Enums\FormatoFactura;
 use App\Enums\ModoImpresion;
 use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
+use App\Filament\Resources\Pedidos\Actions\ReimprimirAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
@@ -62,15 +63,17 @@ use Livewire\Attributes\Url;
  *  - Validado: sus hojas (de esos pedidos) e Imprimir las N
  *    (imprimirManifiesto).
  *  - Impreso: cuántas facturas, con qué números y por cuánto, sus hojas
- *    (sublistas y resumen de las facturas) y Liquidar (liquidarManifiesto:
- *    abre su liquidación, un solo cuadre para todo el manifiesto; ya no se
- *    carga el camión en el sistema).
+ *    (sublistas y resumen de las facturas), Reimprimir (reimprimirManifiesto:
+ *    escoger cuáles, con la vista previa; salen como copia) y Liquidar
+ *    (liquidarManifiesto: abre su liquidación, un solo cuadre para todo el
+ *    manifiesto; ya no se carga el camión en el sistema).
  *  - Liquidado: el cuadre de cada uno y sus hojas.
  *
  * En las cuatro, administración y super admin ven además la bitácora del
  * manifiesto (lo que se hizo en él y quién; App\Models\Bitacora).
  *
- * "Uno por uno" vuelve a las tarjetas de cada pedido (?vista=lista).
+ * "Uno por uno" vuelve a las tarjetas de cada pedido (?vista=lista); en
+ * Impreso trae arriba Reimprimir, con las que se ven.
  */
 class ListPedidos extends ListRecords
 {
@@ -113,6 +116,9 @@ class ListPedidos extends ListRecords
     /** @var list<int>|null */
     private ?array $idsPendientes = null;
 
+    /** @var list<int>|null */
+    private ?array $idsImpresos = null;
+
     /** @var array{cuales: string, ordenes: list<array<string, mixed>>, imprime: bool}|null */
     private ?array $ordenes = null;
 
@@ -145,6 +151,13 @@ class ListPedidos extends ListRecords
                     ImprimirPedidoAction::ejecutar($this, $this->idsPorImprimir(), ModoImpresion::Originales, ImprimirPedidoAction::papel($data['papel'] ?? null));
                 })
                 ->visible(fn (): bool => $this->activeTab === EstadoPedido::PorImprimir->value && $this->idsPorImprimir() !== []),
+            // En "Uno por uno" de Impreso: escoger cuáles de las que se ven (con filtros y búsqueda) salen otra vez, como copia.
+            ReimprimirAction::modal(Action::make('reimprimirTodos'), fn (): array => $this->idsImpresos())
+                ->color('primary')
+                ->outlined()
+                ->modalHeading('Reimprimir facturas')
+                ->modalDescription(fn (): string => 'Las que se ven, con los filtros y la búsqueda que tiene puestos · '.$this->facturasImpresas(count($this->idsImpresos())))
+                ->visible(fn (): bool => $this->activeTab === EstadoPedido::Impreso->value && ! $this->esPorManifiesto() && $this->idsImpresos() !== []),
             // En la pestaña Pendiente: todos los que se ven (con filtros y búsqueda), del más viejo al más nuevo.
             ValidarVariosAction::modal(Action::make('validarTodos'))
                 ->label(fn (): string => 'Validar todos ('.count($this->idsPendientes()).')')
@@ -281,6 +294,18 @@ class ListPedidos extends ListRecords
     }
 
     /**
+     * "Reimprimir" de un cuadro de Impreso: escoger cuáles facturas de ese
+     * manifiesto salen otra vez (como copia), viendo cómo van a salir.
+     */
+    public function reimprimirManifiestoAction(): Action
+    {
+        return ReimprimirAction::modal(Action::make('reimprimirManifiesto'), fn (array $arguments): array => $this->impresosDelManifiesto($arguments))
+            ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
+            ->modalHeading(fn (array $arguments): string => $this->tituloDeReimprimir($arguments))
+            ->modalDescription(fn (array $arguments): string => $this->subtituloDelManifiesto($arguments).' · '.$this->facturasImpresas(count($this->impresosDelManifiesto($arguments))));
+    }
+
+    /**
      * "Validar los N" de un cuadro de Pendiente: todos los de ese manifiesto,
      * del más viejo al más nuevo, como si se validara cada uno sin cambiar
      * nada (ValidarVariosAction).
@@ -290,7 +315,7 @@ class ListPedidos extends ListRecords
         return ValidarVariosAction::modal(Action::make('validarManifiesto'))
             ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
             ->modalHeading(fn (array $arguments): string => $this->tituloDeValidar($arguments))
-            ->modalDescription(fn (array $arguments): string => $this->subtituloDeValidar($arguments))
+            ->modalDescription(fn (array $arguments): string => $this->subtituloDelManifiesto($arguments))
             ->schema(fn (array $arguments): array => ValidarVariosAction::schema($this->pendientesDelManifiesto($arguments)))
             ->action(function (array $data, array $arguments): void {
                 ValidarVariosAction::ejecutar($this->pendientesDelManifiesto($arguments), $data);
@@ -542,6 +567,7 @@ class ListPedidos extends ListRecords
         unset($this->cachedTabs);
         $this->idsPorImprimir = null;
         $this->idsPendientes = null;
+        $this->idsImpresos = null;
         $this->ordenes = null;
     }
 
@@ -564,6 +590,7 @@ class ListPedidos extends ListRecords
     public function hojaImpresa(): void
     {
         $this->idsPorImprimir = null;
+        $this->idsImpresos = null;
     }
 
     /**
@@ -781,6 +808,30 @@ class ListPedidos extends ListRecords
     }
 
     /**
+     * Los impresos de la tabla (con filtros y búsqueda), para Reimprimir en
+     * "Uno por uno" de Impreso. La pestaña ya trae solo los que faltan de
+     * liquidar, sin las ventas en bodega que el cliente se llevó.
+     *
+     * @return list<int>
+     */
+    private function idsImpresos(): array
+    {
+        if (! Acceso::puede('Validar:Pedido')) {
+            return $this->idsImpresos = [];
+        }
+
+        return $this->idsImpresos ??= array_values(array_map(
+            intval(...),
+            ($this->getFilteredTableQuery() ?? PedidoResource::getEloquentQuery())
+                ->where('pedidos.estado', EstadoPedido::Impreso)
+                ->reorder()
+                ->orderBy('pedidos.id')
+                ->pluck('pedidos.id')
+                ->all(),
+        ));
+    }
+
+    /**
      * Los pendientes de la tabla (con filtros y búsqueda) que puede validar.
      *
      * @return list<int>
@@ -822,6 +873,34 @@ class ListPedidos extends ListRecords
     }
 
     /**
+     * Los impresos de un cuadro de Impreso (argumento manifiesto), para
+     * reimprimir sus facturas.
+     *
+     * @param array<string, mixed> $arguments
+     *
+     * @return list<int>
+     */
+    private function impresosDelManifiesto(array $arguments): array
+    {
+        $usuario = Acceso::usuario();
+        $manifiesto = $this->manifiesto($arguments);
+
+        if ($usuario === null || $manifiesto === null || ! Acceso::puede('Validar:Pedido')) {
+            return [];
+        }
+
+        return DiasDeFacturacion::idsImpresos($usuario, $manifiesto->id, $this->filtroDeCuadros());
+    }
+
+    /**
+     * "1 factura impresa" o "12 facturas impresas".
+     */
+    private function facturasImpresas(int $cuantas): string
+    {
+        return $cuantas === 1 ? '1 factura impresa' : number_format($cuantas).' facturas impresas';
+    }
+
+    /**
      * "Validar pedidos · MAN-COP-00012".
      *
      * @param array<string, mixed> $arguments
@@ -834,11 +913,23 @@ class ListPedidos extends ListRecords
     }
 
     /**
+     * "Reimprimir facturas · MAN-COP-00012".
+     *
+     * @param array<string, mixed> $arguments
+     */
+    private function tituloDeReimprimir(array $arguments): string
+    {
+        $manifiesto = $this->manifiesto($arguments);
+
+        return 'Reimprimir facturas'.($manifiesto !== null ? ' · '.$manifiesto->codigo : '');
+    }
+
+    /**
      * Debajo del título: "Jueves 26 de noviembre de 2026 · Santa Rosa de Copán".
      *
      * @param array<string, mixed> $arguments
      */
-    private function subtituloDeValidar(array $arguments): string
+    private function subtituloDelManifiesto(array $arguments): string
     {
         $manifiesto = $this->manifiesto($arguments);
 

@@ -36,7 +36,8 @@ use stdClass;
  *    (true): los liquidados (o con facturas ya entregadas en una carga de
  *    antes).
  *  - idsPorImprimir() e idsPendientes(): los pedidos de un cuadro, para
- *    imprimirlos o validarlos de un solo.
+ *    imprimirlos o validarlos de un solo; idsImpresos(), para reimprimir
+ *    sus facturas.
  *
  * Con un FiltroDeCuadros (bodega, ruta o vendedor) los cuadros cuentan solo
  * lo que pasa.
@@ -229,6 +230,27 @@ final class DiasDeFacturacion
     public static function idsPendientes(User $usuario, int $manifiestoId, ?FiltroDeCuadros $filtro = null): array
     {
         return self::ids($usuario, $manifiestoId, EstadoPedido::Pendiente, $filtro ?? new FiltroDeCuadros);
+    }
+
+    /**
+     * Los impresos de un manifiesto, para reimprimir sus facturas
+     * (ReimprimirAction). Como en el cuadro, sin las ventas en bodega que el
+     * cliente se llevó.
+     *
+     * @return list<int>
+     */
+    public static function idsImpresos(User $usuario, int $manifiestoId, ?FiltroDeCuadros $filtro = null): array
+    {
+        return array_values(array_map(
+            intval(...),
+            ($filtro ?? new FiltroDeCuadros)->pedidos(Pedido::query()->visiblePara($usuario))
+                ->where('pedidos.estado', EstadoPedido::Impreso)
+                ->where('pedidos.se_lo_lleva', false)
+                ->where('pedidos.manifiesto_id', $manifiestoId)
+                ->orderBy('pedidos.id')
+                ->pluck('pedidos.id')
+                ->all(),
+        ));
     }
 
     /**

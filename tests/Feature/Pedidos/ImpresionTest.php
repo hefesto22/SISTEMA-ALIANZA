@@ -16,6 +16,7 @@ use App\Enums\ModoImpresion;
 use App\Enums\MotivoCambioPrecio;
 use App\Enums\Rol;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
+use App\Filament\Resources\Pedidos\Actions\ReimprimirAction;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Filament\Resources\Pedidos\Pages\ViewPedido;
 use App\Filament\Resources\Pedidos\PedidoResource;
@@ -667,4 +668,91 @@ test('la factura que sustituye a una anulada va en el manifiesto de su pedido; l
         ->assertSee("Sustituye a <span class=\"numero\">{$anulada->numero}</span>", false)
         ->assertSee('PEDIDO CORREGIDO: NO HABÍA EN BODEGA')
         ->assertSee('Total de la vigente');
+});
+
+test('Reimprimir: del cuadro de Impreso o de "Uno por uno" se escogen las facturas, con la vista previa, y salen como copia', function (): void {
+    $validar = fn (): Pedido => app(ValidarDespacho::class)->ejecutar(pedidoParaImprimir($this->bodega, $this->vendedor, $this->gravado, $this->exento), [], $this->encargado);
+
+    // Ayer una (en el manifiesto de ayer) y hoy tres, todas impresas.
+    $this->travelTo(now()->subDay());
+    $deAyer = $validar();
+    imprimir($deAyer, $this->encargado, ModoImpresion::Originales);
+    $this->travelBack();
+    $uno = $validar();
+    $dos = $validar();
+    $tres = $validar();
+    imprimir([$uno, $dos, $tres], $this->encargado, ModoImpresion::Originales);
+
+    $deHoy = Manifiesto::query()->whereDate('fecha', today())->sole();
+    $numero = fn (Pedido $pedido): string => Factura::query()->where('pedido_id', $pedido->id)->sole()->numero;
+    $impresiones = fn (): array => array_map(fn (Pedido $pedido): int => Factura::query()->where('pedido_id', $pedido->id)->sole()->impresiones, [$deAyer, $uno, $dos, $tres]);
+
+    expect(DiasDeFacturacion::idsImpresos($this->encargado, $deHoy->id))->toBe([$uno->id, $dos->id, $tres->id]);
+
+    $this->actingAs($this->encargado);
+
+    // La vista previa de las marcadas: sus facturas como están, sin emitir ni contar copia.
+    $this->get(route('pedidos.vista-previa-lote', ['ids' => "{$uno->id},{$tres->id}", 'hoja' => FormatoFactura::Carta->value]))
+        ->assertOk()
+        ->assertSeeInOrder([$numero($uno), $numero($tres)])
+        ->assertDontSee($numero($dos));
+
+    expect(Factura::query()->count())->toBe(4)
+        ->and($impresiones())->toBe([1, 1, 1, 1]);
+
+    // El cuadro de hoy trae Reimprimir: sus tres facturas, sin copias y ninguna marcada; la de ayer no.
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->assertSee('Reimprimir')
+        ->mountAction('reimprimirManifiesto', ['manifiesto' => $deHoy->id])
+        ->assertMountedActionModalSee(['Reimprimir facturas · '.$deHoy->codigo, '3 facturas impresas', 'Marque las facturas que quiere volver a imprimir', $numero($uno), $numero($dos), $numero($tres), 'Sin copias'])
+        ->assertMountedActionModalDontSee($numero($deAyer))
+        ->callMountedAction()
+        ->assertHasActionErrors([ReimprimirAction::MARCADOS => ['required']])
+        // La de ayer no es de este manifiesto: no sale aunque llegue marcada.
+        ->setActionData([ReimprimirAction::MARCADOS => [$uno->id, $tres->id, $deAyer->id], ReimprimirAction::PAPEL => FormatoFactura::Carta->value])
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertDispatched(ImprimirPedidoAction::EVENTO, function (string $nombre, array $datos): bool {
+            $url = $datos['url'] ?? null;
+
+            return is_string($url) && str_contains($url, 'hoja=carta');
+        })
+        ->assertNotified('2 facturas enviadas a imprimir');
+
+    expect($impresiones())->toBe([1, 2, 1, 2])
+        ->and([$uno->fresh()?->estado, $tres->fresh()?->estado])->toBe([EstadoPedido::Impreso, EstadoPedido::Impreso])
+        ->and(Factura::query()->count())->toBe(4);
+
+    // Ya dice cuántas copias lleva cada una.
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->mountAction('reimprimirManifiesto', ['manifiesto' => $deHoy->id])
+        ->assertMountedActionModalSee(['1 copia', 'Sin copias']);
+
+    // En "Uno por uno" de Impreso, arriba: las que se ven (las de los dos manifiestos).
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::PorImprimir->value)
+        ->assertActionHidden('reimprimirTodos')
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->assertActionHidden('reimprimirTodos')
+        ->set('vista', 'lista')
+        ->assertActionVisible('reimprimirTodos')
+        ->mountAction('reimprimirTodos')
+        ->assertMountedActionModalSee(['4 facturas impresas', $numero($deAyer), $numero($dos)])
+        ->setActionData([ReimprimirAction::MARCADOS => [$dos->id, $deAyer->id], ReimprimirAction::PAPEL => FormatoFactura::Continuo->value])
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertNotified('2 facturas enviadas a imprimir');
+
+    expect($impresiones())->toBe([2, 2, 2, 2]);
+
+    // El vendedor no reimprime.
+    $this->actingAs($this->vendedor);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->assertActionHidden('reimprimirManifiesto')
+        ->set('vista', 'lista')
+        ->assertActionHidden('reimprimirTodos');
 });

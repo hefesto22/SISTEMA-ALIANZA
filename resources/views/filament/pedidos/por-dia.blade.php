@@ -12,9 +12,11 @@
         vista previa).
       - Impreso (los manifiestos con facturas por liquidar): Ver · Hojas (la
         sublista de productos, la de facturas y el resumen para cuadrar, de
-        las facturas) · Liquidar (abre su liquidación, un
-        solo cuadre; ListPedidos::liquidarManifiestoAction). Si le faltan pedidos
-        por validar o imprimir, lo dice y Liquidar no se puede.
+        las facturas) · Reimprimir (escoger cuáles salen otra vez, como copia,
+        con la vista previa; ListPedidos::reimprimirManifiestoAction) ·
+        Liquidar (abre su liquidación, un solo cuadre;
+        ListPedidos::liquidarManifiestoAction). Si le faltan pedidos por
+        validar o imprimir, lo dice y Liquidar no se puede.
       - Liquidado: lo que se entregó, cómo cuadró · Ver · Hojas · Ver liquidación.
     En las cuatro, las Hojas de administración y super admin traen además la
     bitácora del manifiesto (lo que se hizo en él y quién).
@@ -22,8 +24,8 @@
     pestañas: la bodega (administración), la ruta (en Pendiente y Validado, la
     que el pedido va a llevar al facturar) y el vendedor. Son los selects de
     Filament (x-filament::input.select), con su ícono; el que está puesto se
-    marca. Los cuadros cuentan solo eso, y Ver, Hojas, Imprimir y Validar salen
-    con eso; Liquidar es de todo el manifiesto.
+    marca. Los cuadros cuentan solo eso, y Ver, Hojas, Imprimir, Reimprimir y
+    Validar salen con eso; Liquidar es de todo el manifiesto.
     Por manifiesto la tabla no se dibuja y con ella no salen los modales de las
     acciones: aquí se ponen (x-filament-actions::modals).
     Datos: ListPedidos::datosPorManifiesto().
@@ -293,6 +295,11 @@
                                     </x-filament::button>
                                 @endif
                             </div>
+                            @if ($impresos && ! $liquidados && $imprime && $d->manifiestoId !== null && $d->cuantas > 0)
+                                <x-filament::button size="sm" color="primary" outlined icon="heroicon-o-document-duplicate" wire:click="mountAction('reimprimirManifiesto', {{ $argumentos }})" title="Escoger cuáles facturas salen otra vez (como copia), viendo cómo van a salir">
+                                    Reimprimir
+                                </x-filament::button>
+                            @endif
                             @if ($liquida)
                                 @if ($d->sinImprimir > 0)
                                     <x-filament::button size="sm" icon="heroicon-o-banknotes" :disabled="true" title="Faltan pedidos de este manifiesto por validar o imprimir">
