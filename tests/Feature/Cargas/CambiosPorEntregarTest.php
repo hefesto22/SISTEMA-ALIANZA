@@ -250,20 +250,24 @@ test('liquidar: la orden entregada queda entregada y la que no se entregó pasa 
         ->assertSee(['Órdenes de cambio por entregar', (string) $dos->numero, 'MAN-COP-00002']);
 });
 
-test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al que al final le faltó se le lleva en el próximo viaje: la orden se imprime al registrar, va con el manifiesto, sale en sus hojas y se liquida en pantalla', function (): void {
+test('al que le faltó se le devuelve el dinero en el acto y su nota sale de una vez (sin "próximo viaje"); lo dañado que se cambia lleva su orden: se imprime al registrar, va con el manifiesto, sale en sus hojas y se liquida en pantalla', function (): void {
     $bendicion = pedidoDeCambios($this, 4, 'PULPERIA LA BENDICION');
     $roca = pedidoDeCambios($this, 3, 'PULPERIA LA ROCA');
     $this->actingAs($this->encargado);
     $undoRepeaterFake = Repeater::fake();
 
-    // A la Bendición se le cambió 1 dañada con lo del camión: eso no se registra (ya no se ofrece).
+    // Si regresó dañado se escoge: lo mismo en el próximo viaje o su dinero. Si le faltó, no se escoge:
+    // su dinero, en el acto (2026-12-07, pedido del cliente). "Ya se le cambió del camión" ya no se ofrece.
     Livewire::test(ViewPedido::class, ['record' => $bendicion->getRouteKey()])
         ->mountAction('devolucion')
         ->assertMountedActionModalSee(['Lo mismo, en el próximo viaje', 'Su dinero', 'va con el manifiesto de hoy'])
-        ->assertMountedActionModalDontSee('Ya se le cambió del camión');
+        ->assertMountedActionModalDontSee('Ya se le cambió del camión')
+        ->fillForm(['que' => DevolucionAction::FALTO])
+        ->assertMountedActionModalSee(['Su dinero, en el acto', 'Se le devuelve lo que pagó por lo que no recibió'])
+        ->assertMountedActionModalDontSee(['Se le lleva en el próximo viaje', 'Lo mismo, en el próximo viaje', 'va con el manifiesto de hoy']);
 
-    // A la Roca, al final, le faltó 1 (se le dio a la Bendición): se le lleva en el próximo viaje.
-    // Su orden de cambio se imprime de una vez (así el conductor sabe qué llevarle).
+    // A la Roca, al final, le faltó 1 (se le dio a la Bendición en un cambio): aunque llegue "Cambio",
+    // un faltante es crédito, sin orden de cambio, y su constancia (o nota) se manda a imprimir de una vez.
     Livewire::test(ViewPedido::class, ['record' => $roca->getRouteKey()])
         ->callAction('devolucion', data: [
             'que'    => DevolucionAction::FALTO,
@@ -275,18 +279,31 @@ test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al qu
         ->assertDispatched(ImprimirPedidoAction::EVENTO)
         ->assertNotified();
 
-    $undoRepeaterFake();
-    $cambio = Reposicion::query()->sole();
     $faltante = Devolucion::query()->where('pedido_id', $roca->id)->sole();
-    $manifiesto = Manifiesto::query()->findOrFail($roca->manifiesto_id);
 
     // Lo que se le dio a la Bendición es la pérdida (lo dañado regresó con el camión): queda en el faltante de la Roca.
-    expect([$cambio->cliente_id, $cambio->nota, $faltante->falto, $faltante->items->sole()->faltante, $faltante->items->sole()->danado])->toBe([$roca->cliente_id, "LE FALTÓ EN LA ENTREGA ({$faltante->numero})", true, false, true])
+    expect([$faltante->tipo, $faltante->falto, $faltante->items->sole()->faltante, $faltante->items->sole()->danado, $faltante->reposicion()->exists()])->toBe([TipoDevolucion::Credito, true, false, true, false])
+        ->and($faltante->total)->toBeGreaterThan(0.0)
         ->and($faltante->motivo)->toBe('LE FALTÓ: SE LE DIO A OTRO CLIENTE EN UN CAMBIO')
-        ->and(Devolucion::query()->where('pedido_id', $bendicion->id)->exists())->toBeFalse();
+        ->and(Reposicion::query()->exists())->toBeFalse();
+
+    // La Bendición regresó 1 dañada y se le da lo mismo en el próximo viaje: su orden de cambio
+    // se imprime de una vez (así el conductor sabe qué llevarle).
+    Livewire::test(ViewPedido::class, ['record' => $bendicion->getRouteKey()])
+        ->callAction('devolucion', data: [
+            'tipo'   => TipoDevolucion::Cambio->value,
+            'lineas' => [['id' => $bendicion->items()->sole()->id, 'un' => 1]],
+        ])
+        ->assertHasNoActionErrors()
+        ->assertDispatched(ImprimirPedidoAction::EVENTO)
+        ->assertNotified();
+
+    $undoRepeaterFake();
+    $cambio = Reposicion::query()->sole();
+    $manifiesto = Manifiesto::query()->findOrFail($bendicion->manifiesto_id);
 
     // Ya impresa: va con el manifiesto de hoy y queda en Impreso, por entregar (ahí se reimprime).
-    expect([$cambio->estaImpresa(), $cambio->manifiesto_id])->toBe([true, $manifiesto->id])
+    expect([$cambio->cliente_id, $cambio->estaImpresa(), $cambio->manifiesto_id])->toBe([$bendicion->cliente_id, true, $manifiesto->id])
         ->and(OrdenesDeCambio::de($this->encargado, OrdenesDeCambio::POR_IMPRIMIR)->exists())->toBeFalse();
 
     Livewire::test(ListPedidos::class)
@@ -300,11 +317,11 @@ test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al qu
         ->assertOk()
         ->assertSee('ORDEN DE CAMBIO')
         ->assertSee((string) $cambio->numero)
-        ->assertSee('PULPERIA LA ROCA')
+        ->assertSee('PULPERIA LA BENDICION')
         ->assertSee(['Va con el manifiesto', $manifiesto->codigo])
         ->assertSee('Recibió conforme');
 
-    // Liquidar el manifiesto desde Impreso: la orden va en la liquidación.
+    // Liquidar el manifiesto desde Impreso: la orden va en la liquidación y el faltante se descuenta.
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
         ->assertSee('Órdenes de cambio')
@@ -312,19 +329,19 @@ test('en la ruta, a uno se le cambia con lo del camión (no se registra) y al qu
         ->assertRedirect();
 
     $carga = Carga::query()->where('manifiesto_id', $manifiesto->id)->sole();
+    $cuenta = CuentaCarga::de($carga, [], 0.0, [], []);
 
-    expect([$carga->renglones()->count(), $carga->cambios()->sole()->reposicion_id])->toBe([2, $cambio->id]);
+    expect([$carga->renglones()->count(), $carga->cambios()->sole()->reposicion_id, $cuenta['devuelto']])->toBe([2, $cambio->id, $faltante->total]);
 
     Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
         ->assertOk()
-        ->assertSee('Órdenes de cambio que van')
-        ->assertSee('LE FALTÓ EN LA ENTREGA');
+        ->assertSee('Órdenes de cambio que van');
 
     Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()])
         ->assertOk()
         ->assertSee('Órdenes de cambio que iban')
-        ->assertSee('PULPERIA LA ROCA')
-        ->set('data.efectivo', $carga->total_carga)
+        ->assertSee('PULPERIA LA BENDICION')
+        ->set('data.efectivo', $cuenta['debe_traer'])
         ->call('liquidar')
         ->assertHasNoFormErrors()
         ->assertRedirect(CargaResource::getUrl('view', ['record' => $carga]));

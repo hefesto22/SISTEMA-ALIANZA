@@ -11,6 +11,8 @@
     @media (min-width: 640px) {
         .dev-campo.fi-fo-field-has-inline-label { grid-template-columns: 10.5rem minmax(0, 1fr); column-gap: 1rem; }
         .dev-campo.fi-fo-field-has-inline-label .fi-fo-field-content-col { grid-column: auto; }
+        .dev-campo.fi-in-entry-has-inline-label { grid-template-columns: 10.5rem minmax(0, 1fr); column-gap: 1rem; }
+        .dev-campo.fi-in-entry-has-inline-label .fi-in-entry-content-col { grid-column: auto; }
     }
     .dev-paso { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.25rem; height: 1.25rem; margin-right: 0.5rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 16%, transparent); }
     .dark .dev-paso { color: var(--primary-300); }

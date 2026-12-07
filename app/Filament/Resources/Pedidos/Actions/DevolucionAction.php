@@ -10,6 +10,7 @@ use App\Domain\Devoluciones\RegistrarDevolucion;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Enums\EstadoPedido;
+use App\Enums\FormatoFactura;
 use App\Enums\TipoDevolucion;
 use App\Filament\Resources\Devoluciones\Actions\ImprimirDevolucionAction;
 use App\Filament\Support\Acceso;
@@ -42,8 +43,11 @@ use Livewire\Component;
  *     subió, vuelve a la bodega). Lo que no se anota estaba bien.
  *  2. Qué regresó dañado o qué le faltó, producto por producto, en CJ (la
  *     presentación de la línea) y UN (unidades sueltas), como la factura.
- *  3. Qué se le da: lo mismo en el próximo viaje (orden de cambio) o su
- *     dinero (crédito, con nota de crédito si está encendida).
+ *  3. Qué se le da: si regresó dañado, lo mismo en el próximo viaje
+ *     (orden de cambio) o su dinero (crédito, con nota de crédito si está
+ *     encendida). Si le faltó, no se escoge: su dinero en el acto, y la nota
+ *     de crédito (o la constancia) se manda a imprimir de una vez (pedido
+ *     del cliente del 2026-12-07).
  *
  * En la ruta el conductor va sacando producto y entrega completo a los
  * primeros; si a uno le cambió producto dañado con lo del camión, eso no se
@@ -60,8 +64,8 @@ use Livewire\Component;
  *
  * Diseño compacto (2026-12-07, pedido del cliente: "más compacto, sencillo
  * e intuitivo"): los tres pasos numerados, cada pregunta como botones
- * seguidos con una sola línea que explica lo escogido; la tabla compacta
- * con lo que vale lo que se anota (como lo cobra RegistrarDevolucion); y
+ * seguidos con una sola línea que explica lo escogido; la tabla de
+ * productos (vista propia) con lo que vale lo que se anota (como lo cobra RegistrarDevolucion); y
  * abajo el resumen ("1 producto · 2 unidades · L. 24.18" y qué va a pasar).
  * El botón dice "Registrar faltante" o "Registrar devolución".
  *
@@ -164,11 +168,11 @@ final class DevolucionAction
                     ->hiddenLabel()
                     ->view('filament.devoluciones.productos'),
 
-                // 3. Qué se le da: una sola decisión.
+                // 3. Qué se le da. Si regresó dañado: lo mismo en el próximo viaje o su dinero.
                 ToggleButtons::make('tipo')
                     ->label(self::paso(3, '¿Qué se le da?'))
-                    ->options(fn (Get $get): array => [
-                        TipoDevolucion::Cambio->value  => $get('que') === self::FALTO ? 'Se le lleva en el próximo viaje' : 'Lo mismo, en el próximo viaje',
+                    ->options([
+                        TipoDevolucion::Cambio->value  => 'Lo mismo, en el próximo viaje',
                         TipoDevolucion::Credito->value => 'Su dinero',
                     ])
                     ->grouped()
@@ -179,7 +183,21 @@ final class DevolucionAction
                     ->extraFieldWrapperAttributes(['class' => 'dev-campo'])
                     ->markAsRequired(false)
                     ->required()
+                    ->visible(fn (Get $get): bool => $get('que') !== self::FALTO)
                     ->live(),
+                // Si le faltó no se escoge (pedido del cliente del 2026-12-07): se le devuelve el dinero en el acto
+                // y sale directo la nota de crédito; nada de "se le lleva en el próximo viaje".
+                TextEntry::make('se_le_da')
+                    ->label(self::paso(3, '¿Qué se le da?'))
+                    ->inlineLabel()
+                    ->state('Su dinero, en el acto')
+                    ->badge()
+                    ->color('primary')
+                    ->helperText(fn (): string => Configuracion::actual()->notas_credito
+                        ? 'Se le devuelve lo que pagó por lo que no recibió: sale la nota de crédito.'
+                        : 'Se le devuelve lo que pagó por lo que no recibió (crédito interno).')
+                    ->extraEntryWrapperAttributes(['class' => 'dev-campo'])
+                    ->visible(fn (Get $get): bool => $get('que') === self::FALTO),
 
                 TextInput::make('motivo')
                     ->label('Motivo')
@@ -192,7 +210,7 @@ final class DevolucionAction
                 TextEntry::make('resumen')
                     ->hiddenLabel()
                     ->state(fn (Get $get): string => self::resumen($get('lineas')))
-                    ->helperText(fn (Get $get): string => self::queVaAPasar($get('lineas'), $get('que') === self::FALTO, self::tipo($get('tipo'))))
+                    ->helperText(fn (Get $get): string => self::queVaAPasar($get('lineas'), $get('que') === self::FALTO, self::seLeDa($get('que'), $get('tipo'))))
                     ->weight(FontWeight::SemiBold)
                     ->extraEntryWrapperAttributes(['class' => 'dev-resumen']),
             ])
@@ -223,7 +241,7 @@ final class DevolucionAction
                         : ['danadas' => $cajas, 'danadas_un' => $unidades];
                 }
 
-                $tipo = self::tipo($data['tipo'] ?? null);
+                $tipo = self::seLeDa($data['que'] ?? null, $data['tipo'] ?? null);
                 $motivo = trim(is_string($data['motivo'] ?? null) ? $data['motivo'] : '');
 
                 try {
@@ -256,11 +274,18 @@ final class DevolucionAction
                     }
                 }
 
+                // Un faltante es dinero en el acto: su nota de crédito (o la constancia) sale de una vez.
+                if ($falto) {
+                    $livewire->dispatch(ImprimirPedidoAction::EVENTO, url: ImprimirDevolucionAction::url($devolucion->id, FormatoFactura::para(null, $devolucion->bodega)));
+                }
+
+                $aImprimir = $falto ? ' Enviada a imprimir.' : '';
+
                 Notification::make()
                     ->title(($falto ? 'Faltante ' : 'Devolución ').$devolucion->numero.' registrada')
                     ->body(match (true) {
-                        $devolucion->conNota()                                => "Nota de crédito N° {$devolucion->nota_numero} por ".lempiras($devolucion->total).'.',
-                        $devolucion->tipo === TipoDevolucion::Credito         => 'Crédito interno por '.lempiras($devolucion->total).'.',
+                        $devolucion->conNota()                                => "Nota de crédito N° {$devolucion->nota_numero} por ".lempiras($devolucion->total).'.'.$aImprimir,
+                        $devolucion->tipo === TipoDevolucion::Credito         => 'Crédito interno por '.lempiras($devolucion->total).'.'.$aImprimir,
                         $orden instanceof Reposicion && $sinImprimir !== null => "La orden de cambio {$orden->numero} no se imprimió: {$sinImprimir} Imprímala en Pedidos → Validado cuando haya.",
                         $orden instanceof Reposicion                          => "Orden de cambio {$orden->numero}".($falto ? ' con lo que le faltó' : '').' enviada a imprimir. Va con el manifiesto '.($orden->manifiesto === null ? 'de hoy' : $orden->manifiesto->codigo).' (sale en sus hojas); el cliente firma al recibir.',
                         default                                               => 'Registrada.',
@@ -311,6 +336,16 @@ final class DevolucionAction
         }
 
         return TipoDevolucion::tryFrom(is_string($valor) ? $valor : '') ?? TipoDevolucion::Cambio;
+    }
+
+    /**
+     * Qué se le da: si le faltó, siempre su dinero en el acto (crédito: nota
+     * de crédito o crédito interno; pedido del cliente del 2026-12-07); si
+     * regresó dañado, lo que se escogió.
+     */
+    private static function seLeDa(mixed $que, mixed $tipo): TipoDevolucion
+    {
+        return $que === self::FALTO ? TipoDevolucion::Credito : self::tipo($tipo);
     }
 
     /**
