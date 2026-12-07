@@ -10,10 +10,12 @@
         casilla marca si se valida; al que se le quita la marca se le baja el
         color y dice "Queda pendiente". Al tocar el resto de la fila se abre su
         detalle (uno a la vez): cada producto con lo que pidió, lo que sale
-        (− / +, No hay), el precio, el subtotal y lo que hay en la bodega, y
-        los regalos. Si se baja algo, el pedido dice "Con cambios" y su total
-        baja (el precio de la unidad con ISV y descuento; los regalos y los
-        descuentos se vuelven a calcular al validar).
+        (− / +, No hay; puede ser menos o más de lo pedido), el precio, el
+        subtotal y lo que hay en la bodega, y los regalos. Si se cambia algo,
+        el pedido dice "Con cambios" y su total cambia (el precio de la unidad
+        con ISV y descuento; los regalos y los descuentos se vuelven a calcular
+        al validar). Lo de menos baja la venta de la comisión del vendedor; lo
+        de más se le cobra al cliente pero no cuenta para la comisión.
     Todo se cuenta aquí (Alpine), sin ir al servidor: lo marcado (el estado de
     este campo) y lo que se bajó (el campo oculto "cambios": [pedido => [línea
     => cuánto sale]]) se mandan al darle Validar, con entangle. El botón
@@ -98,6 +100,8 @@
         .vv-producto small { font-size: 0.75rem; color: var(--vv-tenue); }
         .vv-falta { color: var(--warning-700); font-weight: 600; }
         .dark .vv-falta { color: var(--warning-300); }
+        .vv-demas { color: var(--info-700); font-weight: 600; }
+        .dark .vv-demas { color: var(--info-300); }
         .vv-centro { text-align: center; font-variant-numeric: tabular-nums; }
         .vv-derecha { text-align: right; font-variant-numeric: tabular-nums; }
         .vv-contador { display: flex; align-items: center; justify-content: center; gap: 0.35rem; }
@@ -106,6 +110,8 @@
         .vv-contador strong { min-width: 1.75rem; text-align: center; font-variant-numeric: tabular-nums; }
         .vv-contador strong.menos { color: var(--warning-600); }
         .dark .vv-contador strong.menos { color: var(--warning-300); }
+        .vv-contador strong.mas { color: var(--info-600); }
+        .dark .vv-contador strong.mas { color: var(--info-300); }
         .vv-nohay { height: 1.9rem; padding: 0 0.5rem; border-radius: 0.5rem; border: 1px solid color-mix(in oklab, var(--warning-500) 40%, transparent); background: transparent; color: var(--warning-700); font-size: 0.75rem; font-weight: 600; cursor: pointer; }
         .dark .vv-nohay { color: var(--warning-300); }
         .vv-nohay:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -185,16 +191,17 @@
 
                 return c && ! Array.isArray(c) && typeof c === 'object' ? c : {}
             },
+            maximo: 99999,
             sale(p, l) {
                 const n = this.mapa()[p.id]?.[l.id]
 
-                return n === undefined || n === null ? l.pide : Math.max(0, Math.min(l.pide, Number(n)))
+                return n === undefined || n === null ? l.pide : Math.max(0, Math.min(this.maximo, Number(n)))
             },
             poner(p, l, n) {
                 const todo = JSON.parse(JSON.stringify(this.mapa()))
                 const del = todo[p.id] ?? {}
 
-                n = Math.max(0, Math.min(l.pide, n))
+                n = Math.max(0, Math.min(this.maximo, n))
 
                 if (n === l.pide) {
                     delete del[l.id]
@@ -218,6 +225,12 @@
             },
             conCambios(p) {
                 return p.lineas.some((l) => this.sale(p, l) !== l.pide)
+            },
+            conMenos(p) {
+                return p.lineas.some((l) => this.sale(p, l) < l.pide)
+            },
+            conMas(p) {
+                return p.lineas.some((l) => this.sale(p, l) > l.pide)
             },
             totalDe(p) {
                 return Math.max(0, p.lineas.reduce((t, l) => t - (l.pide - this.sale(p, l)) * l.unitario, p.total))
@@ -250,7 +263,7 @@
         x-effect="const s = Alpine.store('validarPedidos'); if (s) { s.boton = boton; s.vacio = elegidos.length === 0 }"
     >
         <p class="vv-texto">
-            Marque los pedidos que ya están alistados. <strong>Toque un pedido</strong> para ver sus productos, precios y cantidades, y bajar lo que no encontró en la bodega. Los que no marque se quedan en <strong>Pendiente</strong>.
+            Marque los pedidos que ya están alistados. <strong>Toque un pedido</strong> para ver sus productos, precios y cantidades, y cambiar lo que sale: menos si no lo encontró, más si el cliente pidió más. Los que no marque se quedan en <strong>Pendiente</strong>.
         </p>
 
         <div class="vv-cuadros">
@@ -384,16 +397,17 @@
                                             <span class="vv-corta"><b x-text="l.producto"></b> <span class="vv-sigla" x-text="l.sigla"></span></span>
                                             <small>
                                                 <span x-show="l.hay !== null" x-text="'Hay en bodega: ' + l.hay"></span>
-                                                <span x-show="l.hay !== null && sale(p, l) < l.pide"> · </span>
+                                                <span x-show="l.hay !== null && sale(p, l) !== l.pide"> · </span>
                                                 <span class="vv-falta" x-show="sale(p, l) < l.pide" x-text="'faltan ' + (l.pide - sale(p, l))"></span>
+                                                <span class="vv-demas" x-show="sale(p, l) > l.pide" x-text="'+' + (sale(p, l) - l.pide) + ' de más'"></span>
                                                 <span class="vv-celular" x-text="'Pidió ' + l.pide + ' · ' + lempiras(l.unitario) + ' c/u'"></span>
                                             </small>
                                         </span>
                                         <span class="vv-centro vv-solo-ancho" x-text="l.pide"></span>
                                         <span class="vv-contador">
                                             <button type="button" x-on:click="poner(p, l, sale(p, l) - 1)" x-bind:disabled="sale(p, l) === 0" x-bind:aria-label="'Uno menos de ' + l.producto">−</button>
-                                            <strong x-bind:class="{ 'menos': sale(p, l) < l.pide }" x-text="sale(p, l)"></strong>
-                                            <button type="button" x-on:click="poner(p, l, sale(p, l) + 1)" x-bind:disabled="sale(p, l) >= l.pide" x-bind:aria-label="'Uno más de ' + l.producto">+</button>
+                                            <strong x-bind:class="{ 'menos': sale(p, l) < l.pide, 'mas': sale(p, l) > l.pide }" x-text="sale(p, l)"></strong>
+                                            <button type="button" x-on:click="poner(p, l, sale(p, l) + 1)" x-bind:disabled="sale(p, l) >= maximo" x-bind:aria-label="'Uno más de ' + l.producto">+</button>
                                         </span>
                                         <span class="vv-derecha vv-solo-ancho" x-text="lempiras(l.unitario)"></span>
                                         <span class="vv-derecha" style="font-weight: 600" x-text="lempiras(sale(p, l) * l.unitario)"></span>
@@ -413,6 +427,8 @@
                                 <div class="vv-cierre">
                                     <div>
                                         Este pedido sale por <strong x-text="lempiras(totalDe(p))"></strong><span x-show="conCambios(p)" x-text="' · pidió ' + lempiras(p.total)"></span>
+                                        <small x-show="conMenos(p)">Lo que se bajó se le resta al vendedor de la venta para su comisión.</small>
+                                        <small x-show="conMas(p)">Lo de más se le cobra al cliente, pero no cuenta para la comisión del vendedor.</small>
                                         <small x-show="conCambios(p)">Los regalos y los descuentos se vuelven a calcular al validar.</small>
                                     </div>
                                     <div>

@@ -21,9 +21,11 @@ use Illuminate\Database\Eloquent\Collection;
  *
  *  - Sale todo lo pedido (si las sueltas no alcanzan, se abren solas las
  *    cajas que sobran) y queda Por imprimir.
- *  - Lo que bodega bajó en un pedido ($cambios, desde el detalle de cada
- *    pedido en el modal): de esa línea sale eso (nunca más de lo pedido) y
- *    el pedido va en "incompletos". Si a uno no le queda nada, queda
+ *  - Lo que bodega cambió en un pedido ($cambios, desde el detalle de cada
+ *    pedido en el modal): de esa línea sale eso, menos o más de lo pedido.
+ *    Con algo de menos va en "incompletos"; solo con más, en "conMas" (lo
+ *    de más se le cobra al cliente pero no cuenta para la comisión del
+ *    vendedor, ComisionesDelPeriodo). Si a uno no le queda nada, queda
  *    pendiente.
  *  - Lo que no se encontró en la bodega al sacarlo ($faltaron): de esa
  *    presentación se reparte lo que sí se encontró (lo que se cobra menos lo
@@ -55,6 +57,7 @@ final class ValidarVarios
     {
         $validados = [];
         $incompletos = [];
+        $conMas = [];
         $pendientes = [];
 
         $pedidos = Pedido::query()
@@ -88,8 +91,10 @@ final class ValidarVarios
             try {
                 $validados[] = $this->validar->ejecutar($pedido, $sale === $pidio ? [] : $sale, $usuario);
 
-                if ($sale !== $pidio) {
+                if (self::faltaAlgo($sale, $pidio)) {
                     $incompletos[] = $numero;
+                } elseif ($sale !== $pidio) {
+                    $conMas[] = $numero;
                 }
 
                 if (isset($quedan[$bodega])) {
@@ -125,7 +130,7 @@ final class ValidarVarios
             }
         }
 
-        return new PedidosValidados($validados, $incompletos, $pendientes);
+        return new PedidosValidados($validados, $incompletos, $pendientes, $conMas);
     }
 
     /**
@@ -197,8 +202,9 @@ final class ValidarVarios
     }
 
     /**
-     * Lo que bodega bajó en el detalle del pedido: de esa línea sale eso, de
-     * 0 a lo que ya iba a salir. Las líneas que no son del pedido se saltan.
+     * Lo que bodega cambió en el detalle del pedido: de esa línea sale eso,
+     * de 0 a AjustarLineas::MAXIMO (puede ser más de lo pedido). Las líneas
+     * que no son del pedido se saltan.
      *
      * @param array<int, int> $sale [línea => sale]
      * @param array<int, int> $cambios [línea => cuánto sale]
@@ -209,11 +215,28 @@ final class ValidarVarios
     {
         foreach ($cambios as $linea => $cuanto) {
             if (array_key_exists($linea, $sale)) {
-                $sale[$linea] = max(0, min($sale[$linea], $cuanto));
+                $sale[$linea] = max(0, min($cuanto, AjustarLineas::MAXIMO));
             }
         }
 
         return $sale;
+    }
+
+    /**
+     * De alguna línea sale menos de lo pedido.
+     *
+     * @param array<int, int> $sale [línea => sale]
+     * @param array<int, int> $pidio [línea => lo pedido]
+     */
+    private static function faltaAlgo(array $sale, array $pidio): bool
+    {
+        foreach ($pidio as $linea => $cuanto) {
+            if (($sale[$linea] ?? $cuanto) < $cuanto) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

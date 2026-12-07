@@ -102,10 +102,12 @@ function vendedorDeComision(string $nombre, string $codigo, Bodega $bodega): Use
 
 /**
  * Pedido del vendedor, despachado e impreso (con su factura): [[producto, unidades], …].
+ * $salen: lo que bodega mandó de una línea, si no es lo pedido [índice de la línea => unidades].
  *
  * @param list<array{0: Producto, 1: int}> $lineas
+ * @param array<int, int> $salen
  */
-function facturaDeComision(object $t, User $vendedor, array $lineas, ?Cliente $cliente = null): Pedido
+function facturaDeComision(object $t, User $vendedor, array $lineas, ?Cliente $cliente = null, array $salen = []): Pedido
 {
     $pedido = Pedido::query()->create([
         'bodega_id'   => $vendedor->bodega_id,
@@ -114,12 +116,18 @@ function facturaDeComision(object $t, User $vendedor, array $lineas, ?Cliente $c
         'fecha'       => now(),
     ]);
 
-    foreach ($lineas as [$producto, $cantidad]) {
-        $pedido->items()->create(['producto_id' => $producto->id, 'presentacion_id' => presentacion($producto)->id, 'cantidad' => $cantidad]);
+    $despachado = [];
+
+    foreach ($lineas as $i => [$producto, $cantidad]) {
+        $linea = $pedido->items()->create(['producto_id' => $producto->id, 'presentacion_id' => presentacion($producto)->id, 'cantidad' => $cantidad]);
+
+        if (isset($salen[$i])) {
+            $despachado[$linea->id] = $salen[$i];
+        }
     }
 
     app(RecalcularPedido::class)->ejecutar($pedido);
-    $pedido = app(ValidarDespacho::class)->ejecutar($pedido, [], $t->admin);
+    $pedido = app(ValidarDespacho::class)->ejecutar($pedido, $despachado, $t->admin);
     imprimir($pedido, $t->admin, ModoImpresion::Originales);
 
     return $pedido->fresh() ?? $pedido;
@@ -177,6 +185,19 @@ test('se cuenta la venta sin ISV y el % del escalón alcanzado se paga sobre tod
         ->and(comisionDe($periodo, $this->carla)->comision())->toBe(0.0)
         // Solo Copán.
         ->and(array_map(fn (ResumenVendedor $v): string => (string) $v->codigo, (new ComisionesDelPeriodo($periodo, $this->copan->id))->vendedores()))->toBe(['V01', 'V02']);
+});
+
+test('lo que bodega manda de más no cuenta para la comisión y lo que manda de menos baja la venta', function (): void {
+    // ANA pidió 10 jabones y 4 arroces; bodega mandó 12 jabones (2 de más) y 3 arroces (1 de menos).
+    $pedido = facturaDeComision($this, $this->ana, [[$this->jabon, 10], [$this->arroz, 4]], salen: [0 => 12, 1 => 3]);
+    $ana = comisionDe(PeriodoComision::actual(), $this->ana);
+
+    // Al cliente se le cobra lo que salió (12 × 100 + 3 × 50); al vendedor le cuentan 10 jabones y 3 arroces.
+    expect($pedido->subtotal)->toBe(1350.0)
+        ->and($ana->ventaTotal)->toBe(1150.0)
+        ->and($ana->filas[0]->base)->toBe(1000.0)
+        ->and($ana->filas[0]->porcentaje)->toBe(2.0)
+        ->and($ana->filas[0]->comision)->toBe(20.0);
 });
 
 test('un vendedor puede tener su propia escala; el encargado solo se la pone a los de su bodega', function (): void {

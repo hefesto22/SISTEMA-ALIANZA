@@ -258,7 +258,7 @@ test('lo que faltó de un producto se reparte: a los primeros les sale completo 
         ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(1);
 });
 
-test('en el detalle de un pedido se baja lo que no se encontró: sale eso y va en los que no van completos', function (): void {
+test('en el detalle de un pedido se cambia lo que sale: con menos va en los que no van completos y con más, en los que llevan más', function (): void {
     $uno = pendienteParaValidar($this, [[$this->un->id, 2]], today()->toDateString());
     $dos = pendienteParaValidar($this, [[$this->cj12->id, 1], [$this->un->id, 3]], today()->toDateString());
     $lineaUn = $dos->items()->where('presentacion_id', $this->un->id)->sole();
@@ -279,7 +279,7 @@ test('en el detalle de un pedido se baja lo que no se encontró: sale eso y va e
         ->and(despachadoDe($dos))->toBe([1, 1])
         ->and([Existencia::de($this->bodega->id, $this->un->id), Existencia::de($this->bodega->id, $this->cj12->id)])->toBe([9, 2]);
 
-    // Todo en 0: queda pendiente. Lo que no es de ese pedido o pasa de lo pedido no cuenta.
+    // Todo en 0: queda pendiente. Lo que no es de ese pedido no cuenta; más de lo pedido sí sale.
     $tres = pendienteParaValidar($this, [[$this->un->id, 2]], today()->toDateString());
     $cuatro = pendienteParaValidar($this, [[$this->un->id, 1]], today()->toDateString());
     $deTres = $tres->items()->sole();
@@ -292,7 +292,10 @@ test('en el detalle de un pedido se baja lo que no se encontró: sale eso y va e
 
     expect($resultado->ids())->toBe([$cuatro->id])
         ->and($resultado->pendientes)->toBe([(string) $tres->numero => 'No se encontró nada de lo que pidió.'])
-        ->and(despachadoDe($cuatro))->toBe([1]);
+        ->and($resultado->incompletos)->toBe([])
+        ->and($resultado->conMas)->toBe([(string) $cuatro->numero])
+        ->and(despachadoDe($cuatro))->toBe([5])
+        ->and($deCuatro->fresh()?->cantidad)->toBe(1);
 
     // Lo que llega del modal: lo que no se entiende se salta.
     expect(ValidarVariosAction::cambios([ValidarVariosAction::CAMBIOS => ['x' => [1 => 1], 7 => 'no', 8 => [9 => '2', 'y' => 1, 10 => -1]]]))

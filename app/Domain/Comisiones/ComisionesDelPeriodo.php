@@ -27,7 +27,11 @@ use stdClass;
  * Es venta lo FACTURADO: las facturas vigentes con fecha del periodo. Un
  * pedido corregido después de impreso anula su factura y saca otra: cuenta
  * la nueva, en su fecha. Las ventas en bodega (mayoreo, Pedido::en_bodega)
- * no cuentan.
+ * no cuentan. Lo que bodega mandó de menos no se factura, así que baja la
+ * venta; lo que mandó de MÁS de lo que el vendedor pidió (cantidad
+ * despachada > pedida, o un producto que bodega agregó) se le cobra al
+ * cliente pero no cuenta para la comisión: de esa línea cuenta solo la
+ * parte de lo pedido.
  *
  * Abierto, se calcula al momento ("así va"). Cerrado (ComisionPeriodo), se
  * lee lo que se pagó y ya no cambia. Al cerrar el siguiente entran también:
@@ -263,7 +267,11 @@ final class ComisionesDelPeriodo
         /** @var list<stdClass> $ventas */
         $ventas = DB::select(<<<SQL
             SELECT fa.id AS factura_id, p.vendedor_id, CASE WHEN g.activo THEN g.id END AS grupo_id,
-                fa.fecha_emision < ? AS rezagada, ROUND(SUM(i.subtotal - i.descuento), 2) AS neta
+                fa.fecha_emision < ? AS rezagada,
+                ROUND(SUM(CASE
+                    WHEN i.cantidad_despachada > i.cantidad THEN (i.subtotal - i.descuento) * i.cantidad / i.cantidad_despachada
+                    ELSE i.subtotal - i.descuento
+                END), 2) AS neta
             FROM facturas fa
             JOIN pedidos p ON p.id = fa.pedido_id
             JOIN pedido_items i ON i.pedido_id = fa.pedido_id

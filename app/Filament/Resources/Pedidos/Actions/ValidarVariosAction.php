@@ -42,8 +42,10 @@ use Livewire\Component as Livewire;
  * productos y cuánto), todos marcados de entrada: el que se desmarca se
  * queda pendiente. Al tocar uno se abre su detalle: cada producto con lo que
  * pidió, lo que sale, el precio, el subtotal y lo que hay en la bodega; ahí
- * se baja lo que no se encontró (− / + o No hay) y el pedido va "Con
- * cambios". Arriba dice cuántos van, por cuánto y cuántos van con cambios,
+ * se baja lo que no se encontró o se sube lo que el cliente pidió de más
+ * (− / + o No hay) y el pedido va "Con cambios". Lo de menos baja la venta
+ * de la comisión del vendedor; lo de más se le cobra al cliente pero no
+ * cuenta para la comisión (ComisionesDelPeriodo). Arriba dice cuántos van, por cuánto y cuántos van con cambios,
  * y el botón "Validar 8 pedidos · L. …". Dice qué no alcanza para todos y,
  * con "controlar existencias", qué hacer con el pedido al que no le
  * alcanza: mandar lo que hay (como trae de entrada el Validar de cada uno)
@@ -218,7 +220,11 @@ final class ValidarVariosAction
         }
 
         if ($resultado->incompletos !== []) {
-            $partes[] = 'No van completos ('.count($resultado->incompletos).', salió lo que había): '.self::nombrar($resultado->incompletos, ', ').'.';
+            $partes[] = 'No van completos ('.count($resultado->incompletos).', salió lo que había o se bajó algo): '.self::nombrar($resultado->incompletos, ', ').'.';
+        }
+
+        if ($resultado->conMas !== []) {
+            $partes[] = 'Van con más de lo pedido ('.count($resultado->conMas).'; lo de más no cuenta para la comisión del vendedor): '.self::nombrar($resultado->conMas, ', ').'.';
         }
 
         if ($resultado->pendientes !== []) {
@@ -254,7 +260,7 @@ final class ValidarVariosAction
                     ->close(),
             ]);
 
-        if ($resultado->incompletos !== [] || $resultado->pendientes !== []) {
+        if ($resultado->incompletos !== [] || $resultado->conMas !== [] || $resultado->pendientes !== []) {
             $aviso->persistent();
         }
 
