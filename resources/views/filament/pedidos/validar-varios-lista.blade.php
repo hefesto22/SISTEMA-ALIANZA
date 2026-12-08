@@ -9,9 +9,13 @@
       - la tabla, del más viejo al más nuevo (el orden en que se validan). La
         casilla marca si se valida; al que se le quita la marca se le baja el
         color y dice "Queda pendiente". Al tocar el resto de la fila se abre su
-        detalle (uno a la vez): cada producto con lo que pidió, lo que sale
-        (− / +, No hay; puede ser menos o más de lo pedido), el precio, el
-        subtotal y lo que hay en la bodega, y los regalos. Si se cambia algo,
+        detalle (uno a la vez): cada producto en un renglón, con lo que hay en
+        la bodega; si pidió cajas y sueltas (o fardos y sueltas), cada medida
+        va una debajo de la otra con su etiqueta de color (CJ, FB, SQ, BT,
+        UN…): lo que pidió, lo que sale (− / +; puede ser menos o más de lo
+        pedido) y el precio. Un subtotal por producto ("2 CJ12 + 3 UN" si son
+        varias) y un No hay que deja en cero todo el producto. Abajo, los
+        regalos. Si se cambia algo,
         el pedido dice "Con cambios" y su total cambia (el precio de la unidad
         con ISV y descuento; los regalos y los descuentos se vuelven a calcular
         al validar). Lo de menos baja la venta de la comisión del vendedor; lo
@@ -23,7 +27,7 @@
     Alpine.store('validarPedidos').
 --}}
 @php
-    /** @var list<array{id: int, numero: string, cliente: string, vendedor: string, productos: int, total: float, fecha: string|null, buscar: string, lineas: list<array{id: int, producto: string, sigla: string, pide: int, unitario: float, hay: int|null}>, regalos: list<string>}> $pedidos */
+    /** @var list<array{id: int, numero: string, cliente: string, vendedor: string, productos: int, total: float, fecha: string|null, buscar: string, lineas: list<array{id: int, producto: string, hay: string|null, infinito: bool, medidas: list<array{id: int, sigla: string, codigo: string, pide: int, unitario: float}>}>, regalos: list<string>}> $pedidos */
     $pedidos ??= [];
     $cambiosPath ??= 'cambios';
     $statePath = $getStatePath();
@@ -92,19 +96,39 @@
         .vv-pedido.abierto .vv-flecha { transform: rotate(180deg); }
         .vv-celular { display: none; }
         .vv-detalle { margin: 0 1rem 1rem 3.25rem; border: 1px solid var(--vv-borde); border-radius: 0.65rem; background: var(--vv-detalle); overflow: hidden; }
-        .vv-linea { display: grid; grid-template-columns: minmax(0, 1fr) 3.25rem 8rem 5.75rem 6.5rem 4.75rem; align-items: center; gap: 0.5rem; padding: 0.6rem 0.85rem; border-bottom: 1px solid var(--vv-linea); font-size: 0.875rem; }
+        .vv-linea { display: grid; grid-template-columns: minmax(0, 1fr) 3rem 10rem 7.5rem 6.75rem 4.75rem; align-items: center; gap: 0.5rem; padding: 0.6rem 0.85rem; border-bottom: 1px solid var(--vv-linea); font-size: 0.875rem; }
         .vv-linea.titulos { padding-block: 0.5rem; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--vv-tenue); border-bottom-color: var(--vv-borde); }
-        .vv-producto { display: grid; gap: 0.1rem; min-width: 0; }
-        .vv-producto b { font-weight: 500; }
-        .vv-sigla { font-family: var(--mono-font-family, ui-monospace, monospace); font-size: 0.75rem; color: var(--vv-tenue); }
+        .vv-producto { display: grid; gap: 0.15rem; min-width: 0; }
+        .vv-nombre { font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
         .vv-producto small { font-size: 0.75rem; color: var(--vv-tenue); }
+        .vv-producto small b { font-weight: 600; color: var(--gray-700); }
+        .dark .vv-producto small b { color: var(--gray-300); }
+        .vv-pila { display: grid; gap: 0.35rem; min-width: 0; }
+        .vv-renglon { min-height: 2rem; display: flex; align-items: center; }
+        .vv-renglon.vv-centro { justify-content: center; }
+        .vv-precio { justify-content: flex-end; gap: 0.25rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .vv-precio small { font-size: 0.7rem; color: var(--vv-tenue); }
+        .vv-subtotal { display: grid; justify-items: end; gap: 0.1rem; font-weight: 600; }
+        .vv-subtotal small { font-size: 0.72rem; font-weight: 400; color: var(--vv-tenue); white-space: nowrap; }
+        .vv-medida { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; height: 1.4rem; margin-left: 0.15rem; padding: 0 0.4rem; border-radius: 0.375rem; font-family: var(--mono-font-family, ui-monospace, monospace); font-size: 0.72rem; font-weight: 700; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 12%, transparent); }
+        .dark .vv-medida { color: var(--primary-300); }
+        .vv-medida.vv-m-cj { color: #1d4ed8; background: rgb(59 130 246 / 0.13); }
+        .dark .vv-medida.vv-m-cj { color: #93c5fd; }
+        .vv-medida.vv-m-fb { color: #b45309; background: rgb(245 158 11 / 0.16); }
+        .dark .vv-medida.vv-m-fb { color: #fcd34d; }
+        .vv-medida.vv-m-sq { color: #15803d; background: rgb(34 197 94 / 0.14); }
+        .dark .vv-medida.vv-m-sq { color: #86efac; }
+        .vv-medida.vv-m-bt { color: #0f766e; background: rgb(20 184 166 / 0.15); }
+        .dark .vv-medida.vv-m-bt { color: #5eead4; }
+        .vv-medida.vv-m-un { color: var(--gray-700); background: var(--gray-100); }
+        .dark .vv-medida.vv-m-un { color: var(--gray-300); background: rgb(255 255 255 / 0.08); }
         .vv-falta { color: var(--warning-700); font-weight: 600; }
         .dark .vv-falta { color: var(--warning-300); }
         .vv-demas { color: var(--info-700); font-weight: 600; }
         .dark .vv-demas { color: var(--info-300); }
         .vv-centro { text-align: center; font-variant-numeric: tabular-nums; }
         .vv-derecha { text-align: right; font-variant-numeric: tabular-nums; }
-        .vv-contador { display: flex; align-items: center; justify-content: center; gap: 0.35rem; }
+        .vv-contador { display: flex; align-items: center; justify-content: flex-start; gap: 0.35rem; }
         .vv-contador button { width: 2rem; height: 2rem; border-radius: 0.5rem; border: 1px solid var(--vv-borde); background: var(--vv-fondo); color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
         .vv-contador button:disabled { opacity: 0.4; cursor: not-allowed; }
         .vv-contador strong { min-width: 1.75rem; text-align: center; font-variant-numeric: tabular-nums; }
@@ -131,7 +155,9 @@
             .vv-columnas > .vv-solo-ancho { display: none; }
             .vv-celular { display: block; font-size: 0.75rem; font-weight: 400; color: var(--vv-tenue); }
             .vv-detalle { margin: 0 0.5rem 0.75rem; }
-            .vv-linea { grid-template-columns: minmax(0, 1fr) auto 5.5rem; }
+            .vv-linea { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.45rem; }
+            .vv-linea.titulos { display: none; }
+            .vv-linea > .vv-producto { grid-column: 1 / -1; }
             .vv-linea > .vv-solo-ancho { display: none; }
         }
     </style>
@@ -192,21 +218,30 @@
                 return c && ! Array.isArray(c) && typeof c === 'object' ? c : {}
             },
             maximo: 99999,
-            sale(p, l) {
-                const n = this.mapa()[p.id]?.[l.id]
-
-                return n === undefined || n === null ? l.pide : Math.max(0, Math.min(this.maximo, Number(n)))
+            // Cada renglón es un producto; sus medidas (la caja, las sueltas…) son las líneas del pedido.
+            medidas(p) {
+                return p.lineas.flatMap((l) => l.medidas)
             },
-            poner(p, l, n) {
+            sale(p, m) {
+                const n = this.mapa()[p.id]?.[m.id]
+
+                return n === undefined || n === null ? m.pide : Math.max(0, Math.min(this.maximo, Number(n)))
+            },
+            poner(p, m, n) {
+                this.ponerVarias(p, [[m, n]])
+            },
+            ponerVarias(p, cuales) {
                 const todo = JSON.parse(JSON.stringify(this.mapa()))
                 const del = todo[p.id] ?? {}
 
-                n = Math.max(0, Math.min(this.maximo, n))
+                for (const [m, cuanto] of cuales) {
+                    const n = Math.max(0, Math.min(this.maximo, cuanto))
 
-                if (n === l.pide) {
-                    delete del[l.id]
-                } else {
-                    del[l.id] = n
+                    if (n === m.pide) {
+                        delete del[m.id]
+                    } else {
+                        del[m.id] = n
+                    }
                 }
 
                 if (Object.keys(del).length === 0) {
@@ -217,6 +252,34 @@
 
                 this.cambios = todo
             },
+            noHay(p, l) {
+                this.ponerVarias(p, l.medidas.map((m) => [m, 0]))
+            },
+            nada(p, l) {
+                return l.medidas.every((m) => this.sale(p, m) === 0)
+            },
+            subtotal(p, l) {
+                return l.medidas.reduce((t, m) => t + this.sale(p, m) * m.unitario, 0)
+            },
+            resumen(p, l) {
+                return l.medidas.map((m) => this.sale(p, m) + ' ' + m.sigla).join(' + ')
+            },
+            pidio(l) {
+                return l.medidas.map((m) => m.pide + ' ' + m.sigla).join(' + ')
+            },
+            notas(p, l) {
+                return l.medidas.flatMap((m) => {
+                    const d = this.sale(p, m) - m.pide
+
+                    if (d === 0) {
+                        return []
+                    }
+
+                    return [d < 0
+                        ? { texto: 'faltan ' + (-d) + ' ' + m.sigla, clase: 'vv-falta' }
+                        : { texto: '+' + d + ' ' + m.sigla + ' de más', clase: 'vv-demas' }]
+                })
+            },
             volver(p) {
                 const todo = JSON.parse(JSON.stringify(this.mapa()))
 
@@ -224,16 +287,16 @@
                 this.cambios = todo
             },
             conCambios(p) {
-                return p.lineas.some((l) => this.sale(p, l) !== l.pide)
+                return this.medidas(p).some((m) => this.sale(p, m) !== m.pide)
             },
             conMenos(p) {
-                return p.lineas.some((l) => this.sale(p, l) < l.pide)
+                return this.medidas(p).some((m) => this.sale(p, m) < m.pide)
             },
             conMas(p) {
-                return p.lineas.some((l) => this.sale(p, l) > l.pide)
+                return this.medidas(p).some((m) => this.sale(p, m) > m.pide)
             },
             totalDe(p) {
-                return Math.max(0, p.lineas.reduce((t, l) => t - (l.pide - this.sale(p, l)) * l.unitario, p.total))
+                return Math.max(0, this.medidas(p).reduce((t, m) => t - (m.pide - this.sale(p, m)) * m.unitario, p.total))
             },
             get suma() {
                 return this.elegidos.reduce((s, p) => s + this.totalDe(p), 0)
@@ -385,7 +448,7 @@
                                 <div class="vv-linea titulos">
                                     <span>Producto</span>
                                     <span class="vv-centro vv-solo-ancho">Pidió</span>
-                                    <span class="vv-centro">Sale</span>
+                                    <span>Sale</span>
                                     <span class="vv-derecha vv-solo-ancho">Precio</span>
                                     <span class="vv-derecha">Subtotal</span>
                                     <span class="vv-solo-ancho"></span>
@@ -394,25 +457,42 @@
                                 <template x-for="l in p.lineas" x-bind:key="l.id">
                                     <div class="vv-linea">
                                         <span class="vv-producto">
-                                            <span class="vv-corta"><b x-text="l.producto"></b> <span class="vv-sigla" x-text="l.sigla"></span></span>
+                                            <b class="vv-nombre" x-text="l.producto" x-bind:title="l.producto"></b>
                                             <small>
-                                                <span x-show="l.hay !== null" x-text="'Hay en bodega: ' + l.hay"></span>
-                                                <span x-show="l.hay !== null && sale(p, l) !== l.pide"> · </span>
-                                                <span class="vv-falta" x-show="sale(p, l) < l.pide" x-text="'faltan ' + (l.pide - sale(p, l))"></span>
-                                                <span class="vv-demas" x-show="sale(p, l) > l.pide" x-text="'+' + (sale(p, l) - l.pide) + ' de más'"></span>
-                                                <span class="vv-celular" x-text="'Pidió ' + l.pide + ' · ' + lempiras(l.unitario) + ' c/u'"></span>
+                                                <span x-show="l.hay !== null">Hay en bodega: <b x-text="l.hay"></b></span>
+                                                <span x-show="l.infinito">Stock infinito</span>
+                                                <template x-for="(nota, i) in notas(p, l)" x-bind:key="i">
+                                                    <span><span x-show="i > 0 || l.hay !== null || l.infinito"> · </span><span x-bind:class="nota.clase" x-text="nota.texto"></span></span>
+                                                </template>
+                                                <span class="vv-celular" x-text="'Pidió ' + pidio(l)"></span>
                                             </small>
                                         </span>
-                                        <span class="vv-centro vv-solo-ancho" x-text="l.pide"></span>
-                                        <span class="vv-contador">
-                                            <button type="button" x-on:click="poner(p, l, sale(p, l) - 1)" x-bind:disabled="sale(p, l) === 0" x-bind:aria-label="'Uno menos de ' + l.producto">−</button>
-                                            <strong x-bind:class="{ 'menos': sale(p, l) < l.pide, 'mas': sale(p, l) > l.pide }" x-text="sale(p, l)"></strong>
-                                            <button type="button" x-on:click="poner(p, l, sale(p, l) + 1)" x-bind:disabled="sale(p, l) >= maximo" x-bind:aria-label="'Uno más de ' + l.producto">+</button>
+                                        <span class="vv-pila vv-solo-ancho">
+                                            <template x-for="m in l.medidas" x-bind:key="m.id">
+                                                <span class="vv-renglon vv-centro" x-text="m.pide"></span>
+                                            </template>
                                         </span>
-                                        <span class="vv-derecha vv-solo-ancho" x-text="lempiras(l.unitario)"></span>
-                                        <span class="vv-derecha" style="font-weight: 600" x-text="lempiras(sale(p, l) * l.unitario)"></span>
+                                        <span class="vv-pila">
+                                            <template x-for="m in l.medidas" x-bind:key="m.id">
+                                                <span class="vv-renglon vv-contador">
+                                                    <button type="button" x-on:click="poner(p, m, sale(p, m) - 1)" x-bind:disabled="sale(p, m) === 0" x-bind:aria-label="'Uno menos (' + m.sigla + ') de ' + l.producto">−</button>
+                                                    <strong x-bind:class="{ 'menos': sale(p, m) < m.pide, 'mas': sale(p, m) > m.pide }" x-text="sale(p, m)"></strong>
+                                                    <button type="button" x-on:click="poner(p, m, sale(p, m) + 1)" x-bind:disabled="sale(p, m) >= maximo" x-bind:aria-label="'Uno más (' + m.sigla + ') de ' + l.producto">+</button>
+                                                    <span class="vv-medida" x-bind:class="'vv-m-' + m.codigo.toLowerCase()" x-text="m.sigla"></span>
+                                                </span>
+                                            </template>
+                                        </span>
+                                        <span class="vv-pila vv-solo-ancho">
+                                            <template x-for="m in l.medidas" x-bind:key="m.id">
+                                                <span class="vv-renglon vv-precio"><span x-text="lempiras(m.unitario)"></span><small x-text="'c/' + m.sigla"></small></span>
+                                            </template>
+                                        </span>
+                                        <span class="vv-subtotal">
+                                            <span x-text="lempiras(subtotal(p, l))"></span>
+                                            <small x-show="l.medidas.length > 1" x-text="resumen(p, l)"></small>
+                                        </span>
                                         <span class="vv-solo-ancho" style="text-align: right">
-                                            <button type="button" class="vv-nohay" x-on:click="poner(p, l, 0)" x-bind:disabled="sale(p, l) === 0">No hay</button>
+                                            <button type="button" class="vv-nohay" x-on:click="noHay(p, l)" x-bind:disabled="nada(p, l)" x-bind:aria-label="'No hay ' + l.producto">No hay</button>
                                         </span>
                                     </div>
                                 </template>

@@ -14,6 +14,7 @@ use App\Filament\Support\Acceso;
 use App\Models\Existencia;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
+use App\Models\Producto;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Forms\Components\Hidden;
@@ -40,10 +41,12 @@ use Livewire\Component as Livewire;
  *
  * El modal trae la tabla de los pedidos (número, cliente, vendedor, cuántos
  * productos y cuánto), todos marcados de entrada: el que se desmarca se
- * queda pendiente. Al tocar uno se abre su detalle: cada producto con lo que
- * pidió, lo que sale, el precio, el subtotal y lo que hay en la bodega; ahí
- * se baja lo que no se encontró o se sube lo que el cliente pidió de más
- * (− / + o No hay) y el pedido va "Con cambios". Lo de menos baja la venta
+ * queda pendiente. Al tocar uno se abre su detalle: cada producto en un
+ * renglón, con lo que hay en la bodega y cada medida que pidió (la caja y
+ * las sueltas, el fardo y las sueltas) una debajo de la otra: lo que pidió,
+ * lo que sale y el precio; un subtotal por producto. Ahí se baja lo que no
+ * se encontró o se sube lo que el cliente pidió de más (− / + de cada
+ * medida, o No hay para todo el producto) y el pedido va "Con cambios". Lo de menos baja la venta
  * de la comisión del vendedor; lo de más se le cobra al cliente pero no
  * cuenta para la comisión (ComisionesDelPeriodo). Arriba dice cuántos van, por cuánto y cuántos van con cambios,
  * y el botón "Validar 8 pedidos · L. …". Dice qué no alcanza para todos y,
@@ -82,7 +85,7 @@ final class ValidarVariosAction
         return $action
             ->modalIcon(Heroicon::OutlinedClipboardDocumentCheck)
             ->modalIconColor('success')
-            ->modalWidth(Width::FourExtraLarge)
+            ->modalWidth(Width::FiveExtraLarge)
             ->modalSubmitActionLabel('Validar')
             ->modalSubmitAction(fn (Action $action): Action => $action
                 ->label(new HtmlString('<span x-data x-text="$store.validarPedidos?.boton ?? \'Validar\'">Validar</span>'))
@@ -270,9 +273,8 @@ final class ValidarVariosAction
     /**
      * La tabla de los pedidos, del más viejo al más nuevo (el orden en que se
      * validan): número, cliente, vendedor, cuántos productos y cuánto. De
-     * entrada van todos marcados. Cada uno trae su detalle: sus líneas (lo
-     * que pidió, el precio de la unidad con ISV y descuento, y lo que hay en
-     * la bodega, si no es de stock infinito) y sus regalos. La dibuja y la
+     * entrada van todos marcados. Cada uno trae su detalle (detalle()): un
+     * renglón por producto con sus medidas, y los regalos. La dibuja y la
      * cuenta filament/pedidos/validar-varios-lista.
      *
      * @param list<int> $ids
@@ -288,46 +290,26 @@ final class ValidarVariosAction
             ->get();
         $variosDias = $pedidos->map(fn (Pedido $pedido): string => $pedido->fecha->toDateString())->unique()->count() > 1;
         $hay = self::existencias($pedidos);
+        $sinLimite = self::sinLimite($pedidos);
         $lista = [];
 
         foreach ($pedidos as $pedido) {
             $numero = $pedido->numero ?? '#'.$pedido->id;
             $cliente = $pedido->cliente->nombre;
             $vendedor = $pedido->vendedor->name;
-            $lineas = [];
-            $regalos = [];
-
-            foreach ($pedido->items->sortBy('id') as $item) {
-                $sigla = $item->presentacion->sigla();
-                $pide = $item->cantidadFacturable();
-
-                if ($item->bonificacion) {
-                    $regalos[] = "{$pide} {$sigla} · {$item->producto->descripcion}";
-
-                    continue;
-                }
-
-                $lineas[] = [
-                    'id'       => $item->id,
-                    'producto' => $item->producto->descripcion,
-                    'sigla'    => $sigla,
-                    'pide'     => $pide,
-                    'unitario' => $pide > 0 ? round($item->total / $pide, 4) : 0.0,
-                    'hay'      => isset($hay[$pedido->bodega_id]) ? ($hay[$pedido->bodega_id][$item->presentacion_id] ?? 0) : null,
-                ];
-            }
+            $detalle = self::detalle($pedido, $hay[$pedido->bodega_id] ?? null, $sinLimite[$pedido->bodega_id] ?? []);
 
             $lista[] = [
                 'id'        => $pedido->id,
                 'numero'    => $numero,
                 'cliente'   => $cliente,
                 'vendedor'  => $vendedor,
-                'productos' => count($lineas),
+                'productos' => count($detalle['lineas']),
                 'total'     => round($pedido->total, 2),
                 'fecha'     => $variosDias ? $pedido->fecha->format('d/m/Y') : null,
                 'buscar'    => Str::lower(Str::ascii("{$numero} {$cliente} {$vendedor}")),
-                'lineas'    => $lineas,
-                'regalos'   => $regalos,
+                'lineas'    => $detalle['lineas'],
+                'regalos'   => $detalle['regalos'],
             ];
         }
 
@@ -345,6 +327,98 @@ final class ValidarVariosAction
             })
             ->required()
             ->validationMessages(['required' => 'Marque al menos un pedido.']);
+    }
+
+    /**
+     * Lo que lleva el pedido, para su detalle: un renglón por producto (en el
+     * orden en que se pidieron) con cada medida que pidió, de la más grande a
+     * la más chica (la caja y luego las sueltas; el fardo y luego las
+     * sueltas): lo que pidió y el precio de cada una con ISV y descuento. De
+     * cada producto, lo que hay en la bodega de esas medidas ("3 CJ12 · 12
+     * UN"); nada si la bodega o el producto son de stock infinito. Los
+     * regalos van aparte. $hay es lo que hay en la bodega del pedido
+     * ([presentación => cuántas]; null si es de stock infinito) y $sinLimite
+     * los productos que en esa bodega se venden sin límite.
+     *
+     * @param array<int, int>|null $hay
+     * @param list<int> $sinLimite
+     *
+     * @return array{lineas: list<array{id: int, producto: string, hay: string|null, infinito: bool, medidas: list<array{id: int, sigla: string, codigo: string, pide: int, unitario: float}>}>, regalos: list<string>}
+     */
+    public static function detalle(Pedido $pedido, ?array $hay, array $sinLimite = []): array
+    {
+        $porProducto = [];
+        $regalos = [];
+
+        foreach ($pedido->items->sortBy('id') as $item) {
+            if ($item->bonificacion) {
+                $regalos[] = "{$item->cantidadFacturable()} {$item->presentacion->sigla()} · {$item->producto->descripcion}";
+
+                continue;
+            }
+
+            $porProducto[$item->producto_id] ??= ['producto' => $item->producto->descripcion, 'items' => []];
+            $porProducto[$item->producto_id]['items'][] = $item;
+        }
+
+        $lineas = [];
+
+        foreach ($porProducto as $productoId => ['producto' => $descripcion, 'items' => $items]) {
+            usort($items, fn (PedidoItem $a, PedidoItem $b): int => [$b->contenido, $a->id] <=> [$a->contenido, $b->id]);
+            $infinito = in_array($productoId, $sinLimite, true);
+            $medidas = [];
+            $enBodega = [];
+
+            foreach ($items as $item) {
+                $sigla = $item->presentacion->sigla();
+                $pide = $item->cantidadFacturable();
+
+                $medidas[] = [
+                    'id'       => $item->id,
+                    'sigla'    => $sigla,
+                    'codigo'   => $item->presentacion->unidadMedida->codigo,
+                    'pide'     => $pide,
+                    'unitario' => $pide > 0 ? round($item->total / $pide, 4) : 0.0,
+                ];
+
+                if ($hay !== null) {
+                    $enBodega[$sigla] = ($hay[$item->presentacion_id] ?? 0).' '.$sigla;
+                }
+            }
+
+            $lineas[] = [
+                'id'       => $productoId,
+                'producto' => $descripcion,
+                'hay'      => $hay === null || $infinito ? null : implode(' · ', $enBodega),
+                'infinito' => $infinito,
+                'medidas'  => $medidas,
+            ];
+        }
+
+        return ['lineas' => $lineas, 'regalos' => $regalos];
+    }
+
+    /**
+     * De lo que llevan esos pedidos, los productos que se venden sin límite
+     * en la bodega de cada uno (stock infinito en todas las bodegas o solo en
+     * esa; ModoInventario::sinLimite): [bodega => [producto, …]].
+     *
+     * @param Collection<int, Pedido> $pedidos
+     *
+     * @return array<int, list<int>>
+     */
+    private static function sinLimite(Collection $pedidos): array
+    {
+        $sinLimite = [];
+
+        foreach ($pedidos->groupBy('bodega_id') as $bodegaId => $deLaBodega) {
+            $sinLimite[(int) $bodegaId] = ModoInventario::sinLimite(
+                $deLaBodega->flatMap(fn (Pedido $pedido): array => array_map(fn (PedidoItem $item): Producto => $item->producto, $pedido->items->all())),
+                (int) $bodegaId,
+            );
+        }
+
+        return $sinLimite;
     }
 
     /**

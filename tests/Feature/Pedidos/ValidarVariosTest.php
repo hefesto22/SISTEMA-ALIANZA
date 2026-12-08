@@ -314,7 +314,8 @@ test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca 
         ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
         ->assertMountedActionModalSee([(string) $uno->numero, (string) $dos->numero, (string) $tres->numero, 'Pedidos marcados', '3 de 3', 'Ninguno', 'Marcar todos', 'Quitar todos'])
         ->setActionData([ValidarVariosAction::PEDIDOS => [$uno->id, $tres->id]])
-        ->assertMountedActionModalSee(['2 de 3', '2 pedidos · 3 productos'])
+        // El jabón en caja y en sueltas es un solo producto.
+        ->assertMountedActionModalSee(['2 de 3', '2 pedidos · 2 productos'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified('2 pedidos validados: quedan por imprimir');
@@ -334,4 +335,24 @@ test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca 
         // Lo que llega del modal: solo los de la lista; sin lista, van todos.
         ->and(ValidarVariosAction::marcados([ValidarVariosAction::PEDIDOS => [(string) $dos->id, 'x', 999999]], [$uno->id, $dos->id]))->toBe([$dos->id])
         ->and(ValidarVariosAction::marcados([], [$uno->id, $dos->id]))->toBe([$uno->id, $dos->id]);
+});
+
+test('el detalle va un renglón por producto: la caja y las sueltas juntas, de la más grande a la más chica, con lo que hay de cada una', function (): void {
+    $pedido = pendienteParaValidar($this, [[$this->un->id, 3], [$this->cj12->id, 1]], today()->toDateString());
+    $pedido->load(['items.producto', 'items.presentacion.unidadMedida']);
+
+    $detalle = ValidarVariosAction::detalle($pedido, [$this->un->id => 12, $this->cj12->id => 3]);
+    $jabon = $detalle['lineas'][0];
+
+    expect($detalle['lineas'])->toHaveCount(1)
+        ->and($detalle['regalos'])->toBe([])
+        ->and($jabon['producto'])->toBe($this->jabon->descripcion)
+        ->and($jabon['hay'])->toBe('3 CJ12 · 12 UN')
+        ->and($jabon['infinito'])->toBeFalse()
+        ->and(array_map(fn (array $medida): array => [$medida['sigla'], $medida['codigo'], $medida['pide']], $jabon['medidas']))
+        ->toBe([['CJ12', 'CJ', 1], ['UN', 'UN', 3]]);
+
+    // Bodega de stock infinito: no dice cuánto hay. Producto sin límite en la bodega: tampoco, y dice que es de stock infinito.
+    expect(ValidarVariosAction::detalle($pedido, null)['lineas'][0]['hay'])->toBeNull()
+        ->and(ValidarVariosAction::detalle($pedido, [], [$this->jabon->id])['lineas'][0])->toMatchArray(['hay' => null, 'infinito' => true]);
 });
