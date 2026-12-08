@@ -63,7 +63,8 @@ class RolesSistemaSeeder extends Seeder
             Rol::Bodega->value => [
                 ...$this->permisos('Producto', ['viewAny', 'view', 'update', 'ajustarExistencia']),
                 ...$this->permisos('Compra', ['viewAny', 'view', 'create']),
-                ...$this->permisos('Proveedor', ['viewAny', 'view']),
+                // Crea el proveedor que no está, desde la compra (2026-12-08).
+                ...$this->permisos('Proveedor', ['viewAny', 'view', 'create']),
                 ...$this->permisos('Categoria', ['viewAny', 'view']),
                 ...$this->permisos('CambioPrecio', ['viewAny', 'view']),
                 ...$this->permisos('Cliente', ['viewAny', 'view', 'create', 'update']),

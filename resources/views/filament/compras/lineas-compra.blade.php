@@ -23,6 +23,14 @@
     Si se cambia el proveedor, se quitan los productos que eran de otro.
     Todo pasa en el teléfono; al servidor solo van la búsqueda y Registrar.
     Los estilos van aquí mismo, sin compilar.
+
+    Stock infinito (2026-12-08): si un producto lo tiene en esta bodega, en
+    el buscador sale «∞ stock infinito» y debajo de su última fila un
+    recuadro: al registrar la compra se le quita, y pide cuánto había de
+    cada presentación antes de esta compra (debajo, lo que dice el sistema)
+    y cuánto queda después. Va en el campo «conteos» (habia aquí) y lo usa
+    RegistrarCompra; sin eso no registra. Si lo tiene en todas las bodegas,
+    solo se avisa (se quita en Productos y precios).
 --}}
 @php
     use App\Domain\Precios\CalculadoraPrecio;
@@ -37,6 +45,7 @@
         'maximo'    => LineasCompra::MAXIMO_CANTIDAD,
         'metodo'    => LineasCompra::metodoCosto(),
         'proveedor' => $field->resolveRelativeStatePath('proveedor_id'),
+        'conteos'   => $field->resolveRelativeStatePath('conteos'),
     ];
 @endphp
 
@@ -97,6 +106,30 @@
             .dark .lc-otra { color: var(--primary-400); }
             .lc-otra svg { width: 0.85rem; height: 0.85rem; }
             .lc-otra:hover { text-decoration: underline; }
+            .lc-aviso-infinito { font-weight: 600; color: var(--primary-600); }
+            .dark .lc-aviso-infinito { color: var(--primary-300); }
+
+            /* Stock infinito en esta bodega: cuánto había antes de la compra. */
+            .lc-infinito { order: 6; grid-column: 1 / -1; display: grid; gap: 0.6rem; margin: 0.3rem 0 0.2rem; padding: 0.7rem 0.85rem; border-radius: 0.75rem; border: 1px solid color-mix(in oklab, var(--primary-500) 35%, transparent); background: color-mix(in oklab, var(--primary-500) 7%, transparent); }
+            .lc-infinito-texto { display: flex; gap: 0.55rem; align-items: flex-start; font-size: 0.8rem; line-height: 1.45; color: var(--gray-700); }
+            .dark .lc-infinito-texto { color: var(--gray-300); }
+            .lc-infinito-texto b { font-weight: 600; color: var(--gray-950); }
+            .dark .lc-infinito-texto b { color: #fff; }
+            .lc-infinito-texto svg { flex: none; width: 1.1rem; height: 1.1rem; margin-top: 0.05rem; color: var(--primary-600); }
+            .dark .lc-infinito-texto svg { color: var(--primary-300); }
+            .lc-infinito-campos { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 1rem; }
+            .lc-infinito-campo { display: grid; gap: 0.25rem; }
+            .lc-infinito-etiqueta { font-size: 0.75rem; font-weight: 600; color: var(--primary-700); }
+            .dark .lc-infinito-etiqueta { color: var(--primary-300); }
+            .lc-infinito-campo input { width: 7rem; height: 2rem; padding: 0 0.6rem; border: 0; border-radius: 0.5rem; outline: 1px solid rgb(3 7 18 / 0.15); background: #fff; font-size: 0.9rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+            .dark .lc-infinito-campo input { outline-color: rgb(255 255 255 / 0.18); background: rgb(255 255 255 / 0.04); }
+            .lc-infinito-campo input:focus { outline: 2px solid var(--primary-600); box-shadow: none; }
+            .lc-infinito-campo input.lc-falta { outline: 2px solid var(--danger-500); }
+            .lc-infinito-campo input::placeholder { font-weight: 500; }
+            .lc-infinito-ayuda { font-size: 0.7rem; color: var(--lc-tenue); }
+            .lc-infinito-queda { margin-inline-start: auto; display: grid; justify-items: end; font-size: 0.72rem; color: var(--lc-tenue); }
+            .lc-infinito-queda b { font-size: 0.85rem; font-weight: 700; color: var(--gray-950); font-variant-numeric: tabular-nums; }
+            .dark .lc-infinito-queda b { color: #fff; }
 
             /* CJ12 | CJ8 | UN */
             .lc-segmento { display: inline-flex; flex-wrap: wrap; padding: 0.15rem; border-radius: 0.5rem; background: var(--gray-100); }
@@ -145,6 +178,7 @@
                 .lc-total, .lc-cabeza .lc-der { grid-column: 5; grid-row: 1; justify-self: end; }
                 .lc-quitar { grid-column: 6; grid-row: 1; order: 0; }
                 .lc-sub { grid-column: 1 / -1; grid-row: 2; }
+                .lc-infinito { grid-column: 1 / -1; grid-row: 3; }
             }
 
             @supports not (grid-template-columns: subgrid) {
@@ -194,6 +228,8 @@
         class="lc"
         x-data="{
             lineas: $wire.$entangle(@js($statePath)),
+            {{-- Lo que había antes de la compra de los que tienen stock infinito aquí: { 'p12': { 'r34': 5 } }. --}}
+            habia: $wire.$entangle(@js($config['conteos'])),
             productos: @js($config['productos']),
             proveedor: $wire.get(@js($config['proveedor'])),
             buscar: '',
@@ -210,6 +246,10 @@
             init() {
                 if (! Array.isArray(this.lineas)) {
                     this.lineas = Object.values(this.lineas ?? {})
+                }
+
+                if (Array.isArray(this.habia) || ! this.habia) {
+                    this.habia = {}
                 }
 
                 this.$wire.$watch(@js($config['proveedor']), (id) => this.cambioProveedor(id))
@@ -586,6 +626,60 @@
                     : ''
             },
 
+            {{-- ── Stock infinito en esta bodega: al registrar se le quita y se escribe cuánto había antes de la compra. ── --}}
+            conInfinito(linea) {
+                return this.productos[linea.producto_id]?.infinito === 'aqui'
+            },
+
+            ultimaDelProducto(i) {
+                const id = Number(this.lineas[i]?.producto_id)
+
+                return this.lineas.findLastIndex((otra) => Number(otra.producto_id) === id) === i
+            },
+
+            habiaDe(productoId, presentacionId) {
+                const todo = Array.isArray(this.habia) || ! this.habia ? {} : this.habia
+                const valor = todo['p' + productoId]?.['r' + presentacionId]
+
+                return valor === undefined || valor === null ? '' : valor
+            },
+
+            {{-- Siempre un objeto con claves p/r: así no se vuelve lista al ir y volver del servidor. --}}
+            fijarHabia(productoId, presentacionId, valor) {
+                const todo = Array.isArray(this.habia) || ! this.habia ? {} : { ...this.habia }
+                const suyo = { ...(todo['p' + productoId] ?? {}) }
+                const numero = parseInt(valor, 10)
+
+                if (String(valor).trim() !== '' && Number.isFinite(numero) && numero >= 0) {
+                    suyo['r' + presentacionId] = Math.min(numero, @js($config['maximo']))
+                } else {
+                    delete suyo['r' + presentacionId]
+                }
+
+                todo['p' + productoId] = suyo
+                this.habia = todo
+            },
+
+            {{-- Lo que queda de cada presentación: lo que había (o lo del sistema, si todavía no se escribe) + lo que entra. --}}
+            textoQueda(productoId) {
+                const partes = (this.productos[productoId]?.presentaciones ?? []).map((pr) => {
+                    const habia = this.habiaDe(productoId, pr.id)
+                    const entra = this.lineas
+                        .filter((linea) => Number(linea.producto_id) === Number(productoId) && Number(linea.presentacion_id) === Number(pr.id))
+                        .reduce((suma, linea) => suma + this.n(linea.cantidad), 0)
+                    const queda = (habia === '' ? this.n(pr.existencia) : this.n(habia)) + entra
+
+                    return queda === 0 ? '' : queda.toLocaleString('en-US') + ' ' + pr.sigla
+                }).filter((parte) => parte !== '')
+
+                return partes.length === 0 ? '0' : partes.join(' · ')
+            },
+
+            {{-- Cuántos productos de la compra pierden el stock infinito. --}}
+            cuantosInfinitos() {
+                return new Set(this.lineas.filter((linea) => this.conInfinito(linea)).map((linea) => Number(linea.producto_id))).size
+            },
+
             meta(linea) {
                 const p = this.productos[linea.producto_id]
 
@@ -632,7 +726,7 @@
                     <button type="button" class="lc-resultado" x-on:click="agregar(p)">
                         <span>
                             <span class="lc-resultado-nombre" x-text="p.descripcion"></span>
-                            <span class="lc-resultado-meta" x-text="p.codigo + ' · ' + (p.presentaciones ?? []).map((pr) => pr.sigla).join(' · ') + (p.gravado ? '' : ' · exento')"></span>
+                            <span class="lc-resultado-meta" x-text="p.codigo + ' · ' + (p.presentaciones ?? []).map((pr) => pr.sigla).join(' · ') + (p.gravado ? '' : ' · exento') + (p.infinito === 'aqui' ? ' · ∞ stock infinito en esta bodega' : (p.infinito === 'todas' ? ' · ∞ stock infinito' : ''))"></span>
                         </span>
                         <span class="lc-resultado-costo">
                             <span>costo hoy</span>
@@ -738,10 +832,42 @@
                                 <span x-text="dinero(Number(presentacion(linea)?.precioHoy ?? 0)) + ' fijo, no cambia'"></span>
                             </span>
                             <span class="lc-aviso-costo" x-show="avisoCosto(linea) !== ''" x-text="avisoCosto(linea)"></span>
+                            <span class="lc-aviso-infinito" x-show="! sigue(i) && productos[linea.producto_id]?.infinito === 'todas'" x-cloak>∞ Stock infinito en todas las bodegas (se quita en Productos y precios)</span>
                             <button type="button" class="lc-otra" tabindex="-1" x-show="sinFila(linea).length > 0 && lineas.findLastIndex((otra) => Number(otra.producto_id) === Number(linea.producto_id)) === i" x-on:click="otraPresentacion(i)">
                                 {{ svg('heroicon-m-plus') }}
                                 <span x-text="'Otra presentación (' + sinFila(linea).map((pr) => pr.sigla).join(', ') + ')'"></span>
                             </button>
+                        </div>
+
+                        {{-- Stock infinito en esta bodega: cuánto había antes de la compra (al registrar se le quita) --}}
+                        <div class="lc-infinito" x-show="ultimaDelProducto(i) && conInfinito(linea)" x-cloak>
+                            <div class="lc-infinito-texto">
+                                @include('filament.inventario.existencias.infinito')
+                                <span>Tiene <b>stock infinito</b> en esta bodega: al registrar la compra <b>se le quita</b> y desde ahí cada venta descuenta. <b>¿Cuánto había en bodega antes de esta compra?</b></span>
+                            </div>
+                            <div class="lc-infinito-campos">
+                                <template x-for="pr in presentaciones(linea)" x-bind:key="'habia-' + linea.producto_id + '-' + pr.id">
+                                    <label class="lc-infinito-campo">
+                                        <span class="lc-infinito-etiqueta" x-text="String(pr.plural ?? '').charAt(0).toUpperCase() + String(pr.plural ?? '').slice(1) + ' (' + pr.sigla + ')'"></span>
+                                        <input
+                                            type="number"
+                                            inputmode="numeric"
+                                            min="0"
+                                            x-bind:class="{ 'lc-falta': habiaDe(linea.producto_id, pr.id) === '' }"
+                                            x-bind:placeholder="'Había…'"
+                                            x-bind:aria-label="'Cuántas ' + (pr.plural ?? '') + ' había antes de esta compra'"
+                                            x-bind:value="habiaDe(linea.producto_id, pr.id)"
+                                            x-on:focus="$event.target.select()"
+                                            x-on:change="fijarHabia(linea.producto_id, pr.id, $event.target.value); $event.target.value = habiaDe(linea.producto_id, pr.id)"
+                                        >
+                                        <span class="lc-infinito-ayuda" x-text="'El sistema dice ' + n(pr.existencia).toLocaleString('en-US')"></span>
+                                    </label>
+                                </template>
+                                <div class="lc-infinito-queda">
+                                    <span>Después de la compra quedan</span>
+                                    <b x-text="textoQueda(linea.producto_id)"></b>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </template>
@@ -755,7 +881,7 @@
             <div class="lc-barra-total">
                 <span class="lc-barra-etiqueta">Total de la compra</span>
                 <span class="lc-barra-monto" x-text="dinero(total())">{{ lempiras(0) }}</span>
-                <span class="lc-barra-detalle" x-text="textoCuantos() + (isv() > 0 ? ' · ISV ' + dinero(isv()) : '')"></span>
+                <span class="lc-barra-detalle" x-text="textoCuantos() + (isv() > 0 ? ' · ISV ' + dinero(isv()) : '') + (cuantosInfinitos() > 0 ? ' · ' + cuantosInfinitos() + ' le quita el stock infinito' : '')"></span>
             </div>
 
             <x-filament::button type="submit" size="lg" icon="heroicon-m-check" wire:target="create">

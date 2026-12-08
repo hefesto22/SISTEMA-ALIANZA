@@ -37,6 +37,12 @@ use Livewire\Attributes\Renderless;
  * Estado: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}>,
  * igual que lo lee CompraForm::lineas() y lo recibe RegistrarCompra.
  *
+ * Si un producto tiene stock infinito en la bodega de la compra, debajo de
+ * su última fila pide cuánto había de cada presentación antes de la compra
+ * (va en el campo hermano «conteos»: ['p{producto}' => ['r{presentación}' =>
+ * cantidad]], CompraForm::conteos()); al registrar se le quita el stock
+ * infinito (RegistrarCompra).
+ *
  * Vista: resources/views/filament/compras/lineas-compra.blade.php
  */
 class LineasCompra extends Field
@@ -188,7 +194,10 @@ class LineasCompra extends Field
      * queda cada una con la compra igual que RegistrarCompra: su costo sin
      * ISV, lo que hay de ella en la bodega, su % de utilidad y si el precio
      * es fijo (los de esa bodega: PreciosDeBodega); y del producto, sus
-     * unidades en la bodega (en cualquier presentación) y su costo por unidad.
+     * unidades en la bodega (en cualquier presentación), su costo por unidad
+     * y si tiene stock infinito: 'aqui' (solo en esa bodega: la compra pide
+     * cuánto había y se lo quita, RegistrarCompra), 'todas' (en todas las
+     * bodegas) o null. Viene de PreciosDeBodega::aProductos.
      *
      * @param array<int, int> $existencias [presentacion_id => lo que hay en la bodega]
      *
@@ -218,6 +227,11 @@ class LineasCompra extends Field
             'margen'         => $producto->margenAplicado(),
             'unidades'       => $unidades,
             'costoUnidad'    => $producto->costoReferencia(),
+            'infinito'       => match (true) {
+                $producto->stock_infinito    => 'todas',
+                $producto->sinLimiteEnBodega => 'aqui',
+                default                      => null,
+            },
         ];
     }
 

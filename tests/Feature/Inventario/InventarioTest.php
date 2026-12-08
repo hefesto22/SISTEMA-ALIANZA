@@ -6,6 +6,7 @@ use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\AjustarExistencia;
 use App\Domain\Inventario\Disponible;
 use App\Domain\Inventario\RegistrarCompra;
+use App\Domain\Inventario\StockInfinitoEnBodega;
 use App\Domain\Pedidos\CorregirPedido;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
@@ -35,6 +36,7 @@ use App\Models\Pedido;
 use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\Promocion;
+use App\Models\Proveedor;
 use App\Models\User;
 use BezhanSalleh\FilamentShield\Support\Utils;
 use Filament\Facades\Filament;
@@ -481,6 +483,73 @@ test('el encargado registra una compra para su bodega desde el panel', function 
 
     Livewire::test(ListCompras::class)->assertCanSeeTableRecords([$compra]);
     Livewire::test(ViewCompra::class, ['record' => $compra->getRouteKey()])->assertOk();
+});
+
+test('desde la compra se agrega el proveedor que no está y queda escogido; uno que ya existe no se repite', function (): void {
+    $this->actingAs($this->encargado);
+
+    $pagina = Livewire::test(CreateCompra::class)
+        ->assertFormComponentActionVisible('proveedor_id', 'createOption')
+        ->callFormComponentAction('proveedor_id', 'createOption', data: ['nombre' => 'distribuidora la ceiba', 'rtn' => '05011999001234', 'telefono' => '9999-9999'])
+        ->assertHasNoFormComponentActionErrors();
+
+    $nuevo = Proveedor::query()->where('nombre', 'DISTRIBUIDORA LA CEIBA')->sole();
+
+    expect([$nuevo->rtn, $nuevo->telefono, $nuevo->activo])->toBe(['05011999001234', '9999-9999', true]);
+
+    $pagina->assertSchemaStateSet(['proveedor_id' => $nuevo->id]);
+
+    // Con otras mayúsculas es el mismo: no se crea otra vez.
+    Livewire::test(CreateCompra::class)
+        ->callFormComponentAction('proveedor_id', 'createOption', data: ['nombre' => 'Distribuidora La Ceiba '])
+        ->assertHasFormComponentActionErrors(['nombre']);
+
+    expect(Proveedor::query()->where('nombre', 'DISTRIBUIDORA LA CEIBA')->count())->toBe(1);
+});
+
+test('a un producto con stock infinito en la bodega la compra le pide cuánto había, se lo quita y le suma la compra', function (): void {
+    // El sistema dice 3 CJ12 y 0 UN.
+    contar($this->bodega, $this->caja, 3, $this->admin);
+    app(StockInfinitoEnBodega::class)->poner($this->bodega->id, [$this->producto->id], null, $this->admin);
+    $this->actingAs($this->encargado);
+
+    /** @var list<array<string, mixed>> $resultados */
+    $resultados = Livewire::test(CreateCompra::class)
+        ->fillForm(['proveedor_id' => $this->proveedor->id])
+        ->instance()
+        ->callSchemaComponentMethod('form.lineas', 'buscarProductos', ['buscar' => $this->producto->codigo]);
+
+    expect($resultados[0]['infinito'])->toBe('aqui');
+
+    $datos = [
+        'proveedor_id' => $this->proveedor->id,
+        'fecha'        => now()->toDateString(),
+        'lineas'       => [['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 2, 'costo' => 1380]],
+    ];
+
+    // Sin decir cuánto había de cada presentación, no se registra.
+    Livewire::test(CreateCompra::class)
+        ->fillForm([...$datos, 'conteos' => ['p'.$this->producto->id => ['r'.$this->caja->id => 5]]])
+        ->call('create')
+        ->assertNotified($this->producto->descripcion.' tiene stock infinito en esta bodega: escriba cuánto había antes de esta compra.');
+
+    expect(Compra::query()->count())->toBe(0)
+        ->and(StockInfinitoEnBodega::de($this->bodega->id, [$this->producto->id]))->toBe([$this->producto->id]);
+
+    // Había 5 CJ12 y 4 UN: queda contado, se le quita el stock infinito y entran las 2 CJ12.
+    Livewire::test(CreateCompra::class)
+        ->fillForm([...$datos, 'conteos' => ['p'.$this->producto->id => ['r'.$this->caja->id => 5, 'r'.$this->base->id => 4]]])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $compra = Compra::query()->sole();
+    $conteo = MovimientoInventario::query()->where('tipo', TipoMovimiento::ConteoInterno)->orderBy('presentacion_id')->get();
+
+    expect(StockInfinitoEnBodega::de($this->bodega->id, [$this->producto->id]))->toBe([])
+        ->and([Existencia::de($this->bodega->id, $this->caja->id), Existencia::de($this->bodega->id, $this->base->id)])->toBe([7, 4])
+        ->and($conteo)->toHaveCount(2)
+        ->and($conteo->pluck('nota')->unique()->all())->toBe([mb_strtoupper('Conteo interno · '.StockInfinitoEnBodega::AL_QUITAR.' · compra '.$compra->numero)])
+        ->and(MovimientoInventario::query()->where('compra_id', $compra->id)->pluck('cantidad')->all())->toBe([2]);
 });
 
 test('la compra pide al menos un producto y el costo de cada uno', function (): void {

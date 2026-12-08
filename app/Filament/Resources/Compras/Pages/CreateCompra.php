@@ -31,8 +31,9 @@ class CreateCompra extends CreateRecord
 
     /**
      * La compra entra por RegistrarCompra: existencia de la bodega, costo,
-     * precio de venta e historial, todo junto. El encargado registra solo
-     * para su bodega.
+     * precio de venta e historial, todo junto (y a los de stock infinito en
+     * la bodega se les quita, con lo que había: CompraForm::conteos). El
+     * encargado registra solo para su bodega.
      *
      * @param array<string, mixed> $data
      */
@@ -62,6 +63,7 @@ class CreateCompra extends CreateRecord
                 is_string($data['factura_proveedor'] ?? null) ? $data['factura_proveedor'] : null,
                 filled($data['fecha'] ?? null) ? Carbon::parse((string) $data['fecha']) : null,
                 is_string($data['notas'] ?? null) ? $data['notas'] : null,
+                CompraForm::conteos($data),
             );
         } catch (ReglaNegocioException $e) {
             Notification::make()->title($e->getMessage())->danger()->send();

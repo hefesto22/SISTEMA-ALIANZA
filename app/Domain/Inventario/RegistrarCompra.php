@@ -48,16 +48,25 @@ use Illuminate\Support\Facades\DB;
  * (App\Domain\Precios\PreciosDeBodega): la que todavía no tiene los suyos
  * de ese producto parte de los de base y desde esta compra queda con los
  * suyos. Lo que se compra se vende en esa bodega.
+ *
+ * Un producto con stock infinito solo en esa bodega (2026-12-08): antes de
+ * que entre la compra se le quita y cada presentación queda en lo que había
+ * de verdad ($habia, que pide la compra), como conteo interno "AL QUITAR EL
+ * STOCK INFINITO · COMPRA N". Sin eso no se registra: así la compra suma a
+ * lo que hay contado. El de todas las bodegas (Productos y precios) no se
+ * toca aquí: la compra entra igual.
  */
 final class RegistrarCompra
 {
     public function __construct(
         private readonly ActualizarPrecioProducto $precios,
         private readonly MoverExistencia $mover,
+        private readonly StockInfinitoEnBodega $stockInfinito,
     ) {}
 
     /**
      * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado
+     * @param array<int, array<int, int>> $habia [producto_id => [presentacion_id => lo que había antes de la compra]] de los que tienen stock infinito en la bodega
      */
     public function ejecutar(
         Bodega $bodega,
@@ -67,12 +76,13 @@ final class RegistrarCompra
         ?string $facturaProveedor = null,
         ?Carbon $fecha = null,
         ?string $notas = null,
+        array $habia = [],
     ): Compra {
         if ($lineas === []) {
             throw new ReglaNegocioException('Agregue al menos un producto a la compra.');
         }
 
-        return DB::transaction(function () use ($bodega, $proveedor, $lineas, $usuario, $facturaProveedor, $fecha, $notas): Compra {
+        return DB::transaction(function () use ($bodega, $proveedor, $lineas, $usuario, $facturaProveedor, $fecha, $notas, $habia): Compra {
             $compra = Compra::query()->create([
                 'bodega_id'         => $bodega->id,
                 'proveedor_id'      => $proveedor->id,
@@ -81,6 +91,8 @@ final class RegistrarCompra
                 'notas'             => filled($notas) ? trim((string) $notas) : null,
                 'user_id'           => $usuario->id,
             ]);
+
+            $this->quitarStockInfinito($compra, $bodega, $lineas, $habia, $usuario);
 
             $metodo = Configuracion::actual()->metodo_costo;
             $subtotal = 0.0;
@@ -104,6 +116,44 @@ final class RegistrarCompra
 
             return $compra;
         });
+    }
+
+    /**
+     * Los productos de la compra con stock infinito solo en esta bodega: se
+     * les quita y cada presentación que se vende queda en lo que había antes
+     * de la compra (conteo interno). Si falta alguna, no se registra.
+     *
+     * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas
+     * @param array<int, array<int, int>> $habia
+     *
+     * @throws ReglaNegocioException
+     */
+    private function quitarStockInfinito(Compra $compra, Bodega $bodega, array $lineas, array $habia, User $usuario): void
+    {
+        $conStock = StockInfinitoEnBodega::de($bodega->id, array_values(array_unique(array_map(fn (array $linea): int => $linea['producto_id'], $lineas))));
+
+        if ($conStock === []) {
+            return;
+        }
+
+        $productos = Producto::query()
+            ->whereKey($conStock)
+            // El de todas las bodegas se quita en Productos y precios.
+            ->where('stock_infinito', false)
+            ->with('presentaciones.unidadMedida')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($productos as $producto) {
+            $cuanto = $habia[$producto->id] ?? [];
+            $falta = $producto->presentacionesActivas()->first(fn (Presentacion $presentacion): bool => ! array_key_exists($presentacion->id, $cuanto));
+
+            if ($cuanto === [] || $falta !== null) {
+                throw new ReglaNegocioException("{$producto->descripcion} tiene stock infinito en esta bodega: escriba cuánto había antes de esta compra.");
+            }
+
+            $this->stockInfinito->quitarYContar($bodega->id, $producto, $cuanto, $usuario, StockInfinitoEnBodega::AL_QUITAR." · compra {$compra->numero}");
+        }
     }
 
     /**

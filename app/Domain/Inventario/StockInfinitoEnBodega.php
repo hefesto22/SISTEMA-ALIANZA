@@ -20,7 +20,8 @@ use Illuminate\Support\Facades\DB;
  *  - quitar(): desde ahora se descuenta otra vez.
  *  - quitarYContar(): lo quita y deja cada presentación en lo que hay de
  *    verdad, como conteo interno ("Conteo interno · al quitar el stock
- *    infinito"). Todo o nada.
+ *    infinito"). Todo o nada. Lo usan Productos y existencias y la compra
+ *    (RegistrarCompra: lo que había antes de que entre).
  *
  * En las demás bodegas no cambia nada. El de todas las bodegas (Productos y
  * precios) y el de la bodega entera (Administración → Bodegas) no se tocan
@@ -100,20 +101,21 @@ final class StockInfinitoEnBodega
     /**
      * Le quita el stock infinito y deja cada presentación en lo que hay
      * ahora (las que no vienen no se tocan). Devuelve cuántas presentaciones
-     * cambiaron.
+     * cambiaron. El detalle del conteo interno es AL_QUITAR, o el que se dé
+     * (la compra le agrega su número).
      *
      * @param array<int, int> $quedan [presentacion_id => cuánto hay ahora]
      *
      * @throws ReglaNegocioException
      */
-    public function quitarYContar(int $bodegaId, Producto $producto, array $quedan, User $usuario): int
+    public function quitarYContar(int $bodegaId, Producto $producto, array $quedan, User $usuario, ?string $detalle = null): int
     {
-        return DB::transaction(function () use ($bodegaId, $producto, $quedan, $usuario): int {
+        return DB::transaction(function () use ($bodegaId, $producto, $quedan, $usuario, $detalle): int {
             if ($this->quitar($bodegaId, [$producto->id]) === 0) {
                 throw new ReglaNegocioException("{$producto->descripcion} no tiene stock infinito en esta bodega.");
             }
 
-            return $quedan === [] ? 0 : $this->entradaOBaja->conteoInterno($bodegaId, $producto, $quedan, self::AL_QUITAR, $usuario);
+            return $quedan === [] ? 0 : $this->entradaOBaja->conteoInterno($bodegaId, $producto, $quedan, $detalle ?? self::AL_QUITAR, $usuario);
         });
     }
 

@@ -8,12 +8,17 @@ use App\Filament\Schemas\Components\LineasCompra;
 use App\Filament\Support\Acceso;
 use App\Models\Bodega;
 use App\Models\Proveedor;
+use Closure;
+use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 
 /**
@@ -29,6 +34,15 @@ use Filament\Support\Icons\Heroicon;
  * Compacta: los datos de la factura en un renglón en la computadora y las
  * secciones con menos relleno, para que una compra de muchos productos no
  * se haga larga.
+ *
+ * Si el proveedor no está, el «+» al lado lo agrega ahí mismo (nombre,
+ * nombre corto, RTN y teléfono) y queda escogido; lo demás se completa en
+ * Proveedores (2026-12-08). Quien tiene «Create:Proveedor»: administración
+ * y el encargado de bodega.
+ *
+ * Los productos con stock infinito en la bodega piden cuánto había antes
+ * de la compra (LineasCompra); va en «conteos» (conteos()) y RegistrarCompra
+ * les quita el stock infinito.
  */
 final class CompraForm
 {
@@ -52,6 +66,15 @@ final class CompraForm
                             ->required()
                             // Los productos que se buscan abajo son de este proveedor.
                             ->live()
+                            ->createOptionForm(self::proveedorNuevo())
+                            ->createOptionUsing(fn (array $data): int => self::crearProveedor($data))
+                            ->createOptionAction(fn (Action $action): Action => $action
+                                ->tooltip('Agregar proveedor nuevo')
+                                ->modalHeading('Nuevo proveedor')
+                                ->modalDescription('Queda escogido en esta compra. Lo demás (código, razón social, dirección) se completa en Precios → Proveedores.')
+                                ->modalSubmitActionLabel('Agregar proveedor')
+                                ->modalWidth(Width::Large)
+                                ->visible(fn (): bool => Acceso::puede('Create:Proveedor')))
                             ->columnSpan(['sm' => 2]),
                         Select::make('bodega_id')
                             ->label('Entra a la bodega')
@@ -78,6 +101,9 @@ final class CompraForm
                         LineasCompra::make('lineas')
                             ->label('Productos')
                             ->hiddenLabel(),
+                        // Lo que había antes de la compra de los que tienen stock infinito (lo llena LineasCompra).
+                        Hidden::make('conteos')
+                            ->default([]),
                     ]),
                 Section::make('Notas')
                     ->icon(Heroicon::OutlinedChatBubbleBottomCenterText)
@@ -119,6 +145,99 @@ final class CompraForm
         }
 
         return $lineas;
+    }
+
+    /**
+     * Lo que había antes de la compra de cada producto con stock infinito en
+     * la bodega, como lo recibe RegistrarCompra: [producto_id =>
+     * [presentacion_id => cantidad]]. Lo vacío no va (RegistrarCompra avisa
+     * que falta).
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array<int, array<int, int>>
+     */
+    public static function conteos(array $data): array
+    {
+        $conteos = [];
+
+        foreach ((array) ($data['conteos'] ?? []) as $producto => $presentaciones) {
+            $productoId = (int) ltrim((string) $producto, 'p');
+
+            if ($productoId < 1 || ! is_array($presentaciones)) {
+                continue;
+            }
+
+            foreach ($presentaciones as $presentacion => $cantidad) {
+                $presentacionId = (int) ltrim((string) $presentacion, 'r');
+
+                if ($presentacionId > 0 && is_numeric($cantidad)) {
+                    $conteos[$productoId][$presentacionId] = (int) $cantidad;
+                }
+            }
+        }
+
+        return $conteos;
+    }
+
+    /**
+     * El modal «Nuevo proveedor» de la compra: lo básico; lo demás se
+     * completa en Proveedores.
+     *
+     * @return list<Grid>
+     */
+    private static function proveedorNuevo(): array
+    {
+        return [
+            Grid::make(['default' => 1, 'sm' => 2])->schema([
+                TextInput::make('nombre')
+                    ->label('Nombre')
+                    ->required()
+                    ->maxLength(255)
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        if (is_string($value) && Proveedor::query()->whereRaw('UPPER(nombre) = ?', [mb_strtoupper(trim($value))])->exists()) {
+                            $fail('Ese proveedor ya existe: búsquelo en la lista.');
+                        }
+                    })
+                    ->columnSpanFull(),
+                TextInput::make('nombre_corto')
+                    ->label('Nombre corto')
+                    ->placeholder('Ej. LACEIBA')
+                    ->maxLength(40),
+                TextInput::make('rtn')
+                    ->label('RTN')
+                    ->maxLength(20),
+                TextInput::make('telefono')
+                    ->label('Teléfono')
+                    ->tel()
+                    ->maxLength(60)
+                    ->columnSpanFull(),
+            ]),
+        ];
+    }
+
+    /**
+     * Crea el proveedor del modal y devuelve su id (queda escogido).
+     *
+     * @param array<string, mixed> $data
+     */
+    private static function crearProveedor(array $data): int
+    {
+        abort_unless(Acceso::puede('Create:Proveedor'), 403);
+
+        $texto = function (string $campo) use ($data): ?string {
+            $valor = $data[$campo] ?? null;
+
+            return is_string($valor) && trim($valor) !== '' ? trim($valor) : null;
+        };
+
+        return Proveedor::query()->create([
+            'nombre'       => (string) $texto('nombre'),
+            'nombre_corto' => $texto('nombre_corto'),
+            'rtn'          => $texto('rtn'),
+            'telefono'     => $texto('telefono'),
+            'activo'       => true,
+        ])->id;
     }
 
     /**
