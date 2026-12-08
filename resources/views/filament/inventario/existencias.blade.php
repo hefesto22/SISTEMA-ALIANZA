@@ -77,7 +77,7 @@
         .ex-nada { font-size: 0.8125rem; color: var(--gray-400); }
 
         /* Columna «Stock ∞»: el interruptor (al tocarlo abre el modal). */
-        .ex-switch { position: relative; display: inline-block; width: 2.25rem; height: 1.25rem; border-radius: 999px; vertical-align: middle; background: var(--gray-200); transition: background 0.15s; }
+        .ex-switch { position: relative; display: inline-block; flex: none; width: 2.25rem; height: 1.25rem; overflow: hidden; border-radius: 999px; vertical-align: middle; background: var(--gray-200); transition: background 0.15s; }
         .dark .ex-switch { background: rgb(255 255 255 / 0.14); }
         .ex-switch::after { content: ""; position: absolute; top: 0.1875rem; left: 0.1875rem; width: 0.875rem; height: 0.875rem; border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); transition: left 0.15s; }
         .dark .ex-switch::after { background: var(--gray-300); }
