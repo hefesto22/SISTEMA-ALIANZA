@@ -266,12 +266,15 @@ class PedidosTable
      */
     private static function porDia(): Group
     {
+        // Sin ->date(): con él Filament lee el título como fecha ("Hoy · 09/12" no lo es).
+        // La llave es el día (AAAA-MM-DD) y con ella se ordena y se filtra.
         return Group::make('fecha')
-            ->date()
             ->titlePrefixedWithLabel(false)
+            ->getKeyFromRecordUsing(fn (Pedido $record): string => $record->fecha->toDateString())
             ->getTitleFromRecordUsing(fn (Pedido $record): string => self::tituloDelDia($record->fecha))
             ->getDescriptionFromRecordUsing(fn (Pedido $record): ?string => self::resumenDelDia($record))
-            ->orderQueryUsing(fn (Builder $query, string $direction): Builder => $query->orderBy('pedidos.fecha', $direction));
+            ->orderQueryUsing(fn (Builder $query, string $direction): Builder => $query->orderBy('pedidos.fecha', $direction))
+            ->scopeQueryByKeyUsing(fn (Builder $query, ?string $key): Builder => $query->whereDate('pedidos.fecha', (string) $key));
     }
 
     private static function tituloDelDia(Carbon $fecha): string
