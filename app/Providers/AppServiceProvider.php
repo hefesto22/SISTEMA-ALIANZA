@@ -8,6 +8,7 @@ use App\Filament\Resources\Pedidos\Pages\CreatePedido;
 use App\Filament\Resources\Pedidos\Pages\EditPedido;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Filament\Resources\Pedidos\Pages\ViewPedido;
+use App\Filament\Resources\Productos\Pages\ListProductos;
 use App\Listeners\RecordUserLogin;
 use App\Policies\ActivityPolicy;
 use Carbon\Carbon;
@@ -74,6 +75,14 @@ class AppServiceProvider extends ServiceProvider
             PanelsRenderHook::PAGE_START,
             fn (): string => view('filament.pedidos.estilos-movil')->render(),
             scopes: [ListPedidos::class, CreatePedido::class, EditPedido::class, ViewPedido::class],
+        );
+
+        // Productos y precios, compacta: filas más bajas y los colores de la
+        // existencia (filament/productos/estilos).
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::PAGE_START,
+            fn (): string => view('filament.productos.estilos')->render(),
+            scopes: ListProductos::class,
         );
 
         // ─── Eventos ────────────────────────────────────────────────────

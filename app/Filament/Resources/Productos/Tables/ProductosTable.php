@@ -21,6 +21,8 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
+use Filament\Support\Enums\FontFamily;
+use Filament\Support\Enums\Size;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
@@ -31,6 +33,7 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 
 /**
  * Lista de precios: una fila por producto con lo que el vendedor necesita
@@ -45,6 +48,13 @@ use Illuminate\Support\Collection;
  * encargado o la que administración escoge en el filtro «Precios» (sin
  * escoger, los de base). Con bodega, "Se vende aquí" dice si el producto se
  * vende en ella (también para varios a la vez).
+ *
+ * Compacta (diseño del 2026-12-09, canvas «Pedidos compacto», «Productos y
+ * precios · compacto»): el nombre en un renglón y debajo el código, la
+ * categoría, el ISV (G/E) y la utilidad; Pres. · Costo · Precio · Existencia
+ * con una línea por presentación, en el mismo orden en las cuatro (se lee de
+ * corrido: CJ24 · costo · precio · cuántas hay). Los estilos (filas más
+ * bajas, colores de la existencia) en filament/productos/estilos.
  */
 class ProductosTable
 {
@@ -62,8 +72,10 @@ class ProductosTable
                         ->orWhere(fn (Builder $d): Builder => Busqueda::en($d, ['productos.descripcion'], $search))))
                     ->sortable()
                     ->weight('semibold')
-                    ->wrap()
-                    ->description(fn (Producto $record): string => "{$record->codigo} · {$record->categoria->nombre}"),
+                    // En un renglón; debajo el código, la categoría, el ISV y la utilidad.
+                    ->limit(50)
+                    ->tooltip(fn (Producto $record): ?string => mb_strlen($record->descripcion) > 50 ? $record->descripcion : null)
+                    ->description(fn (Producto $record): HtmlString => self::datos($record, $verCostos)),
                 TextColumn::make('codigo')
                     ->label('Código')
                     ->copyable()
@@ -75,24 +87,24 @@ class ProductosTable
                     ->color('gray')
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                TextColumn::make('gravado')
-                    ->label('ISV')
-                    ->badge()
-                    ->formatStateUsing(fn (bool $state): string => $state ? 'G' : 'E')
-                    ->color(fn (bool $state): string => $state ? 'info' : 'gray')
-                    ->tooltip(fn (Producto $record): string => $record->gravado ? 'Gravado 15%' : 'Exento')
-                    ->alignCenter(),
+                // Una línea por presentación, en el mismo orden en Pres., Costo, Precio y Existencia.
+                TextColumn::make('presentaciones_siglas')
+                    ->label('Pres.')
+                    ->state(fn (Producto $record): array => array_map(fn (Presentacion $presentacion): string => $presentacion->sigla(), self::renglones($record)))
+                    ->listWithLineBreaks()
+                    ->fontFamily(FontFamily::Mono)
+                    ->weight('bold')
+                    ->color('gray'),
                 TextColumn::make('costos')
                     ->label('Costo')
                     ->state(fn (Producto $record): array => self::costos($record))
                     ->listWithLineBreaks()
-                    ->description(fn (Producto $record): string => self::porcentaje(self::margen($record)).' util.')
                     ->tooltip(fn (Producto $record): string => $record->gravado ? 'Costo promedio de cada presentación, con ISV' : 'Costo promedio de cada presentación')
                     ->alignEnd()
                     ->color('gray')
                     ->visible($verCostos),
                 TextColumn::make('precios')
-                    ->label('Precios')
+                    ->label('Precio')
                     ->state(fn (Producto $record): array => self::precios($record, $verCostos))
                     ->listWithLineBreaks()
                     ->html()
@@ -100,20 +112,17 @@ class ProductosTable
                     ->weight('bold')
                     ->color('primary'),
                 TextColumn::make('existencia')
-                    ->label('Existencia')
-                    ->state(fn (Producto $record): string => $record->existenciaPorPresentacion(self::porPresentacion($record)))
-                    ->description(fn (): ?string => Acceso::veTodo() ? 'todas las bodegas' : null)
-                    ->color(fn (Producto $record): string => match (true) {
-                        self::existencia($record) > 0 => 'success',
-                        $record->stock_infinito       => 'gray',
-                        default                       => 'danger',
-                    })
+                    ->label(fn (): string => Acceso::veTodo() ? 'Existencia (todas)' : 'Existencia')
+                    ->state(fn (Producto $record): array => self::existencias($record))
+                    ->listWithLineBreaks()
+                    ->html()
+                    ->tooltip(fn (): ?string => Acceso::veTodo() ? 'De todas las bodegas' : null)
                     ->weight('semibold')
                     ->alignEnd()
                     // Es la suma que trae la consulta (alias), no una columna de productos.
                     ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('existencia', $direction === 'desc' ? 'desc' : 'asc')),
                 ToggleColumn::make('se_vende_aqui')
-                    ->label('Se vende aquí')
+                    ->label('Se vende')
                     ->getStateUsing(fn (Producto $record): bool => $record->presentaciones->first()->seVendeEnBodega ?? true)
                     ->tooltip('Apagado: no sale en la preventa ni en los pedidos de esta bodega.')
                     ->alignCenter()
@@ -135,7 +144,7 @@ class ProductosTable
                         return $state;
                     }),
                 ToggleColumn::make('stock_infinito')
-                    ->label('Stock infinito')
+                    ->label('Stock ∞')
                     ->tooltip('Encendido: se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (las compras y los conteos sí).')
                     ->onColor('warning')
                     ->alignCenter()
@@ -157,6 +166,7 @@ class ProductosTable
             ])
             ->defaultSort('descripcion')
             ->striped()
+            ->extraAttributes(['class' => 'pp-tabla'])
             ->paginated([25, 50, 100])
             ->searchPlaceholder('Código o nombre del producto')
             ->filters([
@@ -218,7 +228,11 @@ class ProductosTable
                     ->visible($verCostos),
             ])
             ->recordActions([
-                ActualizarPrecioAction::make()->label('Actualizar'),
+                ActualizarPrecioAction::make()
+                    ->label('Actualizar')
+                    ->button()
+                    ->outlined()
+                    ->size(Size::Small),
                 ActionGroup::make([
                     ViewAction::make()->label('Ver, historial y kárdex'),
                     AjustarExistenciaAction::make(),
@@ -355,7 +369,7 @@ class ProductosTable
      */
     private static function precios(Producto $producto, bool $verCostos): array
     {
-        return array_values($producto->presentacionesActivas()
+        return array_values(collect(self::renglones($producto))
             ->map(fn (Presentacion $presentacion): string => e($presentacion->sigla()).' · '
                 .($presentacion->precio > 0 ? e(lempiras($presentacion->precioConIsv())) : '<span style="color:var(--danger-600)">sin precio</span>')
                 .($verCostos && $presentacion->precio_fijo ? ' <span style="opacity:.6;font-weight:500">· fijo</span>' : ''))
@@ -369,9 +383,63 @@ class ProductosTable
      */
     private static function costos(Producto $producto): array
     {
-        return array_values($producto->presentacionesActivas()
+        return array_values(collect(self::renglones($producto))
             ->map(fn (Presentacion $presentacion): string => $presentacion->sigla().' · '.lempiras(CalculadoraPrecio::conIsv($presentacion->costo, $producto->gravado)))
             ->all());
+    }
+
+    /**
+     * Las presentaciones de cada renglón, en el mismo orden en Pres., Costo,
+     * Precio y Existencia: las que se venden y, si una apagada todavía tiene
+     * existencia, también esa (para no esconder lo que hay).
+     *
+     * @return list<Presentacion>
+     */
+    private static function renglones(Producto $producto): array
+    {
+        $hay = self::porPresentacion($producto);
+
+        return array_values($producto->presentaciones
+            ->filter(fn (Presentacion $presentacion): bool => $presentacion->activo || ($hay[$presentacion->id] ?? 0) !== 0)
+            ->all());
+    }
+
+    /**
+     * Cuántas hay de cada presentación, una por renglón: en verde si hay, en
+     * rojo si no (en gris con stock infinito, que se vende igual).
+     *
+     * @return list<string>
+     */
+    private static function existencias(Producto $producto): array
+    {
+        $hay = self::porPresentacion($producto);
+
+        return array_map(function (Presentacion $presentacion) use ($hay, $producto): string {
+            $cantidad = $hay[$presentacion->id] ?? 0;
+            $clase = match (true) {
+                $cantidad > 0             => 'pp-hay',
+                $producto->stock_infinito => 'pp-infinito',
+                default                   => 'pp-falta',
+            };
+
+            return '<span class="'.$clase.'">'.number_format($cantidad).'</span>';
+        }, self::renglones($producto));
+    }
+
+    /**
+     * Debajo del nombre: "29000231 · DEL MONTE · G · 15% util." (la
+     * utilidad, solo a quien ve costos).
+     */
+    private static function datos(Producto $producto, bool $verCostos): HtmlString
+    {
+        $isv = $producto->gravado
+            ? '<span class="pp-isv pp-gravado" title="Gravado 15%">G</span>'
+            : '<span class="pp-isv" title="Exento">E</span>';
+
+        return new HtmlString(
+            '<span class="pp-codigo">'.e($producto->codigo).'</span> · '.e($producto->categoria->nombre).' '.$isv
+            .($verCostos ? ' · '.e(self::porcentaje(self::margen($producto))).' util.' : ''),
+        );
     }
 
     /**
@@ -389,16 +457,6 @@ class ProductosTable
         }
 
         return $cantidades;
-    }
-
-    /**
-     * La existencia total en unidades base que trae la consulta (ProductoResource::getEloquentQuery).
-     */
-    private static function existencia(Producto $producto): int
-    {
-        $existencia = $producto->getAttribute('existencia');
-
-        return is_numeric($existencia) ? (int) $existencia : 0;
     }
 
     /**
