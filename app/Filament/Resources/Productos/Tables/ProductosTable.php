@@ -53,8 +53,11 @@ use Illuminate\Support\HtmlString;
  * precios · compacto»): el nombre en un renglón y debajo el código, la
  * categoría, el ISV (G/E) y la utilidad; Pres. · Costo · Precio · Existencia
  * con una línea por presentación, en el mismo orden en las cuatro (se lee de
- * corrido: CJ24 · costo · precio · cuántas hay). Los estilos (filas más
- * bajas, colores de la existencia) en filament/productos/estilos.
+ * corrido: CJ24 · costo · precio · cuántas hay; la sigla solo en Pres.).
+ * Cabe sin barra de lado en una laptop (2026-12-09): celdas más angostas y,
+ * en pantallas de menos de 1280 px, "Actualizar" solo con el ícono. Los
+ * estilos (filas más bajas, colores de la existencia) en
+ * filament/productos/estilos.
  */
 class ProductosTable
 {
@@ -232,7 +235,10 @@ class ProductosTable
                     ->label('Actualizar')
                     ->button()
                     ->outlined()
-                    ->size(Size::Small),
+                    ->size(Size::Small)
+                    // En pantallas angostas solo el ícono (filament/productos/estilos).
+                    ->tooltip('Actualizar precio')
+                    ->extraAttributes(['class' => 'pp-actualizar']),
                 ActionGroup::make([
                     ViewAction::make()->label('Ver, historial y kárdex'),
                     AjustarExistenciaAction::make(),
@@ -362,29 +368,28 @@ class ProductosTable
     }
 
     /**
-     * "UN · L 12.39", "CJ12 · L 148.68 · fijo" de las que se venden (sin
-     * precio: "CJ12 · sin precio").
+     * "L 12.39", "L 148.68 · fijo" de cada renglón (sin precio: "sin precio";
+     * la sigla va en Pres.).
      *
      * @return list<string>
      */
     private static function precios(Producto $producto, bool $verCostos): array
     {
         return array_values(collect(self::renglones($producto))
-            ->map(fn (Presentacion $presentacion): string => e($presentacion->sigla()).' · '
-                .($presentacion->precio > 0 ? e(lempiras($presentacion->precioConIsv())) : '<span style="color:var(--danger-600)">sin precio</span>')
+            ->map(fn (Presentacion $presentacion): string => ($presentacion->precio > 0 ? e(lempiras($presentacion->precioConIsv())) : '<span style="color:var(--danger-600)">sin precio</span>')
                 .($verCostos && $presentacion->precio_fijo ? ' <span style="opacity:.6;font-weight:500">· fijo</span>' : ''))
             ->all());
     }
 
     /**
-     * "UN · L 10.65", "CJ48 · L 511.26": el costo promedio de cada una que se vende.
+     * "L 10.65", "L 511.26": el costo promedio de cada una (la sigla va en Pres.).
      *
      * @return list<string>
      */
     private static function costos(Producto $producto): array
     {
         return array_values(collect(self::renglones($producto))
-            ->map(fn (Presentacion $presentacion): string => $presentacion->sigla().' · '.lempiras(CalculadoraPrecio::conIsv($presentacion->costo, $producto->gravado)))
+            ->map(fn (Presentacion $presentacion): string => lempiras(CalculadoraPrecio::conIsv($presentacion->costo, $producto->gravado)))
             ->all());
     }
 

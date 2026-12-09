@@ -3,7 +3,7 @@
     compacto», «Productos y precios · compacto»; App\Filament\Resources\
     Productos\Tables\ProductosTable, clase pp-tabla). Va al inicio de la
     página (PanelsRenderHook::PAGE_START; AppServiceProvider).
-      - Filas más bajas.
+      - Filas más bajas y celdas más angostas, para que quepa sin barra de lado.
       - Debajo del nombre: el código en monoespaciada y el ISV (G/E) como
         etiqueta chica.
       - La existencia de cada presentación: verde si hay, rojo si no, gris
@@ -15,6 +15,17 @@
     .pp-tabla .fi-ta-cell:has(.fi-ta-actions),
     .pp-tabla .fi-ta-cell:has(.fi-ta-record-checkbox),
     .pp-tabla .fi-ta-selection-cell { padding-top: 0.55rem; padding-bottom: 0.55rem; }
+
+    /* Que quepa sin barra de lado (2026-12-09): celdas más angostas y, en pantallas angostas,
+       "Actualizar" solo con el ícono (el nombre sale al pasar el mouse). */
+    .pp-tabla .fi-ta-header-cell,
+    .pp-tabla .fi-ta-text:not(.fi-inline),
+    .pp-tabla .fi-ta-toggle:not(.fi-inline),
+    .pp-tabla .fi-ta-cell:has(.fi-ta-actions) { padding-left: 0.5rem; padding-right: 0.5rem; }
+    .pp-tabla .fi-ta-cell:last-child { padding-right: 1rem; }
+    @media (max-width: 1279px) {
+        .pp-tabla .pp-actualizar { width: 2rem; padding-left: 0; padding-right: 0; gap: 0; font-size: 0; justify-content: center; }
+    }
 
     .pp-codigo { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-weight: 600; color: var(--gray-700); }
     .dark .pp-codigo { color: var(--gray-300); }
