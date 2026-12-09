@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pedidos\Pages;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Pedidos\CambiosDeLineas;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\VentaEnBodega;
 use App\Enums\AccionBitacora;
@@ -28,6 +29,14 @@ class EditPedido extends EditRecord
      */
     protected ?bool $hasDatabaseTransactions = true;
 
+    /**
+     * Lo que pedía antes de guardar (beforeValidate), para anotar en la
+     * bitácora qué cambió de cada producto.
+     *
+     * @var array<int, array{cantidad: int, unitario: float}>
+     */
+    private array $pedia = [];
+
     protected function getHeaderActions(): array
     {
         return [
@@ -43,6 +52,7 @@ class EditPedido extends EditRecord
     protected function beforeValidate(): void
     {
         $actual = Pedido::query()->lockForUpdate()->find($this->getRecord()->getKey());
+        $this->pedia = $actual === null ? [] : CambiosDeLineas::pide($actual);
 
         if ($actual === null || ! $actual->estaPendiente()) {
             Notification::make()
@@ -106,7 +116,7 @@ class EditPedido extends EditRecord
 
         app(RecalcularPedido::class)->ejecutar($pedido, preciosVigentes: true);
 
-        Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Cambio, Bitacora::delPedido($pedido).' · '.lempiras($pedido->total), pedidoId: $pedido->id);
+        Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Cambio, Bitacora::delPedido($pedido).' · '.lempiras($pedido->total), pedidoId: $pedido->id, cambios: CambiosDeLineas::entre($this->pedia, CambiosDeLineas::pide($pedido)));
 
         if ($pedido->en_bodega) {
             CreatePedido::validarVentaEnBodega($pedido);

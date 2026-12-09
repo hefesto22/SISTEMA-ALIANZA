@@ -2,17 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Domain\Cargas\HojaDeCarga;
 use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Cargas\LiquidarCarga;
 use App\Domain\Facturacion\DiasDeFacturacion;
 use App\Domain\Facturacion\FiltroDeCuadros;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
+use App\Domain\Reportes\DetalleDePedidos;
 use App\Domain\Reportes\Sublista;
 use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
 use App\Enums\Rol;
+use App\Filament\Resources\Cargas\Pages\ViewCarga;
 use App\Filament\Resources\Facturas\Pages\ListFacturas;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Models\Bitacora;
@@ -428,4 +431,70 @@ test('la bitácora anota lo que se hace en el manifiesto y quién lo hizo; solo 
         ->set('activeTab', ListPedidos::LIQUIDADO)
         ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
         ->assertMountedActionModalSee(['Sublista de productos', 'Resumen del manifiesto', 'Bitácora']);
+});
+
+test('cada pedido a detalle: lo que pidió, lo que salió, lo que se entregó y quién lo cambió; en Ver liquidación y en la bitácora', function (): void {
+    $suave = presentacion($this->suave);
+
+    // ANA levanta 5 de suavizante y lo cambia a 3 (la edición anota el cambio por producto).
+    $this->actingAs($this->ana);
+    $pedido = pedidoDeManifiesto($this, $this->centro, $this->ana, [[$suave->id, 3], [caja($this->jabon)->id, 1]]);
+    $manifiesto = Manifiesto::query()->sole();
+    Bitacora::anotar($manifiesto->id, AccionBitacora::Cambio, Bitacora::delPedido($pedido), $this->ana, $pedido->id, [
+        ['presentacion_id' => $suave->id, 'producto' => 'SUAVIZANTE DE PRUEBA', 'sigla' => 'UN', 'antes' => 5, 'despues' => 3, 'unitario' => 8.05],
+    ]);
+
+    // Bodega solo encontró 2: al validar se anota de cuánto a cuánto.
+    $this->actingAs($this->encargado);
+    $linea = $pedido->items()->where('presentacion_id', $suave->id)->sole();
+    $pedido = app(ValidarDespacho::class)->ejecutar($pedido, [$linea->id => 2], $this->encargado);
+    $valido = Bitacora::query()->where('accion', AccionBitacora::Valido)->sole();
+
+    expect($valido->cambios)->toHaveCount(1)
+        ->and($valido->cambios[0] ?? [])->toMatchArray(['presentacion_id' => $suave->id, 'producto' => 'SUAVIZANTE DE PRUEBA', 'sigla' => 'UN', 'antes' => 3, 'despues' => 2]);
+
+    imprimir($pedido, $this->encargado, ModoImpresion::Originales);
+    $factura = Factura::query()->where('pedido_id', $pedido->id)->sole();
+    $carga = app(LiquidacionDelManifiesto::class)->preparar($manifiesto, $this->encargado);
+    app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => $factura->total, 'cheques' => [], 'transferencias' => []], $this->encargado);
+
+    $detalle = DetalleDePedidos::de([$pedido->id])[$pedido->id];
+    $delSuave = collect($detalle['lineas'])->firstWhere('producto', 'SUAVIZANTE DE PRUEBA');
+    $delJabon = collect($detalle['lineas'])->firstWhere('producto', 'JABON DE PRUEBA');
+
+    expect($detalle['estado'])->toBe('entregada')
+        ->and($detalle['factura'])->toBe(HojaDeCarga::corto($factura->numero))
+        ->and($detalle['cambiados'])->toBe(1)
+        ->and($detalle['salio'])->toBe(round($factura->total, 2))
+        ->and($detalle['entrego'])->toBe(round($factura->total, 2))
+        ->and(array_column($detalle['pasos'], 'que'))->toBe(['Levantó la preventa', 'Cambió la preventa', 'Validó con cambios', 'Imprimió la factura '.HojaDeCarga::corto($factura->numero), 'Entregada'])
+        ->and(array_column($detalle['pasos'], 'quien'))->toBe(['ANA PEREZ', 'ANA PEREZ', $this->encargado->name, $this->encargado->name, $this->encargado->name])
+        ->and($delSuave)->toMatchArray(['sigla' => 'UN', 'codigo' => 'un', 'pidio' => 5, 'salio' => 2, 'devolvio' => 0, 'entrego' => 2])
+        ->and(array_column($delSuave['cambios'] ?? [], 'texto'))->toBe(['Preventa: 5 → 3', 'Al validar: 3 → 2'])
+        ->and(array_column($delSuave['cambios'] ?? [], 'tipo'))->toBe(['baja', 'baja'])
+        ->and($delJabon)->toMatchArray(['sigla' => 'CJ12', 'codigo' => 'cj', 'pidio' => 1, 'salio' => 1, 'entrego' => 1, 'cambios' => []]);
+
+    // Ver liquidación: «Pidió · salió» y «Ver detalle» en cada factura; Imprimir bitácora, solo administración.
+    Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
+        ->assertSee(['Pidió · salió', 'Ver detalle', '1 cambio', 'Preventa: 5 → 3', 'Al validar: 3 → 2', 'Se entregó'])
+        ->assertActionHidden('imprimirBitacora');
+
+    $this->actingAs($this->admin);
+
+    Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
+        ->assertActionVisible('imprimirBitacora');
+
+    $this->get(route('manifiestos.hoja', [$manifiesto, 'bitacora']))
+        ->assertOk()
+        ->assertSeeInOrder(['Bitácora del manifiesto', 'Productos cambiados', '1 · Cada pedido', (string) $pedido->numero, 'PULPERIA DEL CENTRO', 'SUAVIZANTE DE PRUEBA', 'Preventa: 5 → 3', 'Al validar: 3 → 2', 'Total del manifiesto', '2 · Lo que se hizo, hora por hora', 'Cambió la preventa', 'SUAVIZANTE DE PRUEBA UN: 5 → 3', 'Validó', 'SUAVIZANTE DE PRUEBA UN: 3 → 2', '3 · Por persona', 'Revisó']);
+
+    // Lo de antes del 2026-12-08 no traía qué cambió: lo que pidió es lo de la preventa y "Al validar" sale de lo que salió.
+    Bitacora::query()->whereNotNull('cambios')->update(['cambios' => null]);
+    $antes = DetalleDePedidos::de([$pedido->id])[$pedido->id];
+    $delSuave = collect($antes['lineas'])->firstWhere('producto', 'SUAVIZANTE DE PRUEBA');
+
+    expect($delSuave)->toMatchArray(['pidio' => 3, 'salio' => 2])
+        ->and($delSuave['cambios'] ?? [])->toHaveCount(1)
+        ->and($delSuave['cambios'][0] ?? [])->toMatchArray(['texto' => 'Al validar: 3 → 2', 'quien' => $this->encargado->name])
+        ->and(array_column($antes['pasos'], 'que')[2] ?? null)->toBe('Validó');
 });

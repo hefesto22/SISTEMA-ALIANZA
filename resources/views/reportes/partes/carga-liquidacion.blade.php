@@ -6,11 +6,17 @@
     faltó o sobró L 1.00 o más, el motivo con su explicación).
     La hoja para imprimir es otra, con el diseño de las sublistas
     (reportes/sublistas/liquidacion-liquidacion; ImprimirCargaController).
-    Datos: $d = App\Domain\Cargas\HojaDeCarga::datos() de una carga liquidada; $pantalla.
+    En la pantalla, cada factura trae «Pidió · salió» y «Ver detalle» (el
+    pedido producto por producto, con quién lo cambió y a qué hora;
+    filament/cargas/detalle-pedido).
+    Datos: $d = App\Domain\Cargas\HojaDeCarga::datos() de una carga liquidada; $pantalla;
+    $detalles = App\Domain\Reportes\DetalleDePedidos::deLaCarga() (por pedido).
 --}}
 @php
     /** @var array<string, mixed> $d */
     $pantalla ??= false;
+    $detalles = $pantalla ? ($detalles ?? []) : [];
+    $conDetalle = $detalles !== [];
     $c = $d['cuenta'];
     $creditos = array_values(array_filter($d['devoluciones'], fn (array $dev): bool => $dev['credito']));
     $pagos = ['Cheques' => $d['cheques'], 'Transferencias' => $d['transferencias']];
@@ -52,8 +58,8 @@
         <div class="cg-nota"><b>Nota</b>{{ $d['nota'] }}</div>
     @endif
 
-    <section class="rp-seccion">
-        <h2>Cada factura</h2>
+    <section class="rp-seccion" @if ($conDetalle) x-data="{ abierto: null }" @endif>
+        <h2>Cada factura @if ($conDetalle)<small>«Ver detalle»: lo que pidió, lo que salió, lo que se entregó y quién lo cambió</small>@endif</h2>
         <div class="rp-tabla">
             <table>
                 <thead>
@@ -61,16 +67,29 @@
                         <th>Factura</th>
                         <th>Cliente</th>
                         <th>Ruta · vendió</th>
+                        @if ($conDetalle)
+                            <th>Pidió · salió</th>
+                        @endif
                         <th class="n">Total</th>
                         <th>Cómo terminó</th>
+                        @if ($conDetalle)
+                            <th></th>
+                        @endif
                     </tr>
                 </thead>
                 <tbody>
                     @foreach ($d['facturas'] as $f)
-                        <tr @class(['tenue' => $f['estado'] !== \App\Enums\EntregaFactura::Entregada])>
+                        @php($p = $detalles[$f['pedido_id']] ?? null)
+                        <tr
+                            @class(['tenue' => $f['estado'] !== \App\Enums\EntregaFactura::Entregada])
+                            @if ($p !== null) x-bind:class="{ 'dp-fila-abierta': abierto === {{ $f['id'] }} }" @endif
+                        >
                             <td class="dia">{{ $f['corto'] }}</td>
                             <td class="nombre">{{ $f['cliente'] }}<small>{{ $f['municipio'] !== null ? $f['municipio'].' · ' : '' }}Pedido {{ $f['pedido'] }}</small></td>
                             <td>@if ($f['ruta'] !== null)<b>{{ $f['ruta'] }}</b> · @endif{{ $f['vendio'] }}</td>
+                            @if ($conDetalle)
+                                <td>@include('filament.cargas.detalle-resumen', ['p' => $p])</td>
+                            @endif
                             <td class="n monto">{{ number_format($f['total'], 2) }}</td>
                             <td>
                                 @if ($f['estado'] === \App\Enums\EntregaFactura::Entregada)
@@ -79,7 +98,28 @@
                                     {{ $f['nota'] ?? $f['estado']->getLabel() }}
                                 @endif
                             </td>
+                            @if ($conDetalle)
+                                <td class="n">
+                                    @if ($p !== null)
+                                        <button
+                                            type="button"
+                                            class="dp-ver"
+                                            x-on:click="abierto = abierto === {{ $f['id'] }} ? null : {{ $f['id'] }}"
+                                            x-bind:class="{ 'abierto': abierto === {{ $f['id'] }} }"
+                                            x-bind:aria-expanded="abierto === {{ $f['id'] }}"
+                                        >
+                                            <span x-text="abierto === {{ $f['id'] }} ? 'Ocultar detalle' : 'Ver detalle'">Ver detalle</span>
+                                            {{ svg('heroicon-m-chevron-down') }}
+                                        </button>
+                                    @endif
+                                </td>
+                            @endif
                         </tr>
+                        @if ($p !== null)
+                            <tr class="dp-fila-detalle" x-show="abierto === {{ $f['id'] }}" x-cloak>
+                                <td colspan="7">@include('filament.cargas.detalle-pedido', ['p' => $p])</td>
+                            </tr>
+                        @endif
                     @endforeach
                 </tbody>
             </table>

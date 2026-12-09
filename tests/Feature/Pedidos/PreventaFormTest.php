@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 use App\Domain\Inventario\AjustarExistencia;
 use App\Domain\Pedidos\RecalcularPedido;
+use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Enums\Rol;
 use App\Filament\Resources\Pedidos\Pages\CreatePedido;
 use App\Filament\Resources\Pedidos\Pages\EditPedido;
 use App\Filament\Resources\Pedidos\Schemas\PedidoForm;
+use App\Models\Bitacora;
 use App\Models\Bodega;
 use App\Models\Cliente;
 use App\Models\Pedido;
@@ -294,6 +296,13 @@ test('al editar se cargan las líneas, y al guardar se cambian, se quitan y se a
         ->and($items[1]->presentacion_id)->toBe(caja($otro)->id)
         ->and(PedidoItem::query()->whereKey($segunda->id)->exists())->toBeFalse()
         ->and($pedido->fresh()?->total)->toBe(3335.0);
+
+    // La bitácora del manifiesto anota qué cambió de cada producto (en su medida): lo nuevo primero, lo que se quitó al final.
+    $cambio = Bitacora::query()->where('pedido_id', $pedido->id)->where('accion', AccionBitacora::Cambio)->sole();
+
+    expect(array_map(fn (array $linea): array => [$linea['sigla'], $linea['antes'], $linea['despues']], $cambio->cambios ?? []))
+        ->toBe([['CJ12', 0, 2], ['CJ10', 0, 1], ['UN', 3, 0], ['UN', 1, 0]])
+        ->and($cambio->user_id)->toBe($this->vendedor->id);
 });
 
 test('una línea con el id de otro pedido no lo toca: entra como nueva', function (): void {

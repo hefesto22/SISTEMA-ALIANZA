@@ -65,6 +65,8 @@ final class CorregirPedido
             }
 
             $antes = self::cantidades($pedido);
+            // Lo que salía, para anotar en la bitácora qué cambió de cada producto.
+            $salia = CambiosDeLineas::sale($pedido);
 
             AjustarLineas::aplicar($pedido, $sale, faltaSaleCompleta: false, nuevas: $nuevas);
 
@@ -92,7 +94,7 @@ final class CorregirPedido
                 'corregido_at'  => now(),
             ])->save();
 
-            Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Corrigio, Bitacora::delPedido($pedido).' · quedó en '.lempiras($pedido->total).(filled($motivo) ? ' · '.mb_strtoupper(trim((string) $motivo)) : ''), $usuario, $pedido->id);
+            Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Corrigio, Bitacora::delPedido($pedido).' · quedó en '.lempiras($pedido->total).(filled($motivo) ? ' · '.mb_strtoupper(trim((string) $motivo)) : ''), $usuario, $pedido->id, CambiosDeLineas::entre($salia, CambiosDeLineas::sale($pedido)));
 
             return $pedido;
         });

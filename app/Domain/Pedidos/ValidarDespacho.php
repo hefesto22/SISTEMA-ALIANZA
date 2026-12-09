@@ -67,6 +67,9 @@ final class ValidarDespacho
             // Al cliente que debe una venta a crédito no se le despacha nada hasta que termine de pagar.
             CuentaDelCliente::asegurarQuePuedeComprar($pedido->cliente_id, $pedido->id, tambienPedidos: false);
 
+            // Lo que pidió, para anotar en la bitácora qué cambió de cada producto.
+            $pide = CambiosDeLineas::pide($pedido);
+
             AjustarLineas::aplicar($pedido, $despachado, faltaSaleCompleta: true, nuevas: $nuevas);
 
             $precioDelPedido = Configuracion::actual()->precio_al_despachar === PrecioAlDespachar::Pedido;
@@ -89,7 +92,7 @@ final class ValidarDespacho
                 'validado_at'  => now(),
             ])->save();
 
-            Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Valido, Bitacora::delPedido($pedido).' · '.lempiras($pedido->total), $usuario, $pedido->id);
+            Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Valido, Bitacora::delPedido($pedido).' · '.lempiras($pedido->total), $usuario, $pedido->id, CambiosDeLineas::entre($pide, CambiosDeLineas::sale($pedido)));
 
             return $pedido;
         });

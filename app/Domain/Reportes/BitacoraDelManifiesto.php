@@ -17,7 +17,13 @@ use App\Models\User;
  *
  * Hoja: App\Http\Controllers\ManifiestoController (hoja bitacora).
  *
- * @phpstan-type BitacoraFila array{hora: string, quien: string, accion: string, tono: string, detalle: string}
+ * Arriba, cada pedido a detalle (DetalleDePedidos::delManifiesto): lo que
+ * pidió, lo que salió, lo que se entregó y quién lo cambió. Cada anotación
+ * trae lo que cambió de cada producto ("FROSTED FLAKES 600G UN: 3 → 5").
+ *
+ * @phpstan-import-type DetallePedido from DetalleDePedidos
+ *
+ * @phpstan-type BitacoraFila array{hora: string, quien: string, accion: string, tono: string, detalle: string, cambios: list<string>}
  * @phpstan-type BitacoraPersona array{quien: string, cuantas: int, que: string}
  */
 final class BitacoraDelManifiesto
@@ -29,6 +35,7 @@ final class BitacoraDelManifiesto
      *     personas: list<BitacoraPersona>,
      *     desde: string|null,
      *     hasta: string|null,
+     *     pedidos: list<DetallePedido>,
      * }
      */
     public static function datos(Manifiesto $manifiesto): array
@@ -55,6 +62,7 @@ final class BitacoraDelManifiesto
                 'accion'  => $accion,
                 'tono'    => $anotada->accion->tono(),
                 'detalle' => $anotada->detalle,
+                'cambios' => self::cambios($anotada),
             ];
 
             $porPersona[$quien] ??= ['cuantas' => 0, 'que' => []];
@@ -84,7 +92,21 @@ final class BitacoraDelManifiesto
             'personas'    => $personas,
             'desde'       => $primera?->created_at?->format('d/m h:i a'),
             'hasta'       => $ultima?->created_at?->format('d/m h:i a'),
+            'pedidos'     => DetalleDePedidos::delManifiesto($manifiesto),
         ];
+    }
+
+    /**
+     * Lo que cambió de cada producto: "FROSTED FLAKES 600G UN: 3 → 5".
+     *
+     * @return list<string>
+     */
+    private static function cambios(Bitacora $anotada): array
+    {
+        return array_map(
+            fn (array $cambio): string => trim($cambio['producto'].' '.$cambio['sigla']).': '.$cambio['antes'].' → '.$cambio['despues'],
+            $anotada->cambios ?? [],
+        );
     }
 
     /**

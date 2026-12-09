@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Domain\Cargas\CuentaCarga;
 use App\Domain\Facturacion\ResumenDelDia;
 use App\Domain\Reportes\BitacoraDelManifiesto;
 use App\Domain\Reportes\Membrete;
 use App\Domain\Reportes\Sublista;
 use App\Enums\EstadoPedido;
+use App\Models\Carga;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\User;
@@ -132,35 +134,76 @@ class ManifiestoController extends Controller
     }
 
     /**
-     * La bitácora: todo lo que se hizo en el manifiesto y quién.
+     * La bitácora: cada pedido a detalle (lo que pidió, lo que salió, lo que
+     * se entregó y quién lo cambió), todo lo que se hizo en el manifiesto y
+     * quién, y por persona. Al final, observaciones y firmas.
      *
      * @return array<string, mixed>
      */
     private static function bitacora(User $usuario, Manifiesto $manifiesto): array
     {
         $d = BitacoraDelManifiesto::datos($manifiesto);
+        $pedidos = $d['pedidos'];
+        $cuantos = fn (string ...$estados): int => count(array_filter($pedidos, fn (array $p): bool => in_array($p['estado'], $estados, true)));
+        $cambiados = array_sum(array_column($pedidos, 'cambiados'));
+        $devoluciones = array_sum(array_map(fn (array $p): int => count($p['devoluciones']), $pedidos));
+        $liquidacion = Carga::query()->with('liquidador')->where('manifiesto_id', $manifiesto->id)->whereNotNull('liquidada_at')->latest('liquidada_at')->first();
+
+        $como = array_filter([
+            $cuantos('entregada', 'se_lo_llevo') > 0 ? $cuantos('entregada', 'se_lo_llevo').' entregados' : null,
+            $cuantos('no_entregada') > 0 ? $cuantos('no_entregada').' no se entregaron' : null,
+            $cuantos('anulado') > 0 ? $cuantos('anulado').' anulados' : null,
+            $cuantos('pendiente', 'validado', 'en_ruta') > 0 ? $cuantos('pendiente', 'validado', 'en_ruta').' sin liquidar' : null,
+        ]);
 
         return [
-            'titulo'    => self::HOJAS['bitacora'],
+            'titulo'    => 'Bitácora del manifiesto',
             'membrete'  => Membrete::actual(),
             'documento' => ['etiqueta' => 'Manifiesto', 'numero' => $manifiesto->codigo],
             'usuario'   => $usuario->name,
             'ficha'     => [
-                ['Fecha', self::fecha($manifiesto)],
+                ['Pedidos del', self::fecha($manifiesto)],
                 ['Bodega', $manifiesto->bodega->nombre],
                 ['Estado', $manifiesto->liquidado_at === null ? 'Abierto' : 'Liquidado el '.$manifiesto->liquidado_at->format('d/m/Y h:i a')],
+                ['Liquidó', $liquidacion?->liquidador === null ? '—' : $liquidacion->liquidador->name],
             ],
             'kpis' => [
-                ['etiqueta' => 'Movimientos', 'valor' => number_format($d['movimientos']), 'nota' => 'anotados'],
-                ['etiqueta' => 'Personas', 'valor' => number_format(count($d['personas'])), 'nota' => 'que hicieron algo'],
-                ['etiqueta' => 'Desde', 'valor' => $d['desde'] ?? '—', 'nota' => 'lo primero'],
-                ['etiqueta' => 'Hasta', 'valor' => $d['hasta'] ?? '—', 'nota' => 'lo último'],
+                ['etiqueta' => 'Pedidos', 'valor' => number_format(count($pedidos)), 'nota' => $como === [] ? 'ninguno' : implode(' · ', $como)],
+                ['etiqueta' => 'Productos cambiados', 'valor' => number_format($cambiados), 'nota' => 'en la preventa, al validar o corregir', 'tono' => $cambiados > 0 ? 'cambio' : null],
+                ['etiqueta' => 'Devoluciones', 'valor' => lempiras(array_sum(array_column($pedidos, 'devolvio'))), 'nota' => match ($devoluciones) {
+                    0       => 'ninguna',
+                    1       => '1 devolución',
+                    default => "{$devoluciones} devoluciones",
+                }, 'tono' => $devoluciones > 0 ? 'alerta' : null],
+                ['etiqueta' => 'Personas', 'valor' => number_format(count($d['personas'])), 'nota' => number_format($d['movimientos']).' movimientos'],
+                self::cuadre($liquidacion),
             ],
             'parte'        => 'reportes.sublistas.bitacora',
             'd'            => $d,
             'verificacion' => [],
-            'firmas'       => [],
+            'firmas'       => ['Encargado de bodega · Nombre y firma', 'Revisó · Nombre y firma', 'Fecha de revisión'],
         ];
+    }
+
+    /**
+     * El cuadro del cuadre en la bitácora: cuadra, falta o sobra (o sin liquidar).
+     *
+     * @return array{etiqueta: string, valor: string, nota: string, tono: string|null}
+     */
+    private static function cuadre(?Carga $liquidacion): array
+    {
+        if ($liquidacion === null) {
+            return ['etiqueta' => 'Cuadre', 'valor' => 'Sin liquidar', 'nota' => 'todavía no se liquida', 'tono' => null];
+        }
+
+        $diferencia = round((float) $liquidacion->diferencia, 2);
+        $nota = 'debía traer '.lempiras((float) $liquidacion->debe_traer);
+
+        return match (true) {
+            abs($diferencia) < CuentaCarga::REDONDEO => ['etiqueta' => 'Cuadre', 'valor' => 'Cuadra', 'nota' => $nota, 'tono' => 'total'],
+            $diferencia < 0                          => ['etiqueta' => 'Cuadre', 'valor' => 'Falta '.lempiras(abs($diferencia)), 'nota' => $nota, 'tono' => 'alerta'],
+            default                                  => ['etiqueta' => 'Cuadre', 'valor' => 'Sobra '.lempiras($diferencia), 'nota' => $nota, 'tono' => 'alerta'],
+        };
     }
 
     /**

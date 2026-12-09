@@ -10,14 +10,20 @@
     Lo que se subió al camión no va aquí: se revisa con las hojas del
     manifiesto (sublista de productos y de facturas; botón «Hojas del
     manifiesto»). Una carga de antes lo tiene en Imprimir → Hoja de carga.
+    Cada factura trae «Pidió · salió» y «Ver detalle» (el pedido producto
+    por producto, con quién lo cambió y a qué hora; filament/cargas/detalle-pedido).
     Datos: $d = App\Domain\Cargas\HojaDeCarga::datos(); $porTraer =
-    App\Domain\Cargas\CuentaCarga::de() con todo entregado; $devolver.
+    App\Domain\Cargas\CuentaCarga::de() con todo entregado; $devolver;
+    $detalles = App\Domain\Reportes\DetalleDePedidos::deLaCarga() (por pedido).
 --}}
 @php
     /** @var array<string, mixed> $d */
     /** @var array<string, mixed> $porTraer */
     $facturas = $d['facturas'];
     $cambios = $d['cambios'];
+    $detalles ??= [];
+    $conDetalle = $detalles !== [];
+    $columnas = 4 + ($conDetalle ? 2 : 0) + ($devolver ? 1 : 0);
     $plural = fn (int $n, string $uno, string $varios): string => $n === 1 ? "1 {$uno}" : number_format($n)." {$varios}";
     // Lo que se busca de cada factura, sin tildes y en minúsculas (el buscador hace lo mismo con lo que se escribe).
     $buscable = fn (array $f): string => mb_strtolower(\Illuminate\Support\Str::ascii(implode(' ', array_filter([
@@ -183,6 +189,7 @@
         class="rp-seccion"
         x-data="{
             buscar: '',
+            abierto: null,
             normal(texto) {
                 return (texto ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
             },
@@ -220,7 +227,13 @@
                             <th>Factura</th>
                             <th>Cliente</th>
                             <th>Ruta · vendió</th>
+                            @if ($conDetalle)
+                                <th>Pidió · salió</th>
+                            @endif
                             <th class="n">Total</th>
+                            @if ($conDetalle)
+                                <th></th>
+                            @endif
                             @if ($devolver)
                                 <th></th>
                             @endif
@@ -228,10 +241,12 @@
                     </thead>
                     <tbody>
                         @foreach ($facturas as $f)
+                            @php($p = $detalles[$f['pedido_id']] ?? null)
                             <tr
                                 @class(['tenue' => ! $f['vigente']])
                                 data-buscar="{{ $buscable($f) }}"
                                 x-show="coincide($el.dataset.buscar)"
+                                @if ($p !== null) x-bind:class="{ 'dp-fila-abierta': abierto === {{ $f['id'] }} }" @endif
                             >
                                 <td class="dia pl-factura">
                                     <b>{{ $f['corto'] }}</b>
@@ -250,7 +265,26 @@
                                     @endif
                                 </td>
                                 <td>@if ($f['ruta'] !== null)<b>{{ $f['ruta'] }}</b> · @endif{{ $f['vendio'] }}</td>
+                                @if ($conDetalle)
+                                    <td>@include('filament.cargas.detalle-resumen', ['p' => $p])</td>
+                                @endif
                                 <td class="n monto">{{ number_format($f['total'], 2) }}</td>
+                                @if ($conDetalle)
+                                    <td class="n">
+                                        @if ($p !== null)
+                                            <button
+                                                type="button"
+                                                class="dp-ver"
+                                                x-on:click="abierto = abierto === {{ $f['id'] }} ? null : {{ $f['id'] }}"
+                                                x-bind:class="{ 'abierto': abierto === {{ $f['id'] }} }"
+                                                x-bind:aria-expanded="abierto === {{ $f['id'] }}"
+                                            >
+                                                <span x-text="abierto === {{ $f['id'] }} ? 'Ocultar detalle' : 'Ver detalle'">Ver detalle</span>
+                                                {{ svg('heroicon-m-chevron-down') }}
+                                            </button>
+                                        @endif
+                                    </td>
+                                @endif
                                 @if ($devolver)
                                     <td class="pl-accion">
                                         @if ($f['vigente'] && $f['salio'])
@@ -261,15 +295,23 @@
                                     </td>
                                 @endif
                             </tr>
+                            @if ($p !== null)
+                                <tr class="dp-fila-detalle" x-show="abierto === {{ $f['id'] }} && coincide($el.previousElementSibling.dataset.buscar)" x-cloak>
+                                    <td colspan="{{ $columnas }}">@include('filament.cargas.detalle-pedido', ['p' => $p])</td>
+                                </tr>
+                            @endif
                         @endforeach
                         <tr x-show="ninguna" x-cloak>
-                            <td colspan="{{ $devolver ? 5 : 4 }}" class="pl-vacio">Ninguna factura con «<span x-text="buscar.trim()"></span>».</td>
+                            <td colspan="{{ $columnas }}" class="pl-vacio">Ninguna factura con «<span x-text="buscar.trim()"></span>».</td>
                         </tr>
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="3">Facturado ({{ $plural($d['cuantas'], 'factura', 'facturas') }})</td>
+                            <td colspan="{{ $conDetalle ? 4 : 3 }}">Facturado ({{ $plural($d['cuantas'], 'factura', 'facturas') }})</td>
                             <td class="n">{{ number_format($d['total'], 2) }}</td>
+                            @if ($conDetalle)
+                                <td></td>
+                            @endif
                             @if ($devolver)
                                 <td></td>
                             @endif

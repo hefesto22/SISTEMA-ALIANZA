@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Cargas;
 
 use App\Domain\Cargas\CuentaCarga;
 use App\Domain\Cargas\HojaDeCarga;
+use App\Domain\Reportes\DetalleDePedidos;
 use App\Enums\EstadoCarga;
 use App\Enums\EstadoPedido;
 use App\Filament\Resources\Cargas\Pages\Liquidacion;
@@ -77,6 +78,7 @@ class CargaResource extends Resource
     /**
      * Ver: por liquidar, las facturas y lo que debe traer si todas se
      * entregan; liquidada, el cuadre (resources/views/filament/cargas/ver.blade.php).
+     * Cada factura trae el detalle de su pedido (App\Domain\Reportes\DetalleDePedidos).
      */
     public static function infolist(Schema $schema): Schema
     {
@@ -87,6 +89,7 @@ class CargaResource extends Resource
                     ->viewData(fn (Carga $record): array => [
                         'd'        => HojaDeCarga::datos($record),
                         'porTraer' => $record->enRuta() ? CuentaCarga::de($record, [], 0.0, [], []) : null,
+                        'detalles' => DetalleDePedidos::deLaCarga($record),
                     ]),
             ]);
     }

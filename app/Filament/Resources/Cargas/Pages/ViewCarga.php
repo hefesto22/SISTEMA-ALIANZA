@@ -7,9 +7,11 @@ namespace App\Filament\Resources\Cargas\Pages;
 use App\Domain\Facturacion\ResumenDelDia;
 use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
+use App\Filament\Support\Acceso;
 use App\Filament\Support\HojasDelManifiesto;
 use App\Filament\Support\VistaImpresion;
 use App\Http\Controllers\ImprimirCargaController;
+use App\Http\Controllers\ManifiestoController;
 use App\Models\Carga;
 use App\Models\Factura;
 use App\Models\Manifiesto;
@@ -23,10 +25,13 @@ use Illuminate\Support\Facades\Gate;
 /**
  * Una liquidación (la de un manifiesto o una carga de antes): sin guardar,
  * cuánto debe traer, las facturas (con buscador y Devolución en cada una) y
- * las órdenes de cambio que van; liquidada, el cuadre. Arriba: Hojas del
+ * las órdenes de cambio que van; liquidada, el cuadre. Cada factura trae
+ * «Ver detalle»: lo que pidió, lo que salió, lo que se entregó y quién lo
+ * cambió (App\Domain\Reportes\DetalleDePedidos). Arriba: Hojas del
  * manifiesto (lo que se subió al camión se revisa con sus sublistas),
- * Seguir liquidando (sin guardar) e Imprimir (hoja de cobro y la
- * liquidación; la hoja de carga, solo en una carga de antes).
+ * Imprimir bitácora (solo administración), Seguir liquidando (sin guardar)
+ * e Imprimir (hoja de cobro y la liquidación; la hoja de carga, solo en una
+ * carga de antes).
  */
 class ViewCarga extends ViewRecord
 {
@@ -39,6 +44,7 @@ class ViewCarga extends ViewRecord
         return [
             HojasDelManifiesto::accion('hojasManifiesto', fn (): ?Manifiesto => $this->carga()->manifiesto)
                 ->visible(fn (): bool => $this->carga()->manifiesto !== null && Gate::allows('viewAny', Factura::class)),
+            $this->bitacora(),
             Action::make('liquidar')
                 ->label(fn (): string => $this->carga()->empezada() ? 'Seguir liquidando' : 'Liquidar')
                 ->icon(Heroicon::OutlinedBanknotes)
@@ -81,6 +87,26 @@ class ViewCarga extends ViewRecord
             : 'Pedidos del '.ResumenDelDia::fechaLarga($manifiesto->fecha->toDateString());
 
         return $dia.' · '.$carga->bodega->nombre.' · '.$carga->estado->getLabel();
+    }
+
+    /**
+     * La bitácora del manifiesto (solo administración y super admin): cada
+     * pedido a detalle, lo que se hizo hora por hora y por persona.
+     */
+    private function bitacora(): Action
+    {
+        return VistaImpresion::accion('Bitácora · '.($this->carga()->manifiesto?->codigo ?? ''), fn (): string => route('manifiestos.hoja', [
+            'manifiesto' => $this->carga()->manifiesto,
+            'hoja'       => 'bitacora',
+            'embebido'   => 1,
+        ]), 'imprimirBitacora', 'Imprimir bitácora')
+            ->icon(Heroicon::OutlinedClipboardDocumentList)
+            ->color('gray')
+            ->visible(function (): bool {
+                $usuario = Acceso::usuario();
+
+                return $this->carga()->manifiesto !== null && $usuario !== null && ManifiestoController::veLaBitacora($usuario);
+            });
     }
 
     /**
