@@ -527,6 +527,23 @@ test('pantallas: administración cierra y descarga el Excel; el encargado ve a s
         ->assertSee('LIMPIEZA');
 });
 
+test('Mis metas no enseña los grupos sin categorías: salían en L. 0.00 y parecía que no subían', function (): void {
+    app(GuardarGrupoComision::class)->ejecutar(null, [
+        'nombre'     => 'Sin productos',
+        'escalones'  => [['desde' => 0, 'porcentaje' => 0.25]],
+        'categorias' => [],
+    ]);
+
+    $this->actingAs($this->ana);
+
+    Livewire::test(MisMetas::class)
+        ->assertSee('LIMPIEZA')
+        ->assertDontSee('SIN PRODUCTOS');
+    Livewire::test(MisMetasWidget::class)
+        ->assertSee('LIMPIEZA')
+        ->assertDontSee('SIN PRODUCTOS');
+});
+
 test('grupos: se crean con sus categorías y su escala; una categoría va en un solo grupo', function (): void {
     $this->actingAs($this->admin);
     $undoRepeaterFake = Repeater::fake();

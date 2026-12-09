@@ -7,9 +7,11 @@ namespace App\Filament\Pages;
 use App\Domain\Comisiones\ComisionesDelPeriodo;
 use App\Domain\Comisiones\FilaComision;
 use App\Domain\Comisiones\PeriodoComision;
+use App\Domain\Comisiones\ResumenVendedor;
 use App\Domain\Reportes\KpisVentas;
 use App\Domain\Reportes\Periodo;
 use App\Filament\Support\Acceso;
+use App\Models\ComisionGrupo;
 use App\Models\ComisionPeriodo;
 use BackedEnum;
 use Carbon\CarbonImmutable;
@@ -104,7 +106,7 @@ class MisMetas extends Page
     public static function paraVendedor(int $vendedorId, PeriodoComision $periodo, bool $conKpis = true): array
     {
         $calculo = new ComisionesDelPeriodo($periodo, vendedorId: $vendedorId);
-        $resumen = $calculo->vendedores()[0] ?? null;
+        $resumen = self::sinGruposVacios($calculo->vendedores()[0] ?? null);
         $hoy = CarbonImmutable::today();
         $corridos = $periodo->diasCorridos($hoy);
         $enCurso = $calculo->cierre() === null && $periodo->enCurso($hoy);
@@ -126,6 +128,33 @@ class MisMetas extends Page
             'cartera'   => $suFila['cartera'] ?? null,
             'productos' => $kpis?->productos(5) ?? [],
         ];
+    }
+
+    /**
+     * Sin los grupos que no tienen categorías (en Alianza, los de Hosana:
+     * Limpieza, Bebé, Cuidado personal, Unilever), salvo que el vendedor ya
+     * tenga algo en ellos en el periodo. Pedido del cliente (2026-12-09):
+     * salían en L. 0.00 y parecía que las metas no subían.
+     */
+    private static function sinGruposVacios(?ResumenVendedor $resumen): ?ResumenVendedor
+    {
+        if ($resumen === null) {
+            return null;
+        }
+
+        $conCategorias = array_map(intval(...), ComisionGrupo::query()->has('categorias')->pluck('id')->all());
+
+        $filas = array_values(array_filter(
+            $resumen->filas,
+            fn (FilaComision $fila): bool => in_array($fila->grupoId, $conCategorias, true)
+                || $fila->venta !== 0.0
+                || $fila->anulado !== 0.0
+                || $fila->devuelto !== 0.0
+                || $fila->baseAntes !== 0.0
+                || $fila->pagadoAntes !== 0.0,
+        ));
+
+        return new ResumenVendedor($resumen->id, $resumen->nombre, $resumen->codigo, $resumen->bodega, $filas, $resumen->ventaTotal, $resumen->facturas);
     }
 
     /**

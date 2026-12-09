@@ -94,7 +94,7 @@ class ComisionGruposSeeder extends Seeder
     public function run(): void
     {
         DB::transaction(function (): void {
-            foreach (self::GRUPOS as $nombre => [$descripcion, $escalones, $porProveedor]) {
+            foreach ($this->grupos() as $nombre => [$descripcion, $escalones, $porProveedor]) {
                 $grupo = ComisionGrupo::query()->firstOrCreate(
                     ['nombre' => Texto::mayusculas($nombre)],
                     ['descripcion' => $descripcion, 'escalones' => Escala::de($escalones)->paraGuardar(), 'activo' => true],
@@ -142,5 +142,15 @@ class ComisionGruposSeeder extends Seeder
                 }
             }
         });
+    }
+
+    /**
+     * Los grupos que crea (ComisionGruposAlianzaSeeder pone los de Alianza).
+     *
+     * @return array<string, array{0: string, 1: list<array{desde: int, porcentaje: float}>, 2: array<int, list<string>>}>
+     */
+    protected function grupos(): array
+    {
+        return self::GRUPOS;
     }
 }

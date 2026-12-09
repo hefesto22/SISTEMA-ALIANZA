@@ -3,8 +3,8 @@
     «Pedidos · en el celular»). Va al inicio de las páginas de Pedidos: la
     lista, Nueva preventa, Cambiar y Ver (PanelsRenderHook::PAGE_START;
     AppServiceProvider).
-      - Arriba: el título con sus botones a la derecha, y el texto de abajo
-        más chico. Si hay otro botón al lado (Validar todos), "Nueva
+      - Arriba: el título con sus botones a la derecha si caben (si no, abajo
+        del título), y el texto de abajo más chico. Si hay otro botón al lado (Validar todos), "Nueva
         preventa" es solo el + (ListPedidos::getHeaderActions, pf-nueva).
       - El formulario: la fecha en un solo renglón (PedidoForm, pf-fila) y
         los interruptores a la derecha de su nombre, como en los ajustes del
@@ -13,9 +13,11 @@
 --}}
 <style>
     @media (max-width: 639px) {
-        .fi-resource-pedidos .fi-header { flex-direction: row; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
-        .fi-resource-pedidos .fi-header > div:first-child:not(.fi-header-actions-ctn) { flex: 1 1 auto; min-width: 0; }
-        .fi-resource-pedidos .fi-header-heading { font-size: 1.5rem; line-height: 2rem; }
+        /* Los botones van al lado del título solo si caben; si no (Ver un pedido: Cambiar y Anular),
+           bajan a su propio renglón. El título no se parte (nowrap): eso decide si caben. */
+        .fi-resource-pedidos .fi-header { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+        .fi-resource-pedidos .fi-header > div:first-child:not(.fi-header-actions-ctn) { flex: 1 1 0; }
+        .fi-resource-pedidos .fi-header-heading { font-size: 1.5rem; line-height: 2rem; white-space: nowrap; }
         .fi-resource-pedidos .fi-header-subheading { margin-top: 0.2rem; font-size: 0.875rem; line-height: 1.35; }
         .fi-resource-pedidos .fi-header-actions-ctn { flex: none; align-self: flex-start; gap: 0.5rem; }
         .fi-resource-pedidos .fi-header-actions-ctn > .fi-ac { flex: none; gap: 0.5rem; }
