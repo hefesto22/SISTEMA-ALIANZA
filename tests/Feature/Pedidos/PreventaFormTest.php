@@ -270,6 +270,8 @@ test('al editar se cargan las líneas, y al guardar se cambian, se quitan y se a
     $this->actingAs($this->vendedor);
 
     Livewire::test(EditPedido::class, ['record' => $pedido->getRouteKey()])
+        // Arriba el número del pedido y, debajo, cómo va.
+        ->assertSee([(string) $pedido->numero, 'Pendiente · ', 'bodega lo confirma al validar'])
         ->assertSee('Guardar cambios')
         ->assertSee('2 productos')
         ->assertFormSet(['items' => [

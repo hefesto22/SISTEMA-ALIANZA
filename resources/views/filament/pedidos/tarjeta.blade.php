@@ -4,7 +4,11 @@
     el manifiesto, el código del cliente y el municipio (y la factura); el
     vendedor y hace cuánto; el total y los productos. Los botones y la casilla
     para marcar los pone la tabla. Arriba, la fila de títulos es la de la
-    casilla "marcar todos" de Filament. En el celular se apila.
+    casilla "marcar todos" de Filament.
+    En el celular (canvas «Pedidos · en el celular»): el cliente y el total; el
+    número, el manifiesto y el municipio con los productos; quién y cuándo
+    (al vendedor no le sale: es él y el día va arriba); y el estado con los
+    botones chicos a la derecha (encima del renglón del estado).
     Columna: App\Filament\Resources\Pedidos\Tables\PedidosTable (ViewColumn "tarjeta").
 --}}
 @php
@@ -13,15 +17,17 @@
     $cliente = $pedido->cliente;
     // Sin los regalos de promoción (PedidoResource cuenta solo lo que se cobra).
     $lineas = (int) ($pedido->items_count ?? $pedido->items()->where('bonificacion', false)->count());
-    $ubicacion = collect([$pedido->manifiesto?->codigo, $cliente->codigo, $cliente->municipio?->nombre])->filter()->implode(' · ');
+    $esVendedor = \App\Filament\Support\Acceso::esVendedor();
+    // El vendedor no ve el manifiesto (es de bodega); en el celular tampoco sale el código del cliente.
+    $manifiesto = $esVendedor ? null : $pedido->manifiesto?->codigo;
+    $municipio = $cliente->municipio?->nombre;
     $factura = $pedido->factura;
     // Ya se entregó (se liquidó su manifiesto, o una carga de antes): la pestaña Liquidado.
     $entrega = $pedido->estado === \App\Enums\EstadoPedido::Impreso ? $factura?->cargaActual() : null;
     $entregado = $entrega !== null && $entrega->estado === \App\Enums\EntregaFactura::Entregada ? $entrega : null;
     $porSustituir = $pedido->esReimpresion() ? $pedido->facturaPorSustituir() : null;
-    $quien = \App\Filament\Support\Acceso::esVendedor()
-        ? $pedido->bodega->nombre
-        : collect([$pedido->vendedor->codigo, $pedido->vendedor->name])->filter()->implode(' · ');
+    // Al vendedor no le sale quién: es él.
+    $quien = $esVendedor ? null : collect([$pedido->vendedor->codigo, $pedido->vendedor->name])->filter()->implode(' · ');
 @endphp
 
 @once
@@ -32,6 +38,7 @@
         .dark .pt { --pt-tenue: var(--gray-400); --pt-borde: rgb(255 255 255 / 0.1); }
         .pt-principal { grid-area: principal; min-width: 0; display: grid; gap: 0.2rem; }
         .pt-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+        .pt-marcas { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
         .pt-cliente { font-size: 0.92rem; font-weight: 700; line-height: 1.3; letter-spacing: 0.01em; overflow-wrap: anywhere; }
         .pt-pill { font-size: 0.7rem; font-weight: 600; line-height: 1.4; padding: 0.05rem 0.45rem; border-radius: 0.375rem; border: 1px solid; white-space: nowrap; }
         .pt-pill.pendiente { color: var(--warning-700); border-color: color-mix(in oklab, var(--warning-500) 45%, transparent); background: color-mix(in oklab, var(--warning-500) 12%, transparent); }
@@ -68,11 +75,42 @@
         .pedidos-filas .fi-ta-record-content .fi-ta-col { min-width: 0; max-width: 100%; }
         .pedidos-filas .fi-ta-record-content .fi-ta-col { width: 100%; }
 
-        /* Celular: apilada, los botones parejos abajo y "Marcar todos" arriba. */
+        /* Los días del vendedor (PedidosTable::porDia): el día a la izquierda, cuántos y cuánto a la derecha. */
+        .pedidos-filas .fi-ta-group-header { padding: 0.45rem 1rem; }
+        .pedidos-filas .fi-ta-group-header > div { display: flex; flex: 1; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
+        .pedidos-filas .fi-ta-group-heading { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--gray-500); }
+        .pedidos-filas .fi-ta-group-description { font-size: 0.75rem; font-weight: 600; color: var(--gray-500); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .dark .pedidos-filas .fi-ta-group-heading, .dark .pedidos-filas .fi-ta-group-description { color: var(--gray-400); }
+
+        /* Celular (canvas «Pedidos · en el celular»): renglones cortos; el estado abajo con los botones chicos a su derecha. */
         @media (max-width: 767px) {
-            .pedidos-filas .fi-ta-record .fi-ta-actions { width: 100%; gap: 0.5rem; }
-            .pedidos-filas .fi-ta-record .fi-ta-actions > .fi-btn { flex: 1 1 0; justify-content: center; }
-            .pedidos-filas .fi-ta-content-header::after { content: 'Marcar todos los de esta página'; font-size: 0.85rem; color: var(--gray-500); }
+            .pedidos-filas { --pf-reserva: 12.5rem; }
+            .pedidos-filas.pf-vendedor { --pf-reserva: 8.5rem; }
+            .pt { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "cliente monto" "codigo lineas" "factura factura" "quien quien" "marcas marcas"; column-gap: 0.625rem; row-gap: 0; }
+            .pt-principal, .pt-linea, .pt-total { display: contents; }
+            .pt-cliente { grid-area: cliente; min-width: 0; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+            .pt-monto { grid-area: monto; align-self: baseline; }
+            .pt-codigo { grid-area: codigo; min-width: 0; margin-top: 0.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+            .pt-codigo .pt-cli { display: none; }
+            .pt-lineas { grid-area: lineas; margin-top: 0.15rem; align-self: baseline; text-align: end; }
+            .pt-codigo.pt-factura { grid-area: factura; margin-top: 0.1rem; }
+            .pt-quien { grid-area: quien; min-width: 0; margin-top: 0.15rem; display: flex; align-items: baseline; gap: 0.3rem; }
+            .pt-quien .pt-chip { min-width: 0; padding: 0; border: 0; background: none; color: var(--pt-tenue); font-size: 0.75rem; font-weight: 400; }
+            .dark .pt-quien .pt-chip { color: var(--pt-tenue); }
+            .pt-quien .pt-chip + .pt-tiempo::before { content: '· '; }
+            .pf-vendedor .pt-quien { display: none; }
+            .pt-marcas { grid-area: marcas; margin-top: 0.55rem; min-height: 1.875rem; padding-inline-end: var(--pf-reserva); }
+
+            .pedidos-filas .fi-ta-content:not(.fi-ta-content-grid) .fi-ta-record .fi-ta-record-content-ctn { gap: 0; padding-block: 0.75rem; }
+            /* Los botones suben al renglón del estado; lo de al lado se sigue tocando. */
+            .pedidos-filas .fi-ta-record .fi-ta-actions { margin-top: -1.875rem; align-self: flex-end; justify-content: flex-end; flex-wrap: nowrap; gap: 0.375rem; pointer-events: none; }
+            .pedidos-filas .fi-ta-record .fi-ta-actions > * { pointer-events: auto; }
+            .pedidos-filas .fi-ta-record .fi-ta-actions .fi-btn { min-height: 1.875rem; height: 1.875rem; padding: 0 0.65rem; gap: 0.3rem; font-size: 0.8rem; }
+            .pedidos-filas .fi-ta-record .fi-ta-actions .fi-icon-btn { width: 1.875rem; height: 1.875rem; }
+            /* Ver: a bodega solo el ojo; al vendedor no le sale (toca el renglón). */
+            .pedidos-filas .fi-ta-record .fi-ta-actions .pf-ver { width: 1.875rem; padding: 0; gap: 0; font-size: 0; justify-content: center; }
+            .pedidos-filas.pf-vendedor .fi-ta-record .fi-ta-actions .pf-ver { display: none; }
+            .pedidos-filas .fi-ta-content-header::after { content: 'Marcar todos'; font-size: 0.85rem; color: var(--gray-500); }
             .dark .pedidos-filas .fi-ta-content-header::after { color: var(--gray-400); }
         }
 
@@ -103,42 +141,46 @@
     <div class="pt-principal">
         <div class="pt-linea">
             <span class="pt-cliente">{{ $cliente->nombre }}</span>
-            @if ($pedido->esReimpresion())
-                <span class="pt-pill reimprimir" title="Se corrigió después de impreso{{ $pedido->corregido_at ? ' · '.$pedido->corregido_at->format('d/m/Y H:i') : '' }}{{ $porSustituir ? '. Sale factura nueva; retire la N° '.$porSustituir->numero.' (anulada).' : '' }}">Por reimprimir</span>
-            @elseif ($pedido->estado === \App\Enums\EstadoPedido::Impreso && $pedido->se_lo_lleva)
-                <span class="pt-pill cargado" title="Venta en bodega: el cliente se lo llevó (no va en camión)">Se lo llevó</span>
-            @elseif ($entregado !== null)
-                <span class="pt-pill cargado" title="Entregado · liquidación {{ $entregado->carga->nombre() }}{{ $entregado->carga->liquidada_at ? ' · '.$entregado->carga->liquidada_at->format('d/m/Y') : '' }}">Liquidado</span>
-            @elseif ($pedido->estado === \App\Enums\EstadoPedido::Impreso)
-                <span class="pt-pill impreso" title="{{ $pedido->impreso_at?->format('d/m/Y H:i') }}">Impreso{{ $pedido->impresiones > 1 ? ' · '.$pedido->impresiones.' veces' : '' }}</span>
-            @else
-                <span class="pt-pill {{ $pedido->estado->value }}">{{ $pedido->estado->getLabel() }}</span>
-            @endif
+            <span class="pt-marcas">
+                @if ($pedido->esReimpresion())
+                    <span class="pt-pill reimprimir" title="Se corrigió después de impreso{{ $pedido->corregido_at ? ' · '.$pedido->corregido_at->format('d/m/Y H:i') : '' }}{{ $porSustituir ? '. Sale factura nueva; retire la N° '.$porSustituir->numero.' (anulada).' : '' }}">Por reimprimir</span>
+                @elseif ($pedido->estado === \App\Enums\EstadoPedido::Impreso && $pedido->se_lo_lleva)
+                    <span class="pt-pill cargado" title="Venta en bodega: el cliente se lo llevó (no va en camión)">Se lo llevó</span>
+                @elseif ($entregado !== null)
+                    <span class="pt-pill cargado" title="Entregado · liquidación {{ $entregado->carga->nombre() }}{{ $entregado->carga->liquidada_at ? ' · '.$entregado->carga->liquidada_at->format('d/m/Y') : '' }}">Liquidado</span>
+                @elseif ($pedido->estado === \App\Enums\EstadoPedido::Impreso)
+                    <span class="pt-pill impreso" title="{{ $pedido->impreso_at?->format('d/m/Y H:i') }}">Impreso{{ $pedido->impresiones > 1 ? ' · '.$pedido->impresiones.' veces' : '' }}</span>
+                @else
+                    <span class="pt-pill {{ $pedido->estado->value }}">{{ $pedido->estado->getLabel() }}</span>
+                @endif
 
-            @if ($pedido->fuera_de_ruta)
-                <span class="pt-pill fuera" title="{{ $pedido->motivo_fuera_ruta }}">Fuera de ruta</span>
-            @endif
+                @if ($pedido->fuera_de_ruta)
+                    <span class="pt-pill fuera" title="{{ $pedido->motivo_fuera_ruta }}">Fuera de ruta</span>
+                @endif
 
-            @if ($pedido->a_credito)
-                <span class="pt-pill credito" title="Venta a crédito: {{ \App\Domain\Creditos\CuentaDelCliente::PLAZO }} días para pagar{{ $factura?->vence_el ? ' · vence el '.$factura->vence_el->format('d/m/Y') : '' }}">Crédito</span>
-            @endif
+                @if ($pedido->a_credito)
+                    <span class="pt-pill credito" title="Venta a crédito: {{ \App\Domain\Creditos\CuentaDelCliente::PLAZO }} días para pagar{{ $factura?->vence_el ? ' · vence el '.$factura->vence_el->format('d/m/Y') : '' }}">Crédito</span>
+                @endif
 
-            @if ($pedido->en_bodega)
-                <span class="pt-pill por_imprimir" title="La vendió un usuario de bodega{{ $pedido->descuento_mayoreo > 0 ? ' con '.lempiras($pedido->descuento_mayoreo).' de descuento' : '' }}">En bodega</span>
-            @endif
+                @if ($pedido->en_bodega)
+                    <span class="pt-pill por_imprimir" title="La vendió un usuario de bodega{{ $pedido->descuento_mayoreo > 0 ? ' con '.lempiras($pedido->descuento_mayoreo).' de descuento' : '' }}">En bodega</span>
+                @endif
+            </span>
         </div>
 
-        <div class="pt-codigo"><span class="pt-numero">{{ $pedido->numero }}</span>@if ($ubicacion !== '') · {{ $ubicacion }}@endif</div>
+        <div class="pt-codigo"><span class="pt-numero">{{ $pedido->numero }}</span>@if ($manifiesto)<span class="pt-man"> · {{ $manifiesto }}</span>@endif<span class="pt-cli"> · {{ $cliente->codigo }}</span>@if ($municipio)<span> · {{ $municipio }}</span>@endif</div>
 
         @if ($factura)
-            <div class="pt-codigo">Factura {{ $factura->numero }}</div>
+            <div class="pt-codigo pt-factura">Factura {{ $factura->numero }}</div>
         @elseif ($porSustituir)
-            <div class="pt-codigo pt-anulada">Factura {{ $porSustituir->numero }} anulada: retirarla</div>
+            <div class="pt-codigo pt-factura pt-anulada">Factura {{ $porSustituir->numero }} anulada: retirarla</div>
         @endif
     </div>
 
     <div class="pt-quien">
-        <span class="pt-chip" title="{{ $quien }}">{{ $quien }}</span>
+        @if ($quien !== null)
+            <span class="pt-chip" title="{{ $quien }}">{{ $quien }}</span>
+        @endif
         <span class="pt-tiempo" title="{{ $pedido->created_at?->format('d/m/Y H:i') }}">{{ $pedido->created_at?->diffForHumans() }}</span>
     </div>
 

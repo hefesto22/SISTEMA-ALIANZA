@@ -193,6 +193,8 @@ test('el vendedor ve sus pedidos solo mientras están pendientes; ya validados s
         ->assertCanSeeTableRecords([$pendiente])
         ->assertCanNotSeeTableRecords([$validado, $anulado])
         ->assertSee('1 pedido por validar')
+        // Por día: cuántos y cuánto, al lado del día.
+        ->assertSee('1 · '.lempiras((float) $pendiente->fresh()?->total))
         ->assertTableActionVisible('cambiar', $pendiente);
 
     // Si lo anula desde la pantalla del pedido, vuelve a la lista: ya no lo ve.

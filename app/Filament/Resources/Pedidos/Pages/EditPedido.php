@@ -45,6 +45,35 @@ class EditPedido extends EditRecord
     }
 
     /**
+     * Arriba, el número del pedido (la pestaña del navegador sigue diciendo
+     * "Editar COP-…"); debajo, cómo va y de qué día. Canvas «Pedidos
+     * compacto», «Pedidos · en el celular» (2026-12-09).
+     */
+    public function getHeading(): string
+    {
+        $pedido = $this->getRecord();
+
+        return $pedido instanceof Pedido ? (string) $pedido->numero : '';
+    }
+
+    public function getSubheading(): ?string
+    {
+        $pedido = $this->getRecord();
+
+        if (! $pedido instanceof Pedido) {
+            return null;
+        }
+
+        $dia = match (true) {
+            $pedido->fecha->isToday()     => 'hoy, '.$pedido->fecha->format('d/m'),
+            $pedido->fecha->isYesterday() => 'ayer, '.$pedido->fecha->format('d/m'),
+            default                       => 'del '.$pedido->fecha->format('d/m/Y'),
+        };
+
+        return $pedido->estado->getLabel().' · '.$dia.' · bodega lo confirma al validar';
+    }
+
+    /**
      * Antes de guardar, el pedido queda bloqueado y se revisa que siga
      * pendiente: si bodega lo validó mientras se editaba, no se guarda (si
      * no, una línea nueva se cobraría sin que bodega la haya despachado).

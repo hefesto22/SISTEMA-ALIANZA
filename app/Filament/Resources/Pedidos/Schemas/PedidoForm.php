@@ -201,7 +201,7 @@ class PedidoForm
                             ->visible(fn (Get $get): bool => self::sinDatosParaFacturar($get('cliente_id')) !== ''),
                         Toggle::make('fuera_de_ruta')
                             ->label('El cliente no es de mi ruta')
-                            ->helperText('Para venderle a un cliente de otra ruta o bodega. El pedido queda marcado como fuera de ruta, con el motivo.')
+                            ->helperText('Queda marcado como fuera de ruta, con el motivo.')
                             ->live()
                             ->afterStateUpdated(function (mixed $state, Set $set): void {
                                 if (! $state) {
@@ -259,10 +259,12 @@ class PedidoForm
                         DatePicker::make('fecha')
                             ->label('Fecha')
                             ->default(now())
-                            ->required(),
+                            ->required()
+                            // En el celular, en un solo renglón (filament/pedidos/estilos-movil).
+                            ->extraFieldWrapperAttributes(['class' => 'pf-fila']),
                         Toggle::make('a_credito')
                             ->label('Venta a crédito')
-                            ->helperText('Plazo de '.CuentaDelCliente::PLAZO.' días para pagar. Si no se marca, es al contado. Mientras deba, al cliente no se le vende otra vez.')
+                            ->helperText(CuentaDelCliente::PLAZO.' días para pagar. Mientras deba, no se le vende otra vez.')
                             ->default(false)
                             ->columnSpanFull(),
                     ]),
@@ -299,7 +301,7 @@ class PedidoForm
                     ]),
 
                 Section::make('Productos')
-                    ->description('Busque por código o nombre y toque el producto. Precios de hoy con ISV; bodega los confirma al despachar.')
+                    ->description('Precios de hoy con ISV; bodega los confirma al despachar.')
                     ->icon(Heroicon::OutlinedShoppingCart)
                     ->columnSpanFull()
                     ->extraAttributes(['class' => 'pv'])

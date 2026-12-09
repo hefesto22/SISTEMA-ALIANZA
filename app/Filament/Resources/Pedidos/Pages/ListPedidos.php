@@ -170,7 +170,11 @@ class ListPedidos extends ListRecords
                     ValidarVariosAction::ejecutar($this->idsPendientes(), $data);
                 })
                 ->visible(fn (): bool => $this->activeTab === EstadoPedido::Pendiente->value && $this->idsPendientes() !== []),
-            CreateAction::make()->label('Nueva preventa'),
+            // En el celular, junto a otro botón, solo el + (filament/pedidos/estilos-movil).
+            CreateAction::make()
+                ->label('Nueva preventa')
+                ->icon(Heroicon::OutlinedPlus)
+                ->extraAttributes(['class' => 'pf-nueva']),
         ];
     }
 
@@ -467,7 +471,8 @@ class ListPedidos extends ListRecords
     /**
      * Bodega y administración no llevan texto: las pestañas ya dicen cuántos
      * hay de cada uno. El vendedor no tiene pestañas: cuántos tiene por
-     * validar y por cuánto (sin ninguno, lo explica la lista vacía).
+     * validar y por cuánto, corto para el celular (sin ninguno, lo explica la
+     * lista vacía).
      */
     public function getSubheading(): ?string
     {
@@ -484,7 +489,7 @@ class ListPedidos extends ListRecords
 
         $monto = (float) (clone $pendientes)->sum('total');
 
-        return ($cuantos === 1 ? '1 pedido' : "{$cuantos} pedidos").' por validar · '.lempiras($monto).'. Cuando bodega los valida salen de esta lista.';
+        return ($cuantos === 1 ? '1 pedido' : "{$cuantos} pedidos").' por validar · '.lempiras($monto);
     }
 
     /**
@@ -736,9 +741,10 @@ class ListPedidos extends ListRecords
      * La barra de "Uno por uno", junto al buscador (filament/pedidos/barra-lista,
      * TablesRenderHook::TOOLBAR_START): el cambio de vista, en las pestañas que
      * tienen Por manifiesto, y cuántos pedidos se ven y cuánto suman, con los
-     * filtros y la búsqueda puestos.
+     * filtros y la búsqueda puestos (al vendedor no: lo tiene arriba, en
+     * getSubheading).
      *
-     * @return array{vistas: bool, cuantos: int, total: float}
+     * @return array{vistas: bool, resumen: bool, cuantos: int, total: float}
      */
     public function barraDeLaLista(): array
     {
@@ -746,6 +752,7 @@ class ListPedidos extends ListRecords
 
         return [
             'vistas'  => $this->tieneVistaPorManifiesto(),
+            'resumen' => ! Acceso::esVendedor(),
             'cuantos' => (clone $query)->count(),
             'total'   => (float) (clone $query)->sum('pedidos.total'),
         ];

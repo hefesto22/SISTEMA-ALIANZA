@@ -11,6 +11,7 @@ use App\Filament\Resources\Pedidos\Actions\CorregirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarDespachoAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
+use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Cliente;
@@ -32,12 +33,14 @@ use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
+use Livewire\LivewireManager;
 
 /**
  * Pedidos en filas, "Uno por uno" (diseño compacto del 2026-12-09, canvas
@@ -47,6 +50,12 @@ use Livewire\Component;
  * fila se apila. Arriba, en una sola barra: el cambio de vista y el resumen
  * (filament/pedidos/barra-lista), el buscador y el botón Filtros (se abren
  * en un cuadro que se despliega).
+ *
+ * En el celular (diseño del 2026-12-09, canvas «Pedidos compacto», «Pedidos
+ * · en el celular»): cada pedido en renglones cortos, con los botones
+ * pequeños a la derecha del estado; Ver se toca en el renglón (al vendedor
+ * no le sale el botón, a bodega solo el ojo). Los del vendedor van por día
+ * (Hoy · 09/12, Ayer · 08/12…), cada día con cuántos y cuánto suman.
  *
  * Botones según cómo va el pedido (para bodega y administración):
  *  - Pendiente: Ver · Validar
@@ -83,7 +92,10 @@ class PedidosTable
             ->recordAction(fn (Pedido $record): ?string => self::alHacerClic($record))
             ->recordUrl(fn (Pedido $record): ?string => self::alHacerClic($record) === null ? PedidoResource::getUrl('view', ['record' => $record]) : null)
             ->poll('30s')
-            ->extraAttributes(['class' => 'pedidos-filas'])
+            ->extraAttributes(['class' => 'pedidos-filas'.($esVendedor ? ' pf-vendedor' : '')])
+            // Los del vendedor, por día: el más reciente arriba.
+            ->defaultGroup($esVendedor ? self::porDia() : null, 'desc')
+            ->groupingSettingsHidden()
             ->searchPlaceholder($esVendedor ? 'Buscar cliente o número de pedido' : 'Buscar cliente, código, pedido, factura o vendedor…')
             ->defaultSort('created_at', 'desc')
             ->paginated([12, 24, 48])
@@ -93,7 +105,7 @@ class PedidosTable
             ->filtersTriggerAction(fn (Action $action): Action => $action
                 ->button()
                 ->label('Filtros')
-                ->extraAttributes($table->getActiveFiltersCount() === 0 ? ['class' => 'pf-sin-filtros'] : []))
+                ->extraAttributes(['class' => 'pf-filtros'.($table->getActiveFiltersCount() === 0 ? ' pf-sin-filtros' : '')]))
             ->filtersFormWidth($esVendedor ? null : Width::FourExtraLarge)
             ->emptyStateIcon($esVendedor ? Heroicon::OutlinedClipboardDocumentCheck : null)
             ->emptyStateHeading($esVendedor ? 'No tiene pedidos por validar' : null)
@@ -186,6 +198,8 @@ class PedidosTable
                     ->button()
                     ->outlined()
                     ->color('gray')
+                    // En el celular: al vendedor no le sale (se toca el renglón); a bodega, solo el ojo.
+                    ->extraAttributes(['class' => 'pf-ver'])
                     ->visible(fn (Pedido $record): bool => ! ($record->estado === EstadoPedido::PorImprimir && Gate::allows('corregir', $record))),
                 ValidarDespachoAction::make()
                     ->button()
@@ -243,6 +257,51 @@ class PedidosTable
             Gate::allows('corregir', $pedido) => 'corregir',
             default                           => null,
         };
+    }
+
+    /**
+     * Los pedidos del vendedor, por día: "Hoy · 09/12", "Ayer · 08/12", el
+     * nombre del día en la última semana ("Lunes · 07/12") y si no la fecha;
+     * al lado, cuántos y cuánto suman (con lo que se busca y se filtra).
+     */
+    private static function porDia(): Group
+    {
+        return Group::make('fecha')
+            ->date()
+            ->titlePrefixedWithLabel(false)
+            ->getTitleFromRecordUsing(fn (Pedido $record): string => self::tituloDelDia($record->fecha))
+            ->getDescriptionFromRecordUsing(fn (Pedido $record): ?string => self::resumenDelDia($record))
+            ->orderQueryUsing(fn (Builder $query, string $direction): Builder => $query->orderBy('pedidos.fecha', $direction));
+    }
+
+    private static function tituloDelDia(Carbon $fecha): string
+    {
+        $dia = $fecha->format('d/m');
+
+        return match (true) {
+            $fecha->isToday()                       => "Hoy · {$dia}",
+            $fecha->isYesterday()                   => "Ayer · {$dia}",
+            $fecha->greaterThan(today()->subWeek()) => ucfirst($fecha->translatedFormat('l'))." · {$dia}",
+            default                                 => $fecha->format('d/m/Y'),
+        };
+    }
+
+    /**
+     * "2 · L. 12,594.40": los de ese día que se ven en la lista.
+     */
+    private static function resumenDelDia(Pedido $pedido): ?string
+    {
+        $pagina = app(LivewireManager::class)->current();
+
+        if (! $pagina instanceof ListPedidos) {
+            return null;
+        }
+
+        $query = ($pagina->getFilteredTableQuery() ?? PedidoResource::getEloquentQuery())
+            ->reorder()
+            ->whereDate('pedidos.fecha', $pedido->fecha);
+
+        return number_format((clone $query)->count()).' · '.lempiras((float) (clone $query)->sum('pedidos.total'));
     }
 
     /**

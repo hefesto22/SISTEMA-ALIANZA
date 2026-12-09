@@ -1,7 +1,7 @@
 {{--
     Pedidos, "Uno por uno": al inicio de la barra de la lista, junto al
     buscador y al botón Filtros (TablesRenderHook::TOOLBAR_START, solo en
-    App\Filament\Resources\Pedidos\Pages\ListPedidos; AdminPanelProvider).
+    App\Filament\Resources\Pedidos\Pages\ListPedidos; AppServiceProvider).
     El cambio de vista (Por manifiesto / Uno por uno), en las pestañas que
     tienen Por manifiesto, y cuántos pedidos se ven y cuánto suman, con los
     filtros y la búsqueda puestos (ListPedidos::barraDeLaLista). Diseño
@@ -15,7 +15,8 @@
 @endphp
 
 @if ($barra !== null)
-    <div class="pl-barra">
+    {{-- Sin nada que mostrar (el vendedor) va escondida, solo por los estilos. --}}
+    <div class="pl-barra" @if (! $barra['vistas'] && ! $barra['resumen']) style="display: none" @endif>
         @once
             <style>
                 .pl-barra { --pl-borde: var(--gray-200); --pl-fondo: var(--gray-50); --pl-tenue: var(--gray-500); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; }
@@ -31,6 +32,18 @@
                 .dark .pl-resumen b { color: var(--gray-100); }
                 /* El botón Filtros sin el 0 cuando no hay ninguno puesto (PedidosTable::filtersTriggerAction). */
                 .pf-sin-filtros .fi-btn-badge-ctn { display: none; }
+
+                /* Celular (canvas «Pedidos · en el celular»): el cambio de vista a todo lo ancho; el buscador
+                   a todo lo ancho y Filtros solo con el embudo. */
+                @media (max-width: 767px) {
+                    .pedidos-filas .fi-ta-header-toolbar { gap: 0.625rem; padding: 0.75rem; }
+                    .pedidos-filas .fi-ta-header-toolbar > .pl-barra { width: 100%; }
+                    .pedidos-filas .fi-ta-header-toolbar > div:last-child { width: 100%; flex-wrap: nowrap; gap: 0.5rem; }
+                    .pedidos-filas .fi-ta-header-toolbar .fi-ta-search-field { flex: 1 1 auto; min-width: 0; }
+                    .pl-vistas { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+                    .pl-vista { justify-content: center; height: 2rem; }
+                    .pedidos-filas .pf-filtros { flex: none; width: 2.5rem; height: 2.5rem; padding: 0; gap: 0; font-size: 0; justify-content: center; }
+                }
             </style>
         @endonce
 
@@ -47,8 +60,11 @@
             </div>
         @endif
 
-        <span class="pl-resumen">
-            {{ $barra['cuantos'] === 1 ? '1 pedido' : number_format($barra['cuantos']).' pedidos' }} · <b>{{ lempiras($barra['total']) }}</b>
-        </span>
+        {{-- Al vendedor ya se lo dice arriba, debajo de Pedidos (ListPedidos::getSubheading). --}}
+        @if ($barra['resumen'])
+            <span class="pl-resumen">
+                {{ $barra['cuantos'] === 1 ? '1 pedido' : number_format($barra['cuantos']).' pedidos' }} · <b>{{ lempiras($barra['total']) }}</b>
+            </span>
+        @endif
     </div>
 @endif

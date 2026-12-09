@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Filament\Resources\Pedidos\Pages\CreatePedido;
+use App\Filament\Resources\Pedidos\Pages\EditPedido;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
+use App\Filament\Resources\Pedidos\Pages\ViewPedido;
 use App\Listeners\RecordUserLogin;
 use App\Policies\ActivityPolicy;
 use Carbon\Carbon;
@@ -12,6 +15,7 @@ use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Support\Facades\FilamentView;
 use Filament\Tables\View\TablesRenderHook;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -62,6 +66,14 @@ class AppServiceProvider extends ServiceProvider
             TablesRenderHook::TOOLBAR_START,
             fn (): string => view('filament.pedidos.barra-lista')->render(),
             scopes: ListPedidos::class,
+        );
+
+        // Pedidos en el celular: el título con sus botones al lado y el
+        // formulario como los ajustes del teléfono (filament/pedidos/estilos-movil).
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::PAGE_START,
+            fn (): string => view('filament.pedidos.estilos-movil')->render(),
+            scopes: [ListPedidos::class, CreatePedido::class, EditPedido::class, ViewPedido::class],
         );
 
         // ─── Eventos ────────────────────────────────────────────────────
