@@ -241,7 +241,9 @@
                     </thead>
                     <tbody>
                         @foreach ($facturas as $f)
-                            @php($p = $detalles[$f['pedido_id']] ?? null)
+                            @php
+                                $p = $detalles[$f['pedido_id']] ?? null;
+                            @endphp
                             <tr
                                 @class(['tenue' => ! $f['vigente']])
                                 data-buscar="{{ $buscable($f) }}"

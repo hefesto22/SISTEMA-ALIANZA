@@ -79,7 +79,9 @@
                 </thead>
                 <tbody>
                     @foreach ($d['facturas'] as $f)
-                        @php($p = $detalles[$f['pedido_id']] ?? null)
+                        @php
+                            $p = $detalles[$f['pedido_id']] ?? null;
+                        @endphp
                         <tr
                             @class(['tenue' => $f['estado'] !== \App\Enums\EntregaFactura::Entregada])
                             @if ($p !== null) x-bind:class="{ 'dp-fila-abierta': abierto === {{ $f['id'] }} }" @endif

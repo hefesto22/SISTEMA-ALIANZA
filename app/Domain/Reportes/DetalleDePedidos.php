@@ -73,7 +73,7 @@ final class DetalleDePedidos
             ->pluck('id')
             ->all();
 
-        return array_values(self::de(array_map(intval(...), $ids)));
+        return array_values(self::de(array_values(array_map(intval(...), $ids))));
     }
 
     /**
@@ -290,7 +290,7 @@ final class DetalleDePedidos
         }
 
         $vigente = $pedido->facturas->first(fn (Factura $factura): bool => ! $factura->estaAnulada());
-        $salio = $valido ? round(($vigente ?? ($estado === 'no_entregada' ? $ultima : null))?->total ?? $pedido->total, 2) : null;
+        $salio = $valido ? round(($vigente ?? ($estado === 'no_entregada' ? $ultima : null))->total ?? $pedido->total, 2) : null;
 
         return [
             'id'        => $pedido->id,
