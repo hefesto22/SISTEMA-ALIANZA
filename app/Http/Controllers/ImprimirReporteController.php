@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Domain\Comisiones\ComisionesDelPeriodo;
+use App\Domain\Comisiones\HojasDeComision;
+use App\Domain\Comisiones\PeriodoComision;
 use App\Domain\Reportes\AlcanceReporte;
 use App\Domain\Reportes\ComprasDelPeriodo;
 use App\Domain\Reportes\DevolucionesDelPeriodo;
@@ -32,6 +35,7 @@ use Illuminate\Http\Response;
  *      /reportes/inventario/imprimir?bodega=2&proveedor=5&buscar=aceite&todos=1
  *      /reportes/devoluciones/imprimir?desde=2026-11-01&hasta=2026-11-30&proveedor=5&ver=perdidas
  *      /reportes/devoluciones/acta?desde=2026-11-01&hasta=2026-11-30&bodega=2
+ *      /reportes/comisiones/imprimir?periodo=2026-11-01_2026-11-30&bodega=2&vendedor=7
  */
 class ImprimirReporteController extends Controller
 {
@@ -152,6 +156,40 @@ class ImprimirReporteController extends Controller
             'fiscales' => DatosFiscales::actual(),
             'usuario'  => $usuario->name,
             'embebido' => $request->boolean('embebido'),
+        ]);
+    }
+
+    /**
+     * Las hojas de comisiones para pagarle a cada vendedor, una página por
+     * vendedor con sus facturas, lo descontado y las firmas (con vendedor=ID,
+     * solo la suya). El encargado, solo los de su bodega.
+     */
+    public function comisiones(Request $request): Response
+    {
+        $usuario = self::usuario($request, 'View:Comisiones');
+        $periodo = PeriodoComision::deClave($request->input('periodo')) ?? PeriodoComision::actual();
+        $bodega = AlcanceReporte::bodega($usuario, $request->input('bodega'));
+        $calculo = new ComisionesDelPeriodo($periodo, $bodega?->id);
+        $vendedor = is_numeric($request->input('vendedor')) ? (int) $request->input('vendedor') : null;
+        $hojas = HojasDeComision::de($calculo, $vendedor);
+        $titulo = 'Comisiones por vendedor';
+
+        if ($vendedor !== null) {
+            if ($hojas === []) {
+                abort(404);
+            }
+
+            $titulo = 'Comisión de '.$hojas[0]->vendedor->etiqueta();
+        }
+
+        return response()->view('reportes.imprimir', [
+            'titulo'    => $titulo,
+            'subtitulo' => $periodo->texto().' · '.($bodega->nombre ?? 'Todas las bodegas'),
+            'empresa'   => DatosFiscales::actual()->nombreParaMostrar(),
+            'usuario'   => $usuario->name,
+            'parte'     => 'reportes.partes.comisiones',
+            'd'         => ['periodo' => $periodo, 'cierre' => $calculo->cierre(), 'hojas' => $hojas],
+            'embebido'  => $request->boolean('embebido'),
         ]);
     }
 

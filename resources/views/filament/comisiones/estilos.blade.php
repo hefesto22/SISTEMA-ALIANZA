@@ -19,6 +19,7 @@
     .cm-vendedor > header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.25rem 1rem; }
     .cm-vendedor > header strong { font-size: 1rem; font-weight: 700; }
     .cm-vendedor > header small { display: block; font-size: 0.8rem; color: var(--rp-tenue); }
+    .cm-derecha { display: flex; align-items: flex-end; gap: 1rem; }
     .cm-total { text-align: right; }
     .cm-total span { display: block; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--rp-tenue); }
     .cm-total strong { font-size: 1.15rem !important; color: var(--rp-acento); }

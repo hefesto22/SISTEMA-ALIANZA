@@ -446,7 +446,7 @@ test('no se cierra antes del último día, dos veces ni uno anterior a otro cerr
     $q1 = quincena('2026-11-01');
 
     expect(fn () => app(CerrarPeriodoComision::class)->ejecutar($q1, $this->admin))
-        ->toThrow(ReglaNegocioException::class, 'se cierra ese día o después');
+        ->toThrow(ReglaNegocioException::class, 'se cierra desde el 14/11/2026');
 
     $this->travelTo(CarbonImmutable::parse('2026-12-01 09:00:00'));
     $cierre1 = app(CerrarPeriodoComision::class)->ejecutar($q1, $this->admin);
@@ -580,4 +580,79 @@ test('grupos: se crean con sus categorías y su escala; una categoría va en un 
 
             return array_values(ComisionMetaResource::vendedores());
         })())->toBe(['V01 · ANA', 'V02 · BETO']);
+});
+
+test('mensual: se cierra desde el 1 del mes siguiente para pagar del 1 al 5, ya con las devoluciones; la quincena, su último día', function (): void {
+    $noviembre = PeriodoComision::para(CarbonImmutable::parse('2026-11-01'), FrecuenciaComision::Mensual, 14);
+
+    expect($noviembre->sePuedeCerrar(CarbonImmutable::parse('2026-11-30')))->toBeFalse()
+        ->and($noviembre->sePuedeCerrar(CarbonImmutable::parse('2026-12-01')))->toBeTrue()
+        ->and($noviembre->cuandoSePaga())->toBe('del 1 al 5 de diciembre de 2026')
+        ->and(quincena('2026-11-01')->sePuedeCerrar(CarbonImmutable::parse('2026-11-14')))->toBeTrue()
+        ->and(quincena('2026-11-01')->cuandoSePaga())->toBe('el 15/11/2026')
+        ->and(quincena('2026-11-20')->cuandoSePaga())->toBe('del 1 al 5 de diciembre de 2026');
+
+    $this->travelTo(CarbonImmutable::parse('2026-11-30 17:00:00'));
+
+    expect(fn () => app(CerrarPeriodoComision::class)->ejecutar($noviembre, $this->admin))
+        ->toThrow(ReglaNegocioException::class, 'se cierra desde el 01/12/2026');
+});
+
+test('PDF: una hoja por vendedor para pagarle (facturas, devoluciones y firmas); el encargado solo los de su bodega y el vendedor no entra', function (): void {
+    Configuracion::actual()->update(['notas_credito' => false, 'comision_frecuencia' => FrecuenciaComision::Mensual]);
+    $noviembre = PeriodoComision::para(CarbonImmutable::parse('2026-11-01'), FrecuenciaComision::Mensual, 14);
+    $pedido = facturaDeComision($this, $this->ana, [[$this->jabon, 12], [$this->arroz, 2]]);
+    facturaDeComision($this, $this->carla, [[$this->jabon, 3]]);
+    $factura = $pedido->factura()->sole();
+    $linea = $pedido->items()->where('producto_id', $this->jabon->id)->sole();
+
+    // El 2 de diciembre, antes de cerrar noviembre, regresan 3 jabones con crédito.
+    $this->travelTo(CarbonImmutable::parse('2026-12-02 09:00:00'));
+    app(RegistrarDevolucion::class)->ejecutar($pedido, TipoDevolucion::Credito, [$linea->id => ['danadas' => 3]], $this->admin);
+    $hoja = ['periodo' => $noviembre->clave(), 'embebido' => 1];
+
+    // Facturado 1,300 (el arroz no tiene grupo) − 300 devueltos: cuentan 900 de LIMPIEZA → 1 % = 9.
+    $this->actingAs($this->admin);
+    $this->get(route('reportes.comisiones.imprimir', [...$hoja, 'vendedor' => $this->ana->id]))
+        ->assertOk()
+        ->assertSee(['Comisión de V01 · ANA', $factura->numero, 'L. 1,300.00', 'L. 300.00', 'L. 900.00', 'L. 9.00'])
+        ->assertSee(['Se paga del 1 al 5 de diciembre de 2026', 'Todavía no se cierra', 'Recibí conforme'])
+        ->assertDontSee('CARLA')
+        ->assertDontSee('window.print');
+
+    $this->get(route('reportes.comisiones.imprimir', $hoja))
+        ->assertOk()
+        ->assertSee(['Comisiones por vendedor', 'V01 · ANA', 'V03 · CARLA'])
+        ->assertDontSee('V02 · BETO');
+
+    Livewire::test(Comisiones::class)
+        ->fillForm(['periodo' => $noviembre->clave()])
+        ->assertSee('V01 · ANA')
+        ->mountAction('pdf')
+        ->assertMountedActionModalSeeHtml(['reportes/comisiones/imprimir', 'periodo=2026-11-01_2026-11-30', 'embebido=1']);
+
+    Livewire::test(Comisiones::class)
+        ->fillForm(['periodo' => $noviembre->clave()])
+        ->mountAction('pdfVendedor', ['vendedor' => $this->ana->id])
+        ->assertMountedActionModalSeeHtml(['reportes/comisiones/imprimir', 'vendedor='.$this->ana->id]);
+
+    $this->actingAs($this->encargado);
+    $this->get(route('reportes.comisiones.imprimir', [...$hoja, 'bodega' => $this->ocote->id]))
+        ->assertOk()
+        ->assertSee('V01 · ANA')
+        ->assertDontSee('CARLA');
+    $this->get(route('reportes.comisiones.imprimir', [...$hoja, 'vendedor' => $this->carla->id]))->assertNotFound();
+
+    $this->actingAs($this->ana);
+    $this->get(route('reportes.comisiones.imprimir', $hoja))->assertForbidden();
+
+    // Cerrado: lo que se pagó.
+    $this->travelTo(CarbonImmutable::parse('2026-12-03 09:00:00'));
+    app(CerrarPeriodoComision::class)->ejecutar($noviembre, $this->admin);
+
+    $this->actingAs($this->admin);
+    $this->get(route('reportes.comisiones.imprimir', [...$hoja, 'vendedor' => $this->ana->id]))
+        ->assertOk()
+        ->assertSee(['Cerrado el 03/12/2026', $factura->numero, 'L. 1,300.00', 'L. 300.00', 'L. 9.00'])
+        ->assertDontSee('Todavía no se cierra');
 });

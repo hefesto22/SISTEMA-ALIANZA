@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\DB;
  * cada grupo, con la escala de ese día, y qué facturas entraron. Después
  * ya no cambia aunque se corrijan facturas o cambien las escalas.
  *
- *  - Se cierra el último día del periodo o después.
+ *  - La quincena se cierra su último día o después; el mes, desde el 1 del
+ *    siguiente (se paga del 1 al 5, ya con las devoluciones).
  *  - No se cierra uno que ya está cerrado ni uno anterior a otro cerrado
  *    (el orden importa: lo rezagado y lo anulado pasan al siguiente).
  *  - La segunda quincena, después de la primera: la meta es del mes y se
@@ -35,7 +36,7 @@ final class CerrarPeriodoComision
     public function ejecutar(PeriodoComision $periodo, User $usuario, ?string $nota = null, ?CarbonImmutable $hoy = null): ComisionPeriodo
     {
         if (! $periodo->sePuedeCerrar($hoy)) {
-            throw new ReglaNegocioException('El periodo del '.$periodo->texto().' termina el '.$periodo->hasta->format('d/m/Y').': se cierra ese día o después.');
+            throw new ReglaNegocioException('El periodo del '.$periodo->texto().' se cierra desde el '.$periodo->cierraDesde()->format('d/m/Y').'.');
         }
 
         return DB::transaction(function () use ($periodo, $usuario, $nota): ComisionPeriodo {

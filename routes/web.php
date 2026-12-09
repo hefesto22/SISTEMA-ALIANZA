@@ -87,4 +87,6 @@ Route::middleware(['panel:admin', Authenticate::class, AuthenticateSession::clas
         ->name('reportes.devoluciones.imprimir');
     Route::get('reportes/devoluciones/acta', [ImprimirReporteController::class, 'actaDeBaja'])
         ->name('reportes.devoluciones.acta');
+    Route::get('reportes/comisiones/imprimir', [ImprimirReporteController::class, 'comisiones'])
+        ->name('reportes.comisiones.imprimir');
 });

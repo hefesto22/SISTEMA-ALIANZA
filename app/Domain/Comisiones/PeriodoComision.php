@@ -147,12 +147,37 @@ final class PeriodoComision
     }
 
     /**
-     * Ya llegó su último día: se puede cerrar y pagar (lo que se facture
-     * después del cierre con fecha de este periodo pasa al siguiente).
+     * Ya se puede cerrar y pagar (lo que se facture después del cierre con
+     * fecha de este periodo pasa al siguiente).
      */
     public function sePuedeCerrar(?CarbonImmutable $hoy = null): bool
     {
-        return ! ($hoy ?? CarbonImmutable::today())->startOfDay()->lt($this->hasta);
+        return ! ($hoy ?? CarbonImmutable::today())->startOfDay()->lt($this->cierraDesde());
+    }
+
+    /**
+     * Desde qué día se cierra. El mes, desde el 1 del siguiente: se paga del
+     * 1 al 5, ya con las devoluciones de esos días. La quincena, desde su
+     * último día.
+     */
+    public function cierraDesde(): CarbonImmutable
+    {
+        return $this->frecuencia === FrecuenciaComision::Mensual ? $this->hasta->addDay() : $this->hasta;
+    }
+
+    /**
+     * "del 1 al 5 de diciembre de 2026" (lo que termina a fin de mes) o
+     * "el 15/11/2026" (la primera quincena, como adelanto).
+     */
+    public function cuandoSePaga(): string
+    {
+        $siguiente = $this->hasta->addDay();
+
+        if ($siguiente->day === 1) {
+            return 'del 1 al 5 de '.self::MESES[$siguiente->month - 1].' de '.$siguiente->year;
+        }
+
+        return 'el '.$siguiente->format('d/m/Y');
     }
 
     public function enCurso(?CarbonImmutable $hoy = null): bool

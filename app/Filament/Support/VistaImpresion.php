@@ -24,7 +24,7 @@ final class VistaImpresion
     public const MARCO = 'vista-impresion';
 
     /**
-     * @param Closure(): string $url enlace de la hoja, ya con embebido=1
+     * @param Closure(array<array-key, mixed>): string $url enlace de la hoja, ya con embebido=1 (recibe los argumentos de la acción, p. ej. el vendedor)
      * @param string $nombre de la acción (otra hoja en la misma página lleva otro, p. ej. "acta")
      */
     public static function accion(string $titulo, Closure $url, string $nombre = 'pdf', string $etiqueta = 'PDF / Imprimir'): Action
@@ -36,8 +36,8 @@ final class VistaImpresion
             ->modalDescription('Vista de impresión. Para el PDF, en la ventana de imprimir escoja «Guardar como PDF».')
             ->modalIcon(Heroicon::OutlinedPrinter)
             ->modalWidth(Width::SevenExtraLarge)
-            ->modalContent(fn (): View => view('filament.reportes.vista-impresion', [
-                'url'   => $url(),
+            ->modalContent(fn (array $arguments): View => view('filament.reportes.vista-impresion', [
+                'url'   => $url($arguments),
                 'marco' => self::MARCO,
             ]))
             ->modalSubmitAction(false)

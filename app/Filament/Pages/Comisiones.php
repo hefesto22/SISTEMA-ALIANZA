@@ -14,6 +14,7 @@ use App\Enums\FrecuenciaComision;
 use App\Exports\ComisionesExcel;
 use App\Filament\Resources\ComisionGrupos\ComisionGrupoResource;
 use App\Filament\Support\Acceso;
+use App\Filament\Support\VistaImpresion;
 use App\Models\Bodega;
 use App\Models\ComisionGrupo;
 use App\Models\ComisionPeriodo;
@@ -29,6 +30,7 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Size;
 use Filament\Support\Icons\Heroicon;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -39,9 +41,11 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * para el siguiente y lo que gana. La meta es del mes: en la segunda
  * quincena se suma la primera y se paga lo del mes menos el adelanto.
  *
- * Abierto, se calcula al momento. Administración lo cierra (paga) el último
- * día o después: desde ahí ya no cambia. Si se cerró por error, se reabre
- * el último. Sale en Excel para pagar.
+ * Abierto, se calcula al momento. Administración lo cierra (paga): la
+ * quincena su último día o después; el mes, desde el 1 del siguiente (se
+ * paga del 1 al 5, ya con las devoluciones). Desde ahí ya no cambia. Si se
+ * cerró por error, se reabre el último. Sale en Excel y en PDF (una hoja
+ * por vendedor, con sus facturas y las firmas) para pagar.
  *
  * Administración ve todas las bodegas o una; el encargado, sus vendedores.
  * Las cuentas: App\Domain\Comisiones\ComisionesDelPeriodo.
@@ -116,6 +120,8 @@ class Comisiones extends Page
     protected function getHeaderActions(): array
     {
         return [
+            VistaImpresion::accion('Comisiones por vendedor', fn (): string => route('reportes.comisiones.imprimir', [...$this->parametrosPdf(), 'embebido' => 1]))
+                ->color('gray'),
             Action::make('excel')
                 ->label('Excel')
                 ->icon(Heroicon::OutlinedArrowDownTray)
@@ -187,7 +193,7 @@ class Comisiones extends Page
                 ->color('gray')
                 ->visible(fn (): bool => Acceso::puede('Configurar:Comisiones'))
                 ->modalHeading('Cada cuánto se pagan las comisiones')
-                ->modalDescription('Las metas (escalones) son del mes. Con quincenal, la primera quincena se paga como adelanto con lo que lleva y a fin de mes se completa con el escalón de todo el mes. Lo ya cerrado no cambia.')
+                ->modalDescription('Las metas (escalones) son del mes. Mensual: se cierra y se paga del 1 al 5 del mes siguiente, ya con las devoluciones. Con quincenal, la primera quincena se paga como adelanto con lo que lleva y a fin de mes se completa con el escalón de todo el mes. Lo ya cerrado no cambia.')
                 ->fillForm(fn (): array => [
                     'comision_frecuencia' => Configuracion::actual()->comision_frecuencia->value,
                     'comision_corte'      => Configuracion::actual()->comision_corte,
@@ -240,6 +246,36 @@ class Comisiones extends Page
         $usuario = Acceso::usuario() ?? abort(403);
 
         return new ComisionesDelPeriodo($this->periodo(), AlcanceReporte::bodega($usuario, $this->filtros['bodega_id'] ?? null)?->id);
+    }
+
+    /**
+     * "PDF" en la tarjeta de cada vendedor: su hoja para pagarle.
+     */
+    public function pdfVendedorAction(): Action
+    {
+        return VistaImpresion::accion(
+            'Hoja de comisión',
+            fn (array $arguments): string => route('reportes.comisiones.imprimir', [...$this->parametrosPdf(), 'vendedor' => $arguments['vendedor'] ?? null, 'embebido' => 1]),
+            'pdfVendedor',
+            'PDF',
+        )
+            ->color('gray')
+            ->size(Size::Small);
+    }
+
+    /**
+     * Periodo y bodega de la pantalla, para la hoja en PDF.
+     *
+     * @return array<string, int|string>
+     */
+    public function parametrosPdf(): array
+    {
+        $usuario = Acceso::usuario() ?? abort(403);
+
+        return array_filter([
+            'periodo' => $this->periodo()->clave(),
+            'bodega'  => AlcanceReporte::bodega($usuario, $this->filtros['bodega_id'] ?? null)?->id,
+        ], fn (int|string|null $valor): bool => $valor !== null);
     }
 
     public function nombreAlcance(): string

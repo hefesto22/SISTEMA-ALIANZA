@@ -29,12 +29,12 @@
     @elseif ($periodo->enCurso())
         <div class="cm-estado abierto">
             <strong>En curso</strong>
-            <span>Así va hasta hoy (día {{ $periodo->diasCorridos() }} de {{ $periodo->dias() }}). Se cierra el {{ $periodo->hasta->format('d/m/Y') }} o después.</span>
+            <span>Así va hasta hoy (día {{ $periodo->diasCorridos() }} de {{ $periodo->dias() }}). Se cierra desde el {{ $periodo->cierraDesde()->format('d/m/Y') }} y se paga {{ $periodo->cuandoSePaga() }}.</span>
         </div>
     @elseif ($periodo->sePuedeCerrar())
         <div class="cm-estado pendiente">
             <strong>Por cerrar</strong>
-            <span>Terminó el {{ $periodo->hasta->format('d/m/Y') }}. Al cerrarlo queda lo que se paga y ya no cambia.</span>
+            <span>Terminó el {{ $periodo->hasta->format('d/m/Y') }}; se paga {{ $periodo->cuandoSePaga() }}. Al cerrarlo queda lo que se paga y ya no cambia.</span>
         </div>
     @else
         <div class="cm-estado">
@@ -123,9 +123,12 @@
                             <strong>{{ $v->etiqueta() }}</strong>
                             <small>{{ $v->bodega ?? 'Sin bodega' }} · {{ $v->facturas === 1 ? '1 factura' : $v->facturas.' facturas' }} · venta {{ lempiras($v->ventaTotal) }} sin ISV</small>
                         </div>
-                        <div class="cm-total">
-                            <span>{{ $conMes ? 'A pagar' : 'Comisión' }}</span>
-                            <strong>{{ lempiras($v->comision()) }}</strong>
+                        <div class="cm-derecha">
+                            {{ ($this->pdfVendedorAction)(['vendedor' => $v->id]) }}
+                            <div class="cm-total">
+                                <span>{{ $conMes ? 'A pagar' : 'Comisión' }}</span>
+                                <strong>{{ lempiras($v->comision()) }}</strong>
+                            </div>
                         </div>
                     </header>
 
