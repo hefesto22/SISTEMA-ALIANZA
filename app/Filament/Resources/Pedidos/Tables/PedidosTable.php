@@ -273,7 +273,7 @@ class PedidosTable
             ->getKeyFromRecordUsing(fn (Pedido $record): string => $record->fecha->toDateString())
             ->getTitleFromRecordUsing(fn (Pedido $record): string => self::tituloDelDia($record->fecha))
             ->getDescriptionFromRecordUsing(fn (Pedido $record): ?string => self::resumenDelDia($record))
-            ->orderQueryUsing(fn (Builder $query, string $direction): Builder => $query->orderBy('pedidos.fecha', $direction))
+            ->orderQueryUsing(fn (Builder $query, string $direction): Builder => $query->orderBy('pedidos.fecha', $direction === 'asc' ? 'asc' : 'desc'))
             ->scopeQueryByKeyUsing(fn (Builder $query, ?string $key): Builder => $query->whereDate('pedidos.fecha', (string) $key));
     }
 
