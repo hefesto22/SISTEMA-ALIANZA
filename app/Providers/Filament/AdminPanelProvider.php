@@ -6,7 +6,6 @@ namespace App\Providers\Filament;
 
 use App\Enums\TemaPanel;
 use App\Filament\Pages\Auth\Login;
-use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Models\BrandingSetting;
 use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
 use Filament\Http\Middleware\Authenticate;
@@ -17,7 +16,6 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
-use Filament\Tables\View\TablesRenderHook;
 use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -184,9 +182,7 @@ class AdminPanelProvider extends PanelProvider
             // Abajo del menú: quién entró, su rol y su bodega.
             ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn (): string => view('filament.menu.pie')->render())
             // Imprimir hojas de pedidos ahí mismo, sin abrir otra pestaña.
-            ->renderHook(PanelsRenderHook::BODY_END, fn (): string => view('filament.imprimir-hoja')->render())
-            // Pedidos, "Uno por uno": junto al buscador, el cambio de vista y cuántos pedidos se ven y cuánto suman.
-            ->renderHook(TablesRenderHook::TOOLBAR_START, fn (): string => view('filament.pedidos.barra-lista')->render(), scopes: ListPedidos::class);
+            ->renderHook(PanelsRenderHook::BODY_END, fn (): string => view('filament.imprimir-hoja')->render());
     }
 
     /**

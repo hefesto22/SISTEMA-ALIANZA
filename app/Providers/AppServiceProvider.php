@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Listeners\RecordUserLogin;
 use App\Policies\ActivityPolicy;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Support\Facades\FilamentView;
+use Filament\Tables\View\TablesRenderHook;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -50,6 +52,17 @@ class AppServiceProvider extends ServiceProvider
         Filament::serving(function (): void {
             app()->setLocale((string) config('app.locale', 'es'));
         });
+
+        // ─── Pedidos, "Uno por uno" ─────────────────────────────────────
+        // Junto al buscador: el cambio de vista y cuántos pedidos se ven y
+        // cuánto suman (filament/pedidos/barra-lista). Va aquí y no en el
+        // panel: el panel registra sus ganchos al arrancar, y en las pruebas
+        // (Livewire::test) no arranca.
+        FilamentView::registerRenderHook(
+            TablesRenderHook::TOOLBAR_START,
+            fn (): string => view('filament.pedidos.barra-lista')->render(),
+            scopes: ListPedidos::class,
+        );
 
         // ─── Eventos ────────────────────────────────────────────────────
         Event::listen(Login::class, RecordUserLogin::class);
