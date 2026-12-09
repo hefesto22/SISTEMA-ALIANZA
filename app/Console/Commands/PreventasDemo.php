@@ -9,9 +9,11 @@ use App\Domain\Inventario\Disponible;
 use App\Domain\Inventario\ModoInventario;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Precios\PreciosDeBodega;
+use App\Enums\EstadoPedido;
 use App\Enums\Rol;
 use App\Models\Bodega;
 use App\Models\Cliente;
+use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Presentacion;
 use App\Models\Producto;
@@ -35,16 +37,23 @@ use Illuminate\Support\Facades\DB;
  * con los precios de hoy y las promociones (RecalcularPedido). No corre en
  * producción.
  *
+ * Con --dias, de días atrás (2026-12-09, "agrega otros dos manifiestos para
+ * verificar cómo se vería"): entran al manifiesto de ese día, con la hora de
+ * la mañana de ese día. Si ese día ya tiene un manifiesto con pedidos
+ * validados o impresos, no se mezclan: se pide otro día.
+ *
  *   php artisan demo:preventas                          3 en COP (Santa Rosa de Copán)
  *   php artisan demo:preventas --bodega=OCO --cantidad=5
+ *   php artisan demo:preventas --dias=1                 3 de ayer, en el manifiesto de ayer
  */
 class PreventasDemo extends Command
 {
     protected $signature = 'demo:preventas
                             {--bodega=COP : Código de la bodega (COP es Santa Rosa de Copán; OCO, SB)}
-                            {--cantidad=3 : Cuántas preventas (de 1 a 20)}';
+                            {--cantidad=3 : Cuántas preventas (de 1 a 20)}
+                            {--dias=0 : De hace cuántos días (0 es hoy, 1 ayer; hasta 30): van al manifiesto de ese día}';
 
-    protected $description = 'Crea preventas de demostración de hoy (pendientes) en una bodega. No corre en producción.';
+    protected $description = 'Crea preventas de demostración (pendientes) de hoy o de días atrás en una bodega. No corre en producción.';
 
     /** @var array<int, array<int, int>> lo disponible que queda: [producto_id => [presentacion_id => cantidad]] */
     private array $quedan = [];
@@ -73,6 +82,25 @@ class PreventasDemo extends Command
 
         $pedidas = $this->option('cantidad');
         $cantidad = max(1, min(20, is_numeric($pedidas) ? (int) $pedidas : 3));
+        $atras = $this->option('dias');
+        $dias = max(0, min(30, is_numeric($atras) ? (int) $atras : 0));
+        $dia = now()->startOfDay()->subDays($dias);
+        $cual = $dias === 0 ? 'de hoy' : 'del '.$dia->format('d/m/Y');
+
+        // Que no se mezclen con los pedidos ya validados o impresos de un manifiesto de ese día.
+        $yaHay = Manifiesto::query()
+            ->where('bodega_id', $bodega->id)
+            ->whereDate('fecha', $dia->toDateString())
+            ->whereNull('liquidado_at')
+            ->whereHas('pedidos', fn (Builder $pedidos): Builder => $pedidos->where('estado', '!=', EstadoPedido::Pendiente))
+            ->value('codigo');
+
+        if (is_string($yaHay)) {
+            $this->error("El manifiesto {$cual} ({$yaHay}) ya tiene pedidos validados o impresos: escoja otro día con --dias.");
+
+            return self::FAILURE;
+        }
+
         $vendedores = User::query()
             ->active()
             ->where('bodega_id', $bodega->id)
@@ -120,13 +148,18 @@ class PreventasDemo extends Command
 
             $usados[] = $cliente->id;
 
-            $pedido = DB::transaction(function () use ($bodega, $vendedor, $cliente, $lineas, $recalcular): Pedido {
+            $pedido = DB::transaction(function () use ($bodega, $vendedor, $cliente, $lineas, $recalcular, $dia, $dias): Pedido {
                 $pedido = Pedido::query()->create([
                     'bodega_id'   => $bodega->id,
                     'cliente_id'  => $cliente->id,
                     'vendedor_id' => $vendedor->id,
-                    'fecha'       => now()->toDateString(),
+                    'fecha'       => $dia->toDateString(),
                 ]);
+
+                // De días atrás: como si se hubiera levantado en la mañana de ese día.
+                if ($dias > 0) {
+                    $pedido->forceFill(['created_at' => $dia->copy()->setTime(random_int(7, 11), random_int(0, 59))])->saveQuietly();
+                }
 
                 foreach ($lineas as $linea) {
                     $pedido->items()->create($linea);
@@ -135,7 +168,7 @@ class PreventasDemo extends Command
                 return $recalcular->ejecutar($pedido, preciosVigentes: true);
             });
 
-            $creados[] = [$pedido->numero, trim(($vendedor->codigo ?? '').' '.$vendedor->name), $cliente->nombre, $pedido->items()->count(), lempiras($pedido->total)];
+            $creados[] = [$pedido->numero, $pedido->manifiesto?->codigo, trim(($vendedor->codigo ?? '').' '.$vendedor->name), $cliente->nombre, $pedido->items()->count(), lempiras($pedido->total)];
         }
 
         if ($creados === []) {
@@ -144,8 +177,8 @@ class PreventasDemo extends Command
             return self::FAILURE;
         }
 
-        $this->table(['Pedido', 'Vendedor', 'Cliente', 'Líneas', 'Total'], $creados);
-        $this->info('✓ '.(count($creados) === 1 ? '1 preventa' : count($creados).' preventas')." de hoy en {$bodega->nombre}, pendientes de validar.");
+        $this->table(['Pedido', 'Manifiesto', 'Vendedor', 'Cliente', 'Líneas', 'Total'], $creados);
+        $this->info('✓ '.(count($creados) === 1 ? '1 preventa' : count($creados).' preventas')." {$cual} en {$bodega->nombre}, pendientes de validar.");
 
         return self::SUCCESS;
     }

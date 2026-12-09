@@ -92,8 +92,9 @@
             .dark .pedidos-filas .fi-ta-content-header { color: var(--gray-400); }
             .pedidos-filas .fi-ta-content-header .fi-ta-page-checkbox { grid-column: 1; grid-row: 1; margin: 0; }
             .pedidos-filas .fi-ta-content-header::before { content: 'Cliente · pedido'; grid-column: 2; grid-row: 1; }
-            /* "Vendedor · hace" a la izquierda de su columna y "Total" a la derecha de la suya. */
-            .pedidos-filas .fi-ta-content-header::after { content: 'Vendedor\00a0·\00a0hace Total'; grid-column: 3 / 5; grid-row: 1; text-align: justify; text-align-last: justify; }
+            /* "Vendedor · hace" a la izquierda de su columna y "Total" a la derecha de la suya. Los espacios
+               de adentro son U+2004: al justificar solo se estiran el espacio y el U+00A0. */
+            .pedidos-filas .fi-ta-content-header::after { content: 'Vendedor\2004·\2004hace Total'; grid-column: 3 / 5; grid-row: 1; white-space: nowrap; text-align: justify; text-align-last: justify; }
         }
     </style>
 @endonce

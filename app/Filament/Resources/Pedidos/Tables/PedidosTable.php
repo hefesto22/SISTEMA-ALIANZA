@@ -89,6 +89,11 @@ class PedidosTable
             ->paginated([12, 24, 48])
             ->defaultPaginationPageOption(12)
             ->filtersLayout(FiltersLayout::Dropdown)
+            // "Filtros" con su número; sin ninguno puesto no sale el 0 (filament/pedidos/barra-lista).
+            ->filtersTriggerAction(fn (Action $action): Action => $action
+                ->button()
+                ->label('Filtros')
+                ->extraAttributes($table->getActiveFiltersCount() === 0 ? ['class' => 'pf-sin-filtros'] : []))
             ->filtersFormWidth($esVendedor ? null : Width::FourExtraLarge)
             ->emptyStateIcon($esVendedor ? Heroicon::OutlinedClipboardDocumentCheck : null)
             ->emptyStateHeading($esVendedor ? 'No tiene pedidos por validar' : null)

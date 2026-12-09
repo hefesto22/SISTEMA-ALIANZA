@@ -69,6 +69,27 @@ test('demo:preventas crea las preventas de hoy de los vendedores de la bodega, a
 
     expect($porPresentacion)->each->toBeLessThanOrEqual(20);
 
+    // --dias: las de ayer van a otro manifiesto, el de ayer, con la hora de esa mañana.
+    $ayer = today()->subDay();
+
+    $this->artisan('demo:preventas', ['--cantidad' => 2, '--dias' => 1])
+        ->expectsOutputToContain('2 preventas del '.$ayer->format('d/m/Y').' en')
+        ->assertSuccessful();
+
+    $deAyer = Pedido::query()->whereDate('fecha', $ayer)->orderBy('id')->get();
+
+    expect($deAyer)->toHaveCount(2)
+        ->and($deAyer->pluck('manifiesto_id')->unique()->all())->toHaveCount(1)
+        ->and($deAyer->first()?->manifiesto_id)->not->toBe($pedidos->first()?->manifiesto_id)
+        ->and($deAyer->every(fn (Pedido $pedido): bool => $pedido->created_at?->isSameDay($ayer) === true && $pedido->estado === EstadoPedido::Pendiente))->toBeTrue();
+
+    // Si ese manifiesto ya tiene uno validado, no se mezclan: se pide otro día.
+    $deAyer->first()?->forceFill(['estado' => EstadoPedido::PorImprimir])->saveQuietly();
+
+    $this->artisan('demo:preventas', ['--dias' => 1])
+        ->expectsOutputToContain('escoja otro día')
+        ->assertFailed();
+
     // Una bodega que no existe, no; en producción, tampoco.
     $this->artisan('demo:preventas', ['--bodega' => 'XYZ'])->assertFailed();
 
@@ -78,5 +99,5 @@ test('demo:preventas crea las preventas de hoy de los vendedores de la bodega, a
         ->expectsOutputToContain('Esto es producción')
         ->assertFailed();
 
-    expect(Pedido::query()->count())->toBe(3);
+    expect(Pedido::query()->count())->toBe(5);
 });
