@@ -184,9 +184,10 @@ class ListPedidos extends ListRecords
                 View::make('filament.pedidos.ordenes-de-cambio')
                     ->viewData(fn (): array => $this->ordenesDeCambio())
                     ->visible(fn (): bool => $this->ordenesDeCambio()['ordenes'] !== []),
+                // En "Uno por uno" el cambio de vista va en la barra de la lista (filament/pedidos/barra-lista).
                 View::make('filament.pedidos.por-dia')
                     ->viewData(fn (): array => $this->datosPorManifiesto())
-                    ->visible(fn (): bool => $this->tieneVistaPorManifiesto()),
+                    ->visible(fn (): bool => $this->esPorManifiesto()),
                 RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_BEFORE),
                 EmbeddedTable::make()
                     ->hidden(fn (): bool => $this->esPorManifiesto()),
@@ -729,6 +730,25 @@ class ListPedidos extends ListRecords
     private function esPorManifiesto(): bool
     {
         return $this->tieneVistaPorManifiesto() && $this->vista !== 'lista';
+    }
+
+    /**
+     * La barra de "Uno por uno", junto al buscador (filament/pedidos/barra-lista,
+     * TablesRenderHook::TOOLBAR_START): el cambio de vista, en las pestañas que
+     * tienen Por manifiesto, y cuántos pedidos se ven y cuánto suman, con los
+     * filtros y la búsqueda puestos.
+     *
+     * @return array{vistas: bool, cuantos: int, total: float}
+     */
+    public function barraDeLaLista(): array
+    {
+        $query = ($this->getFilteredTableQuery() ?? PedidoResource::getEloquentQuery())->reorder();
+
+        return [
+            'vistas'  => $this->tieneVistaPorManifiesto(),
+            'cuantos' => (clone $query)->count(),
+            'total'   => (float) (clone $query)->sum('pedidos.total'),
+        ];
     }
 
     /**

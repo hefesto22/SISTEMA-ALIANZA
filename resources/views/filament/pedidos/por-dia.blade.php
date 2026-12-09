@@ -169,7 +169,7 @@
                 Por manifiesto
             </button>
             <button type="button" wire:click="$set('vista', 'lista')" @class(['pd-vista', 'activa' => ! $porDia]) aria-pressed="{{ $porDia ? 'false' : 'true' }}">
-                {{ svg('heroicon-o-squares-2x2', 'pd-icono') }}
+                {{ svg('heroicon-o-queue-list', 'pd-icono') }}
                 Uno por uno
             </button>
         </div>

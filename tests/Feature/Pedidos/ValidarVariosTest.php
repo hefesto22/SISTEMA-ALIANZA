@@ -171,6 +171,10 @@ test('en "Uno por uno" se marcan los pendientes y se validan los seleccionados',
     Livewire::test(ListPedidos::class)
         ->set('vista', 'lista')
         ->assertCanSeeTableRecords([$uno, $dos, $otro])
+        // En la barra de la lista: el cambio de vista y cuántos se ven y cuánto suman; los cuadros no se dibujan.
+        ->assertSee(['Por manifiesto', 'Uno por uno'])
+        ->assertSeeText('3 pedidos · '.lempiras((float) $uno->total + (float) $dos->total + (float) $otro->total))
+        ->assertDontSee('Validar los 3')
         ->callTableBulkAction('validarSeleccionados', [$uno, $dos])
         ->assertHasNoTableBulkActionErrors()
         ->assertNotified('2 pedidos validados: quedan por imprimir');

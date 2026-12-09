@@ -24,6 +24,7 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\ViewColumn;
@@ -39,14 +40,19 @@ use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
 /**
- * Pedidos en tarjetas (como Cuentas abiertas): cliente, estado, hace cuánto,
- * número y código del cliente, vendedor y total.
+ * Pedidos en filas, "Uno por uno" (diseño compacto del 2026-12-09, canvas
+ * «Pedidos compacto»; filament/pedidos/tarjeta): el cliente y su estado, el
+ * número, el manifiesto y el código del cliente; el vendedor y hace cuánto;
+ * el total y los productos; y los botones a la derecha. En el celular cada
+ * fila se apila. Arriba, en una sola barra: el cambio de vista y el resumen
+ * (filament/pedidos/barra-lista), el buscador y el botón Filtros (se abren
+ * en un cuadro que se despliega).
  *
  * Botones según cómo va el pedido (para bodega y administración):
  *  - Pendiente: Ver · Validar
  *  - Validado: Corregir · Imprimir (o Reimprimir)
  *  - Impreso: Ver · Corregir
- * y el resto en "...". Al hacer clic en la tarjeta se abre Validar o
+ * y el resto en "...". Al hacer clic en la fila se abre Validar o
  * Corregir; si no le toca, se abre el pedido.
  *
  * El vendedor (solo ve sus pendientes) tiene Ver · Cambiar, los filtros en
@@ -74,16 +80,16 @@ class PedidosTable
                         ->searchable(query: fn (Builder $query, string $search): Builder => self::buscar($query, $search)),
                 ]),
             ])
-            ->contentGrid(['md' => 2, 'xl' => 3, '2xl' => 4])
             ->recordAction(fn (Pedido $record): ?string => self::alHacerClic($record))
             ->recordUrl(fn (Pedido $record): ?string => self::alHacerClic($record) === null ? PedidoResource::getUrl('view', ['record' => $record]) : null)
             ->poll('30s')
-            ->extraAttributes(['class' => 'pedidos-tarjetas'])
-            ->searchPlaceholder($esVendedor ? 'Buscar cliente o número de pedido' : 'Buscar por cliente, código, número de pedido o de factura, o vendedor…')
+            ->extraAttributes(['class' => 'pedidos-filas'])
+            ->searchPlaceholder($esVendedor ? 'Buscar cliente o número de pedido' : 'Buscar cliente, código, pedido, factura o vendedor…')
             ->defaultSort('created_at', 'desc')
             ->paginated([12, 24, 48])
             ->defaultPaginationPageOption(12)
-            ->filtersLayout($esVendedor ? FiltersLayout::Dropdown : FiltersLayout::AboveContentCollapsible)
+            ->filtersLayout(FiltersLayout::Dropdown)
+            ->filtersFormWidth($esVendedor ? null : Width::FourExtraLarge)
             ->emptyStateIcon($esVendedor ? Heroicon::OutlinedClipboardDocumentCheck : null)
             ->emptyStateHeading($esVendedor ? 'No tiene pedidos por validar' : null)
             ->emptyStateDescription($esVendedor
@@ -100,7 +106,7 @@ class PedidosTable
                     ->color('gray')
                     ->url(fn (): string => ClienteResource::getUrl()),
             ] : [])
-            ->filtersFormColumns($esVendedor ? 1 : ['md' => 2, 'xl' => 4])
+            ->filtersFormColumns($esVendedor ? 1 : ['md' => 2, 'lg' => 3])
             ->checkIfRecordIsSelectableUsing(fn (Pedido $record, Component $livewire): bool => self::seMarca($record, $livewire))
             ->toolbarActions([
                 ImprimirPedidoAction::seleccionados(),
