@@ -178,7 +178,9 @@ class ListPedidos extends ListRecords
     {
         return $schema
             ->components([
-                $this->getTabsContentComponent(),
+                // Las pestañas a todo lo ancho, parejas y con su ícono (filament/pedidos/pestanas).
+                $this->getTabsContentComponent()->extraAttributes(['class' => 'pd-pestanas']),
+                View::make('filament.pedidos.pestanas'),
                 View::make('filament.pedidos.ordenes-de-cambio')
                     ->viewData(fn (): array => $this->ordenesDeCambio())
                     ->visible(fn (): bool => $this->ordenesDeCambio()['ordenes'] !== []),
@@ -511,6 +513,12 @@ class ListPedidos extends ListRecords
             };
 
             $tabs[$estado->value] = Tab::make($estado->getLabel())
+                ->icon(match ($estado) {
+                    EstadoPedido::Pendiente   => Heroicon::OutlinedClock,
+                    EstadoPedido::PorImprimir => Heroicon::OutlinedCheckCircle,
+                    EstadoPedido::Impreso     => Heroicon::OutlinedPrinter,
+                    EstadoPedido::Anulado     => Heroicon::OutlinedXCircle,
+                })
                 ->badge($cantidad > 0 && $estado !== EstadoPedido::Anulado ? (string) $cantidad : null)
                 ->badgeColor($estado->getColor())
                 ->modifyQueryUsing($filtro);
@@ -520,13 +528,14 @@ class ListPedidos extends ListRecords
                 $liquidados = self::impresos(PedidoResource::getEloquentQuery(), liquidados: true)->count();
 
                 $tabs[self::LIQUIDADO] = Tab::make('Liquidado')
+                    ->icon(Heroicon::OutlinedBanknotes)
                     ->badge($liquidados > 0 ? (string) $liquidados : null)
                     ->badgeColor('primary')
                     ->modifyQueryUsing(fn (Builder $query): Builder => self::impresos($query, liquidados: true));
             }
         }
 
-        $tabs['todos'] = Tab::make('Todos');
+        $tabs['todos'] = Tab::make('Todos')->icon(Heroicon::OutlinedQueueList);
 
         return $tabs;
     }

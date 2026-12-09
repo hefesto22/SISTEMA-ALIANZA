@@ -291,7 +291,7 @@ test('arriba de los cuadros se filtra por bodega, ruta o vendedor; las hojas abr
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
         ->set('rutaDeCuadros', (string) $this->r30->id)
-        ->assertSee('Los cuadros cuentan solo lo de Ruta CO30. «Liquidar» es de todo el manifiesto.')
+        ->assertSee('Se ve solo lo de Ruta CO30. «Liquidar» es de todo el manifiesto.')
         ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
         ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001', 'Una ruta', 'Ruta CO30'])
         ->assertMountedActionModalDontSee('Un conductor');
@@ -327,7 +327,7 @@ test('Pendiente y Validado también se filtran por ruta: la que cada pedido va a
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Pendiente->value)
         ->set('rutaDeCuadros', (string) $this->r22->id)
-        ->assertSee('Los cuadros cuentan solo lo de Ruta CO22.')
+        ->assertSee('Se ve solo lo de Ruta CO22.')
         ->call('verManifiesto', $manifiesto)
         ->assertCanSeeTableRecords([$deAna, $fuera])
         ->assertCanNotSeeTableRecords([$deMarlon]);

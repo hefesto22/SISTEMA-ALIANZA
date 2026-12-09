@@ -1,9 +1,14 @@
 {{--
     Pendiente, Validado, Impreso y Liquidado de Pedidos (App\Filament\Resources\Pedidos\Pages\ListPedidos):
-    arriba el cambio de vista (Por manifiesto / Uno por uno); por manifiesto, un
-    cuadro por manifiesto (los pedidos de un día de una bodega, de todos sus
-    vendedores, MAN-COP-00012; App\Domain\Facturacion\DiaDeFacturacion), del
-    día más reciente al más viejo.
+    arriba, en una sola línea (diseño compacto del 2026-12-09, canvas «Pedidos
+    por manifiesto compacto»): el cambio de vista (Por manifiesto / Uno por
+    uno), los filtros, el resumen de lo que se ve y la ayuda (?). Por
+    manifiesto, un renglón por manifiesto (los pedidos de un día de una
+    bodega, de todos sus vendedores, MAN-COP-00012;
+    App\Domain\Facturacion\DiaDeFacturacion), del día más reciente al más
+    viejo: manifiesto y fecha, cuántos, total, el detalle de la pestaña y las
+    acciones a la derecha. El de hoy va marcado. En el celular cada renglón
+    se apila.
       - Pendiente: Ver (las tarjetas de ese manifiesto) · Hojas (la sublista
         de productos, la de facturas y el resumen de esos pedidos;
         ListPedidos::hojasManifiestoAction) · Validar los N (todos de un solo,
@@ -53,79 +58,108 @@
 
 <style>
     /* Mismos tonos que las tarjetas de pedidos: en oscuro el texto tenue usa gray-400. */
-    .pd { --pd-tenue: var(--gray-500); --pd-borde: var(--gray-200); --pd-fondo: #fff; display: grid; gap: 1rem; min-width: 0; }
-    .dark .pd { --pd-tenue: var(--gray-400); --pd-borde: rgb(255 255 255 / 0.1); --pd-fondo: var(--gray-900); }
-    .pd-arriba { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
-    .pd-vistas { display: inline-flex; gap: 0.25rem; padding: 0.25rem; border-radius: 0.75rem; border: 1px solid var(--pd-borde); background: var(--pd-fondo); }
-    .pd-vista { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.85rem; border-radius: 0.5rem; font-size: 0.875rem; font-weight: 600; color: var(--pd-tenue); }
+    .pd { --pd-tenue: var(--gray-500); --pd-borde: var(--gray-200); --pd-linea: var(--gray-100); --pd-fondo: #fff; --pd-cabeza: var(--gray-50); display: grid; gap: 0.75rem; min-width: 0; }
+    .dark .pd { --pd-tenue: var(--gray-400); --pd-borde: rgb(255 255 255 / 0.1); --pd-linea: rgb(255 255 255 / 0.06); --pd-fondo: var(--gray-900); --pd-cabeza: rgb(255 255 255 / 0.02); }
+    /* Arriba, en una línea: vistas · filtros · resumen · ayuda. */
+    .pd-arriba { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+    .pd-vistas { display: inline-flex; gap: 0.15rem; padding: 0.2rem; border-radius: 0.6rem; border: 1px solid var(--pd-borde); background: var(--pd-fondo); }
+    .pd-vista { display: inline-flex; align-items: center; gap: 0.35rem; height: 1.9rem; padding: 0 0.65rem; border-radius: 0.45rem; font-size: 0.8rem; font-weight: 600; color: var(--pd-tenue); }
     .pd-vista:hover { color: inherit; }
-    .pd-vista.activa { color: var(--primary-600); background: color-mix(in oklab, var(--primary-500) 12%, transparent); }
+    .pd-vista.activa { color: var(--primary-600); background: color-mix(in oklab, var(--primary-500) 14%, transparent); }
     .dark .pd-vista.activa { color: var(--primary-400); }
-    .pd-icono { width: 1.1rem; height: 1.1rem; }
-    .pd-ayuda { margin: 0; font-size: 0.875rem; color: var(--pd-tenue); }
-    /* Filtro de los cuadros: los campos llenan el ancho, parejos; el que está puesto va en el color de la marca. */
-    .pd-filtros { display: grid; gap: 0.9rem; padding: 1rem 1.15rem 1.1rem; border-radius: 0.75rem; border: 1px solid var(--pd-borde); background: var(--pd-fondo); }
-    .pd-filtros-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; min-height: 1.9rem; }
-    .pd-filtros-titulo { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; font-weight: 600; }
-    .pd-filtros-titulo .pd-icono { color: var(--pd-tenue); }
-    .pd-filtros-campos { display: grid; gap: 0.75rem 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
-    .pd-filtro { display: grid; gap: 0.4rem; min-width: 0; }
-    .pd-filtro > label { font-size: 0.8125rem; font-weight: 500; color: var(--pd-tenue); }
-    .pd-filtro.activo > label { color: var(--primary-600); }
-    .dark .pd-filtro.activo > label { color: var(--primary-400); }
+    .pd-icono { width: 1rem; height: 1rem; flex: none; }
+    .pd-raya { width: 1px; height: 1.5rem; background: var(--pd-borde); }
+    .pd-filtro { width: 12.5rem; min-width: 0; }
+    .pd-filtro.ancho { width: 14rem; }
+    .pd-filtro .fi-input-wrp { min-height: 2.25rem; }
+    .pd-filtro .fi-select-input { font-size: 0.8125rem; }
     .pd-filtro.activo .fi-input-wrp { --tw-ring-color: var(--primary-600); background-color: color-mix(in oklab, var(--primary-500) 6%, #fff); }
     .dark .pd-filtro.activo .fi-input-wrp { --tw-ring-color: var(--primary-500); background-color: color-mix(in oklab, var(--primary-500) 12%, transparent); }
     .pd-filtro.activo .fi-input-wrp-prefix .fi-icon { color: var(--primary-600); }
     .dark .pd-filtro.activo .fi-input-wrp-prefix .fi-icon { color: var(--primary-400); }
-    .pd-quitar { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.6rem; border-radius: 0.5rem; font-size: 0.85rem; font-weight: 600; color: var(--primary-600); }
+    .pd-quitar { display: inline-flex; align-items: center; gap: 0.25rem; height: 2.25rem; padding: 0 0.6rem; border-radius: 0.5rem; font-size: 0.8rem; font-weight: 600; color: var(--primary-600); }
     .dark .pd-quitar { color: var(--primary-400); }
     .pd-quitar:hover { background: color-mix(in oklab, var(--primary-500) 10%, transparent); }
-    .pd-filtrado { display: flex; align-items: flex-start; gap: 0.45rem; margin: 0; padding-top: 0.8rem; border-top: 1px dashed var(--pd-borde); font-size: 0.85rem; color: var(--pd-tenue); }
-    .pd-filtrado .pd-icono { flex: none; margin-top: 0.08rem; color: var(--primary-600); }
+    .pd-resumen { margin-inline-start: auto; font-size: 0.8rem; color: var(--pd-tenue); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pd-resumen b { font-weight: 600; color: var(--gray-950); }
+    .dark .pd-resumen b { color: var(--gray-100); }
+    .pd-ayuda { display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.5rem; border: 1px solid var(--pd-borde); font-size: 0.8rem; font-weight: 700; color: var(--pd-tenue); cursor: help; }
+    .pd-filtrado { display: flex; align-items: center; gap: 0.4rem; margin: -0.25rem 0 0; font-size: 0.8rem; color: var(--pd-tenue); }
+    .pd-filtrado .pd-icono { color: var(--primary-600); }
     .dark .pd-filtrado .pd-icono { color: var(--primary-400); }
-    .pd-cuadros { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
-    /* El cuadro es una columna: los botones quedan siempre abajo, parejos entre cuadros. */
-    .pd-cuadro { min-width: 0; display: flex; flex-direction: column; gap: 0.9rem; padding: 1.1rem 1.25rem 1.2rem; border-radius: 0.75rem; border: 1px solid var(--pd-borde); background: var(--pd-fondo); transition: border-color 0.15s, box-shadow 0.15s; }
-    .pd-cuadro.hoy { border-color: color-mix(in oklab, var(--primary-500) 55%, transparent); }
-    .pd-cabeza { display: flex; align-items: flex-start; gap: 0.65rem; min-width: 0; }
-    .pd-titulos { display: grid; gap: 0.15rem; min-width: 0; }
-    .pd-bodega { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--primary-600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dark .pd-bodega { color: var(--primary-400); }
-    .pd-dia { font-size: 1.05rem; font-weight: 700; line-height: 1.3; }
-    .pd-manifiesto { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.02rem; font-weight: 700; letter-spacing: 0.01em; line-height: 1.3; }
-    .pd-cuando { font-size: 0.8rem; font-weight: 500; color: var(--pd-tenue); font-variant-numeric: tabular-nums; }
-    .pd-fecha { margin-inline-start: 0.35rem; font-size: 0.85rem; font-weight: 500; color: var(--pd-tenue); font-variant-numeric: tabular-nums; }
-    .pd-hoy { margin-inline-start: auto; flex: none; font-size: 0.7rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; color: var(--primary-600); background: color-mix(in oklab, var(--primary-500) 14%, transparent); }
-    .dark .pd-hoy { color: var(--primary-400); }
-    .pd-cifras { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; }
-    .pd-cuantas strong { font-size: 1.75rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-    .pd-cuantas span { margin-inline-start: 0.3rem; font-size: 0.85rem; color: var(--pd-tenue); }
-    .pd-total { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .pd-datos { margin: 0; padding: 0.75rem 0 0; list-style: none; display: grid; gap: 0.3rem; font-size: 0.85rem; border-top: 1px solid var(--pd-borde); }
-    .pd-datos li { display: flex; justify-content: space-between; gap: 0.75rem; }
-    .pd-datos span { color: var(--pd-tenue); }
-    .pd-datos b { font-weight: 600; text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .pd-datos b.mal { color: var(--danger-600); }
-    .dark .pd-datos b.mal { color: var(--danger-400); }
-    .pd-botones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    /* Abajo: los secundarios en una fila, parejos; el principal a todo lo ancho. */
-    .pd-pie { margin-top: auto; display: grid; gap: 0.5rem; padding-top: 0.9rem; border-top: 1px solid var(--pd-borde); }
-    .pd-secundarios { display: flex; gap: 0.5rem; min-width: 0; }
-    .pd-secundarios > .fi-btn { flex: 1 1 auto; justify-content: center; }
-    .pd-pie > .fi-btn { width: 100%; justify-content: center; }
-    .pd-vacio { padding: 3rem 1rem; text-align: center; color: var(--pd-tenue); border: 1px dashed var(--pd-borde); border-radius: 0.75rem; }
+    /* Un renglón por manifiesto. */
+    .pd-lista { border: 1px solid var(--pd-borde); border-radius: 0.75rem; background: var(--pd-fondo); overflow: hidden; }
+    .pd-fila { display: grid; grid-template-columns: minmax(0, 1.4fr) 7rem 8.5rem minmax(0, 1.3fr) auto; gap: 0.9rem; align-items: center; padding: 0.7rem 1rem; }
+    .pd-fila + .pd-fila { border-top: 1px solid var(--pd-linea); }
+    .pd-fila.titulos { padding-block: 0.5rem; font-size: 0.66rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--pd-tenue); background: var(--pd-cabeza); border-bottom: 1px solid var(--pd-borde); }
+    .pd-fila.titulos + .pd-fila { border-top: 0; }
+    .pd-fila.hoy { background: color-mix(in oklab, var(--primary-500) 5%, transparent); box-shadow: inset 3px 0 0 var(--primary-500); }
+    .pd-derecha { text-align: end; }
+    .pd-manifiesto-celda { min-width: 0; }
+    .pd-codigo { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+    .pd-manifiesto { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92rem; font-weight: 700; letter-spacing: 0.01em; white-space: nowrap; }
+    .pd-dia { font-size: 0.95rem; font-weight: 700; }
+    .pd-cuando { display: block; margin-top: 0.1rem; font-size: 0.75rem; color: var(--pd-tenue); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pd-hoy { flex: none; font-size: 0.68rem; font-weight: 700; padding: 0.05rem 0.45rem; border-radius: 999px; color: var(--primary-600); background: color-mix(in oklab, var(--primary-500) 16%, transparent); }
+    .dark .pd-hoy { color: var(--primary-300); }
+    .pd-cuantas { display: flex; align-items: baseline; gap: 0.35rem; white-space: nowrap; }
+    .pd-cuantas strong { font-size: 1.25rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .pd-cuantas span { font-size: 0.75rem; color: var(--pd-tenue); }
+    .pd-cuantas.por-validar span { color: var(--warning-600); font-weight: 600; }
+    .dark .pd-cuantas.por-validar span { color: var(--warning-400); }
+    .pd-total { font-size: 0.95rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pd-detalle { min-width: 0; font-size: 0.8rem; line-height: 1.45; }
+    .pd-detalle .tenue { color: var(--pd-tenue); }
+    .pd-marcas { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.2rem; }
+    .pd-marca { display: inline-block; max-width: 100%; padding: 0.05rem 0.45rem; border-radius: 0.4rem; font-size: 0.68rem; font-weight: 600; line-height: 1.45; color: var(--gray-700); background: color-mix(in oklab, var(--gray-400) 16%, transparent); }
+    .dark .pd-marca { color: var(--gray-300); }
+    .pd-marca.falta { color: var(--warning-700); background: color-mix(in oklab, var(--warning-500) 16%, transparent); }
+    .dark .pd-marca.falta { color: var(--warning-300); }
+    .pd-marca.mal { color: var(--danger-700); background: color-mix(in oklab, var(--danger-500) 14%, transparent); }
+    .dark .pd-marca.mal { color: var(--danger-300); }
+    .pd-marca.bien { color: var(--success-700); background: color-mix(in oklab, var(--success-500) 16%, transparent); }
+    .dark .pd-marca.bien { color: var(--success-300); }
+    .pd-marca.marca { color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 16%, transparent); }
+    .dark .pd-marca.marca { color: var(--primary-300); }
+    .pd-acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
+    .pd-vacio { padding: 2.25rem 1rem; text-align: center; color: var(--pd-tenue); border: 1px dashed var(--pd-borde); border-radius: 0.75rem; }
     .pd-mas { display: flex; justify-content: center; }
-    .pd-aviso { display: grid; gap: 0.2rem; padding: 0.65rem 0.8rem; border-radius: 0.6rem; font-size: 0.8rem; border: 1px solid var(--pd-borde); background: color-mix(in oklab, var(--gray-400) 7%, transparent); }
-    .pd-aviso b { font-weight: 600; }
-    .pd-aviso span { color: var(--pd-tenue); }
-    .pd-aviso.falta { border-color: color-mix(in oklab, var(--warning-500) 45%, transparent); background: color-mix(in oklab, var(--warning-500) 8%, transparent); }
-    .pd-aviso.falta b { color: var(--warning-700); }
-    .dark .pd-aviso.falta b { color: var(--warning-400); }
-    .pd-aviso.bien b { color: var(--success-700); }
-    .dark .pd-aviso.bien b { color: var(--success-400); }
-    .pd-aviso.mal b { color: var(--danger-600); }
-    .dark .pd-aviso.mal b { color: var(--danger-400); }
+    @media (max-width: 1023px) {
+        .pd-resumen { margin-inline-start: 0; flex-basis: 100%; }
+    }
+    @media (max-width: 767px) {
+        .pd-filtro, .pd-filtro.ancho { width: 100%; }
+        .pd-raya { display: none; }
+        .pd-fila { grid-template-columns: minmax(0, 1fr) auto; gap: 0.4rem 0.75rem; }
+        .pd-fila.titulos { display: none; }
+        .pd-fila > .pd-detalle, .pd-fila > .pd-acciones { grid-column: 1 / -1; }
+        .pd-fila > .pd-total { text-align: end; }
+        .pd-acciones { justify-content: flex-start; }
+    }
 </style>
+
+@php
+    $suma = fn (string $campo): float => array_sum(array_map(fn (\App\Domain\Facturacion\DiaDeFacturacion $d): float => (float) $d->{$campo}, $dias));
+    $cuantasEnPantalla = (int) array_sum(array_map(fn (\App\Domain\Facturacion\DiaDeFacturacion $d): int => $liquidados ? $d->liquidadas() : $d->cuantas, $dias));
+    $queCuenta = match (true) {
+        $liquidados => $cuantasEnPantalla === 1 ? 'entregada' : 'entregadas',
+        $impresos => $cuantasEnPantalla === 1 ? 'factura' : 'facturas',
+        $porValidar => 'por validar',
+        default => $cuantasEnPantalla === 1 ? 'validado' : 'validados',
+    };
+    $columnas = match (true) {
+        $liquidados => ['Entregadas', 'Cómo cuadró'],
+        $impresos => ['Facturas', 'Números · copias'],
+        $porValidar => ['Pedidos', 'Vendedores'],
+        default => ['Validados', 'Vendedores'],
+    };
+    $ayuda = match (true) {
+        $liquidados => 'Los manifiestos ya liquidados: lo que se entregó y cómo cuadró el dinero.',
+        $impresos => 'Los manifiestos con facturas impresas que faltan de liquidar. Cuando regresa el camión, «Liquidar»: lo que se entregó, lo que no y el dinero, en un solo cuadre.',
+        $porValidar => 'Los pedidos por validar, por manifiesto (los de un día de cada bodega, de todos los vendedores): saque sus hojas y valídelos todos de un solo. Para revisar o cambiar uno, use Uno por uno.',
+        default => 'Los pedidos validados, por manifiesto: imprima todas las facturas de un manifiesto de un solo.',
+    };
+@endphp
 
 <div class="pd" @if ($porDia) wire:poll.30s @endif>
     <div class="pd-arriba">
@@ -139,46 +173,22 @@
                 Uno por uno
             </button>
         </div>
-        @if ($porDia)
-            <p class="pd-ayuda">
-                {{ match (true) {
-                    $liquidados => 'Los manifiestos ya liquidados: lo que se entregó y cómo cuadró el dinero.',
-                    $impresos => 'Los manifiestos con facturas impresas que faltan de liquidar. Cuando regresa el camión, «Liquidar»: lo que se entregó, lo que no y el dinero, en un solo cuadre.',
-                    $porValidar => 'Los pedidos por validar, por manifiesto (los de un día de cada bodega, de todos los vendedores): saque sus hojas y valídelos todos de un solo. Para revisar o cambiar uno, use Uno por uno.',
-                    default => 'Los pedidos validados, por manifiesto: imprima todas las facturas de un manifiesto de un solo.',
-                } }}
-            </p>
-        @endif
-    </div>
 
-    @if ($porDia && $filtros !== null)
-        @php
-            $campos = array_values(array_filter([
-                $veTodo && $filtros['bodegas'] !== [] ? ['modelo' => 'bodegaDeCuadros', 'nombre' => 'Bodega', 'icono' => 'heroicon-m-building-storefront', 'todos' => 'Todas las bodegas', 'opciones' => $filtros['bodegas'], 'activo' => ($filtro->bodega ?? null) !== null] : null,
-                $filtros['rutas'] !== [] ? ['modelo' => 'rutaDeCuadros', 'nombre' => 'Ruta', 'icono' => 'heroicon-m-map', 'todos' => 'Todas las rutas', 'opciones' => $filtros['rutas'], 'activo' => ($filtro->ruta ?? null) !== null] : null,
-                $filtros['vendedores'] !== [] ? ['modelo' => 'vendedorDeCuadros', 'nombre' => 'Vendedor', 'icono' => 'heroicon-m-user', 'todos' => 'Todos los vendedores', 'opciones' => $filtros['vendedores'], 'activo' => ($filtro->vendedor ?? null) !== null] : null,
-            ]));
-        @endphp
-        @if ($campos !== [])
-            <section class="pd-filtros" aria-label="Filtrar los manifiestos">
-                <header class="pd-filtros-cabeza">
-                    <span class="pd-filtros-titulo">
-                        {{ svg('heroicon-o-funnel', 'pd-icono') }}
-                        Filtrar los manifiestos
-                    </span>
-                    @if ($filtrando)
-                        <button type="button" class="pd-quitar" wire:click="quitarFiltroDeCuadros">
-                            {{ svg('heroicon-m-x-mark', 'pd-icono') }}
-                            Quitar filtros
-                        </button>
-                    @endif
-                </header>
-                <div class="pd-filtros-campos">
+        @if ($porDia)
+            @if ($filtros !== null)
+                @php
+                    $campos = array_values(array_filter([
+                        $veTodo && $filtros['bodegas'] !== [] ? ['modelo' => 'bodegaDeCuadros', 'nombre' => 'Bodega', 'icono' => 'heroicon-m-building-storefront', 'todos' => 'Todas las bodegas', 'opciones' => $filtros['bodegas'], 'activo' => ($filtro->bodega ?? null) !== null] : null,
+                        $filtros['rutas'] !== [] ? ['modelo' => 'rutaDeCuadros', 'nombre' => 'Ruta', 'icono' => 'heroicon-m-map', 'todos' => 'Todas las rutas', 'opciones' => $filtros['rutas'], 'activo' => ($filtro->ruta ?? null) !== null] : null,
+                        $filtros['vendedores'] !== [] ? ['modelo' => 'vendedorDeCuadros', 'nombre' => 'Vendedor', 'icono' => 'heroicon-m-user', 'todos' => 'Todos los vendedores', 'opciones' => $filtros['vendedores'], 'activo' => ($filtro->vendedor ?? null) !== null] : null,
+                    ]));
+                @endphp
+                @if ($campos !== [])
+                    <span class="pd-raya" aria-hidden="true"></span>
                     @foreach ($campos as $campo)
-                        <div @class(['pd-filtro', 'activo' => $campo['activo']])>
-                            <label for="pd-{{ $campo['modelo'] }}">{{ $campo['nombre'] }}</label>
+                        <div @class(['pd-filtro', 'ancho' => $campo['modelo'] === 'vendedorDeCuadros', 'activo' => $campo['activo']])>
                             <x-filament::input.wrapper :prefix-icon="$campo['icono']" inline-prefix wire:target="{{ $campo['modelo'] }}">
-                                <x-filament::input.select id="pd-{{ $campo['modelo'] }}" wire:model.live="{{ $campo['modelo'] }}" inline-prefix>
+                                <x-filament::input.select id="pd-{{ $campo['modelo'] }}" wire:model.live="{{ $campo['modelo'] }}" inline-prefix aria-label="Filtrar por {{ mb_strtolower($campo['nombre']) }}" title="{{ $campo['nombre'] }}">
                                     <option value="">{{ $campo['todos'] }}</option>
                                     @foreach ($campo['opciones'] as $id => $nombre)
                                         <option value="{{ $id }}">{{ $nombre }}</option>
@@ -187,15 +197,27 @@
                             </x-filament::input.wrapper>
                         </div>
                     @endforeach
-                </div>
-                @if ($filtrando && filled($nombreDelFiltro))
-                    <p class="pd-filtrado">
-                        {{ svg('heroicon-m-information-circle', 'pd-icono') }}
-                        <span>Los cuadros cuentan solo lo de {{ $nombreDelFiltro }}.{{ $liquida ? ' «Liquidar» es de todo el manifiesto.' : '' }}</span>
-                    </p>
+                    @if ($filtrando)
+                        <button type="button" class="pd-quitar" wire:click="quitarFiltroDeCuadros">
+                            {{ svg('heroicon-m-x-mark', 'pd-icono') }}
+                            Quitar filtros
+                        </button>
+                    @endif
                 @endif
-            </section>
+            @endif
+
+            @if ($dias !== [])
+                <span class="pd-resumen">{{ number_format($cuantasEnPantalla) }} {{ $queCuenta }} · <b>{{ lempiras($suma('total')) }}</b></span>
+            @endif
+            <span class="pd-ayuda" title="{{ $ayuda }}" aria-label="{{ $ayuda }}" role="note" @if ($dias === []) style="margin-inline-start: auto" @endif>?</span>
         @endif
+    </div>
+
+    @if ($porDia && $filtrando && filled($nombreDelFiltro))
+        <p class="pd-filtrado">
+            {{ svg('heroicon-m-information-circle', 'pd-icono') }}
+            <span>Se ve solo lo de {{ $nombreDelFiltro }}.{{ $liquida ? ' «Liquidar» es de todo el manifiesto.' : '' }}</span>
+        </p>
     @endif
 
     @if ($porDia)
@@ -208,93 +230,96 @@
                 default => 'No hay pedidos validados por imprimir.',
             } }}</div>
         @else
-            <div class="pd-cuadros">
+            <div class="pd-lista">
+                <div class="pd-fila titulos" aria-hidden="true">
+                    <span>Manifiesto</span>
+                    <span>{{ $columnas[0] }}</span>
+                    <span class="pd-derecha">Total</span>
+                    <span>{{ $columnas[1] }}</span>
+                    <span class="pd-derecha">Acciones</span>
+                </div>
+
                 @foreach ($dias as $d)
                     @php
                         $argumentos = \Illuminate\Support\Js::from(['manifiesto' => $d->manifiestoId]);
                         $cuadre = $d->cuadre();
                         $verLaLiquidacion = $liquidados && $verLiquidacion && $d->cargaId !== null ? \App\Filament\Resources\Cargas\CargaResource::getUrl('view', ['record' => $d->cargaId]) : null;
+                        $hoy = $d->dia->isToday();
+                        $cuando = ($hoy ? '' : $d->nombre().' · ').$d->dia->format('d/m/Y').($veTodo ? ' · '.$d->bodega : '');
+                        $cuantas = $liquidados ? $d->liquidadas() : $d->cuantas;
                     @endphp
-                    <article @class(['pd-cuadro', 'hoy' => $d->dia->isToday()]) wire:key="cuadro-{{ $d->clave() }}">
-                        <header class="pd-cabeza">
-                            <div class="pd-titulos">
-                                @if ($veTodo)
-                                    <span class="pd-bodega" title="{{ $d->bodega }}">{{ $d->bodega }}</span>
-                                @endif
+                    <article @class(['pd-fila', 'hoy' => $hoy]) wire:key="cuadro-{{ $d->clave() }}">
+                        <div class="pd-manifiesto-celda">
+                            <div class="pd-codigo">
                                 @if ($d->manifiesto !== null)
                                     <span class="pd-manifiesto">{{ $d->manifiesto }}</span>
-                                    <span class="pd-cuando">{{ $d->nombre() }} · {{ $d->dia->format('d/m/Y') }}</span>
                                 @else
-                                    <span class="pd-dia">{{ $d->nombre() }}<span class="pd-fecha">{{ $d->dia->format('d/m/Y') }}</span></span>
+                                    <span class="pd-dia">{{ $d->nombre() }}</span>
+                                @endif
+                                @if ($hoy)
+                                    <span class="pd-hoy">Hoy</span>
                                 @endif
                             </div>
-                            @if ($d->dia->isToday())
-                                <span class="pd-hoy">Hoy</span>
-                            @endif
-                        </header>
-
-                        <div class="pd-cifras">
-                            <div class="pd-cuantas">
-                                <strong>{{ number_format($liquidados ? $d->liquidadas() : $d->cuantas) }}</strong>
-                                <span>{{ match (true) {
-                                    $liquidados => $d->liquidadas() === 1 ? 'entregada' : 'entregadas',
-                                    $impresos => $d->cuantas === 1 ? 'factura' : 'facturas',
-                                    $porValidar => 'por validar',
-                                    default => $d->cuantas === 1 ? 'validado' : 'validados',
-                                } }}</span>
-                            </div>
-                            <div class="pd-total">{{ lempiras($d->total) }}</div>
+                            <span class="pd-cuando" title="{{ $cuando }}">{{ $cuando }}</span>
                         </div>
 
-                        <ul class="pd-datos">
+                        <div @class(['pd-cuantas', 'por-validar' => $porValidar])>
+                            <strong>{{ number_format($cuantas) }}</strong>
+                            <span>{{ match (true) {
+                                $liquidados => 'de '.number_format($d->cuantas),
+                                $impresos => $d->cuantas === 1 ? 'factura' : 'facturas',
+                                $porValidar => 'por validar',
+                                default => $d->cuantas === 1 ? 'validado' : 'validados',
+                            } }}</span>
+                        </div>
+
+                        <div class="pd-total pd-derecha">{{ lempiras($d->total) }}</div>
+
+                        <div class="pd-detalle">
                             @if ($impresos)
+                                @if ($liquidados && $cuadre !== null)
+                                    <span @class(['pd-marca', 'bien' => abs((float) $d->diferencia) < 0.005, 'mal' => (float) $d->diferencia <= -0.005, 'falta' => (float) $d->diferencia >= 0.005]) title="Así cuadró el dinero al liquidarlo">{{ $cuadre }}</span>
+                                    <br>
+                                @endif
                                 @if ($d->numeros() !== null)
-                                    <li title="Del {{ $d->desde }} al {{ $d->hasta }}"><span>Números</span><b>{{ $d->numeros() }}</b></li>
+                                    <span title="Del {{ $d->desde }} al {{ $d->hasta }}">N.º {{ $d->numeros() }}</span>
                                 @endif
-                                <li><span>Anuladas</span><b @class(['mal' => $d->anuladas > 0])>{{ number_format($d->anuladas) }}</b></li>
-                                <li><span>Copias</span><b>{{ number_format($d->copias) }}</b></li>
-                                @if ($d->sustituciones > 0)
-                                    <li title="Facturas que sustituyen a una anulada (se corrigió el pedido)"><span>Sustituyen a anuladas</span><b>{{ number_format($d->sustituciones) }}</b></li>
-                                @endif
-                                @if ($d->cambios > 0)
-                                    <li title="Órdenes de cambio que van con este manifiesto: salen en sus hojas y se marcan entregadas al liquidarlo"><span>Órdenes de cambio</span><b>{{ number_format($d->cambios) }}</b></li>
+                                <span class="tenue">· {{ $d->copias === 1 ? '1 copia' : number_format($d->copias).' copias' }}</span>
+                                @php
+                                    $marcas = array_values(array_filter([
+                                        $d->anuladas > 0 ? ['mal', $d->anuladas === 1 ? '1 anulada' : number_format($d->anuladas).' anuladas', null] : null,
+                                        $d->sustituciones > 0 ? ['', number_format($d->sustituciones).' sustituye'.($d->sustituciones === 1 ? '' : 'n').' a anuladas', 'Facturas que sustituyen a una anulada (se corrigió el pedido)'] : null,
+                                        $d->cambios > 0 ? ['', 'Órdenes de cambio: '.number_format($d->cambios), 'Órdenes de cambio que van con este manifiesto: salen en sus hojas y se marcan entregadas al liquidarlo'] : null,
+                                        ! $liquidados && $d->sinImprimir > 0 ? ['falta', ($d->sinImprimir === 1 ? 'Falta 1 pedido' : 'Faltan '.number_format($d->sinImprimir).' pedidos').' por validar o imprimir', 'Termínelos (o anúlelos) para poder liquidar'] : null,
+                                        ! $liquidados && $d->sinImprimir === 0 && $d->liquidando ? ['marca', 'Liquidación empezada', 'Falta guardarla: «Seguir liquidando»'] : null,
+                                    ]));
+                                @endphp
+                                @if ($marcas !== [])
+                                    <div class="pd-marcas">
+                                        @foreach ($marcas as [$tono, $texto, $titulo])
+                                            <span @class(['pd-marca', $tono => $tono !== '']) @if ($titulo !== null) title="{{ $titulo }}" @endif>{{ $texto }}</span>
+                                        @endforeach
+                                    </div>
                                 @endif
                             @else
-                                <li><span>Vendedores</span><b>{{ number_format($d->vendedores) }}</b></li>
+                                <span>{{ $d->vendedores === 1 ? '1 vendedor' : number_format($d->vendedores).' vendedores' }}</span>
                                 @if ($d->reimpresiones > 0)
-                                    <li><span>Por reimprimir (corregidos)</span><b>{{ number_format($d->reimpresiones) }}</b></li>
+                                    <div class="pd-marcas">
+                                        <span class="pd-marca falta">Por reimprimir (corregidos): {{ number_format($d->reimpresiones) }}</span>
+                                    </div>
                                 @endif
                             @endif
-                        </ul>
+                        </div>
 
-                        @if ($liquidados && $cuadre !== null)
-                            <div @class(['pd-aviso', 'bien' => abs((float) $d->diferencia) < 0.005, 'mal' => (float) $d->diferencia <= -0.005, 'falta' => (float) $d->diferencia >= 0.005])>
-                                <b>{{ $cuadre }}</b>
-                                <span>Así cuadró el dinero al liquidarlo.</span>
-                            </div>
-                        @elseif ($impresos && ! $liquidados && $d->sinImprimir > 0)
-                            <div class="pd-aviso falta">
-                                <b>{{ $d->sinImprimir === 1 ? 'Falta 1 pedido' : 'Faltan '.number_format($d->sinImprimir).' pedidos' }} por validar o imprimir</b>
-                                <span>Termínelos (o anúlelos) para poder liquidar.</span>
-                            </div>
-                        @elseif ($impresos && $d->liquidando)
-                            <div class="pd-aviso">
-                                <b>Liquidación empezada</b>
-                                <span>Falta guardarla: «Seguir liquidando».</span>
-                            </div>
-                        @endif
-
-                        <footer class="pd-pie">
-                            <div class="pd-secundarios">
-                                <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-eye" wire:click="verManifiesto({{ $d->manifiestoId ?? 'null' }})">
-                                    Ver
+                        <div class="pd-acciones">
+                            <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-eye" wire:click="verManifiesto({{ $d->manifiestoId ?? 'null' }})">
+                                Ver
+                            </x-filament::button>
+                            @if ($hojas && $d->manifiestoId !== null)
+                                <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasManifiesto', {{ $argumentos }})" :title="'Sublista de productos, sublista de facturas y resumen del manifiesto'.($veTodo ? ', y su bitácora' : '')">
+                                    Hojas
                                 </x-filament::button>
-                                @if ($hojas && $d->manifiestoId !== null)
-                                    <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasManifiesto', {{ $argumentos }})" :title="'Sublista de productos, sublista de facturas y resumen del manifiesto'.($veTodo ? ', y su bitácora' : '')">
-                                        Hojas
-                                    </x-filament::button>
-                                @endif
-                            </div>
+                            @endif
                             @if ($impresos && ! $liquidados && $imprime && $d->manifiestoId !== null && $d->cuantas > 0)
                                 <x-filament::button size="sm" color="primary" outlined icon="heroicon-o-document-duplicate" wire:click="mountAction('reimprimirManifiesto', {{ $argumentos }})" title="Escoger cuáles facturas salen otra vez (como copia), viendo cómo van a salir">
                                     Reimprimir
@@ -323,14 +348,14 @@
                                     {{ $d->cuantas === 1 ? 'Imprimir' : 'Imprimir las '.number_format($d->cuantas) }}
                                 </x-filament::button>
                             @endif
-                        </footer>
+                        </div>
                     </article>
                 @endforeach
             </div>
 
             @if ($hayMas)
                 <div class="pd-mas">
-                    <x-filament::button color="gray" outlined icon="heroicon-o-chevron-down" wire:click="masDias">
+                    <x-filament::button color="gray" outlined size="sm" icon="heroicon-o-chevron-down" wire:click="masDias">
                         Ver más manifiestos
                     </x-filament::button>
                 </div>
