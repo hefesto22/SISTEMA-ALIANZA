@@ -34,6 +34,8 @@
         default                    => 'sello pendiente',
     };
     $cantidad = fn (?int $n): string => $n === null ? '—' : (string) $n;
+    // "2"; con sueltas de una caja, "2 UN" (o "1 + 2 UN").
+    $devuelto = fn (array $l): string => $l['devolvioOtra'] === [] ? (string) $l['devolvio'] : ($l['devolvio'] > 0 ? $l['devolvio'].' + ' : '').implode(' + ', $l['devolvioOtra']);
 @endphp
 
 <style>
@@ -130,8 +132,8 @@
                                 <td class="udc">{{ $l['sigla'] }}</td>
                                 <td class="cant">{{ $l['pidio'] }}</td>
                                 <td @class(['cant', 'baja' => $l['salio'] !== null && $l['salio'] < $l['pidio'], 'sube' => $l['salio'] !== null && $l['salio'] > $l['pidio']])>{{ $cantidad($l['salio']) }}</td>
-                                <td @class(['cant', 'dev' => $l['devolvio'] > 0, 'cero' => $l['devolvio'] === 0])>{{ $l['devolvio'] }}</td>
-                                <td class="cant fuerte">{{ $cantidad($l['entrego']) }}</td>
+                                <td @class(['cant', 'dev' => $l['devolvio'] > 0 || $l['devolvioOtra'] !== [], 'cero' => $l['devolvio'] === 0 && $l['devolvioOtra'] === []])>{{ $devuelto($l) }}</td>
+                                <td class="cant fuerte">{{ $l['entregoTexto'] ?? $cantidad($l['entrego']) }}</td>
                                 <td class="cambios">
                                     @forelse ($l['cambios'] as $cambio)
                                         <div class="cb {{ $cambio['tipo'] }}">{{ $cambio['texto'] }}<small>{{ $cambio['quien'] }} · {{ $cambio['hora'] }}</small></div>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Cargas\HojaDeCarga;
 use App\Domain\Cargas\LiquidacionDelManifiesto;
 use App\Domain\Cargas\LiquidarCarga;
+use App\Domain\Devoluciones\RegistrarDevolucion;
 use App\Domain\Facturacion\DiasDeFacturacion;
 use App\Domain\Facturacion\FiltroDeCuadros;
 use App\Domain\Pedidos\RecalcularPedido;
@@ -15,12 +16,14 @@ use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
 use App\Enums\Rol;
+use App\Enums\TipoDevolucion;
 use App\Filament\Resources\Cargas\Pages\ViewCarga;
 use App\Filament\Resources\Facturas\Pages\ListFacturas;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Models\Bitacora;
 use App\Models\Bodega;
 use App\Models\Cliente;
+use App\Models\Configuracion;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
@@ -455,8 +458,14 @@ test('cada pedido a detalle: lo que pidió, lo que salió, lo que se entregó y 
 
     imprimir($pedido, $this->encargado, ModoImpresion::Originales);
     $factura = Factura::query()->where('pedido_id', $pedido->id)->sole();
+
+    // De la caja de jabón devolvió 2 sueltas dañadas (crédito): van en la fila de la caja y lo entregado, en unidades.
+    Configuracion::actual()->update(['notas_credito' => false]);
+    $caja = $pedido->items()->where('presentacion_id', caja($this->jabon)->id)->where('bonificacion', false)->sole();
+    $devolucion = app(RegistrarDevolucion::class)->ejecutar($pedido, TipoDevolucion::Credito, [$caja->id => ['danadas_un' => 2]], $this->encargado);
+
     $carga = app(LiquidacionDelManifiesto::class)->preparar($manifiesto, $this->encargado);
-    app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => $factura->total, 'cheques' => [], 'transferencias' => []], $this->encargado);
+    app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => round($factura->total - $devolucion->total, 2), 'cheques' => [], 'transferencias' => []], $this->encargado);
 
     $detalle = DetalleDePedidos::de([$pedido->id])[$pedido->id];
     $delSuave = collect($detalle['lineas'])->firstWhere('producto', 'SUAVIZANTE DE PRUEBA');
@@ -466,17 +475,22 @@ test('cada pedido a detalle: lo que pidió, lo que salió, lo que se entregó y 
         ->and($detalle['factura'])->toBe(HojaDeCarga::corto($factura->numero))
         ->and($detalle['cambiados'])->toBe(1)
         ->and($detalle['salio'])->toBe(round($factura->total, 2))
-        ->and($detalle['entrego'])->toBe(round($factura->total, 2))
-        ->and(array_column($detalle['pasos'], 'que'))->toBe(['Levantó la preventa', 'Cambió la preventa', 'Validó con cambios', 'Imprimió la factura '.HojaDeCarga::corto($factura->numero), 'Entregada'])
-        ->and(array_column($detalle['pasos'], 'quien'))->toBe(['ANA PEREZ', 'ANA PEREZ', $this->encargado->name, $this->encargado->name, $this->encargado->name])
+        ->and($detalle['devolvio'])->toBe(round($devolucion->total, 2))
+        ->and($detalle['entrego'])->toBe(round($factura->total - $devolucion->total, 2))
+        ->and($detalle['devoluciones'])->toHaveCount(1)
+        ->and(array_column($detalle['pasos'], 'que'))->toBe(['Levantó la preventa', 'Cambió la preventa', 'Validó con cambios', 'Imprimió la factura '.HojaDeCarga::corto($factura->numero), 'Devolución '.$devolucion->numero, 'Entregada'])
+        ->and(array_column($detalle['pasos'], 'quien'))->toBe(['ANA PEREZ', 'ANA PEREZ', $this->encargado->name, $this->encargado->name, $this->encargado->name, $this->encargado->name])
         ->and($delSuave)->toMatchArray(['sigla' => 'UN', 'codigo' => 'un', 'pidio' => 5, 'salio' => 2, 'devolvio' => 0, 'entrego' => 2])
         ->and(array_column($delSuave['cambios'] ?? [], 'texto'))->toBe(['Preventa: 5 → 3', 'Al validar: 3 → 2'])
         ->and(array_column($delSuave['cambios'] ?? [], 'tipo'))->toBe(['baja', 'baja'])
-        ->and($delJabon)->toMatchArray(['sigla' => 'CJ12', 'codigo' => 'cj', 'pidio' => 1, 'salio' => 1, 'entrego' => 1, 'cambios' => []]);
+        ->and($delJabon)->toMatchArray(['sigla' => 'CJ12', 'codigo' => 'cj', 'pidio' => 1, 'salio' => 1, 'devolvio' => 0, 'devolvioOtra' => ['2 UN'], 'entrego' => null, 'entregoTexto' => '10 UN'])
+        ->and($delJabon['cambios'] ?? [])->toHaveCount(1)
+        ->and($delJabon['cambios'][0]['texto'] ?? '')->toStartWith('Devolvió 2 UN · '.$devolucion->numero.' · Crédito')
+        ->and(collect($detalle['lineas'])->pluck('producto')->all())->toBe(['SUAVIZANTE DE PRUEBA', 'JABON DE PRUEBA']);
 
     // Ver liquidación: «Pidió · salió» y «Ver detalle» en cada factura; Imprimir bitácora, solo administración.
     Livewire::test(ViewCarga::class, ['record' => $carga->getRouteKey()])
-        ->assertSee(['Pidió · salió', 'Ver detalle', '1 cambio', 'Preventa: 5 → 3', 'Al validar: 3 → 2', 'Se entregó'])
+        ->assertSee(['Pidió · salió', 'Ver detalle', '1 cambio', '1 devolución', 'Preventa: 5 → 3', 'Al validar: 3 → 2', 'Devolvió 2 UN', '10 UN', 'Se entregó'])
         ->assertActionHidden('imprimirBitacora');
 
     $this->actingAs($this->admin);

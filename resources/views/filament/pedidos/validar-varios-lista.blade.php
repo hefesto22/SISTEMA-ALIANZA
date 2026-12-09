@@ -76,7 +76,7 @@
         .vv-pedido.abierto { background: color-mix(in oklab, var(--primary-500) 6%, transparent); }
         .vv-abre { min-height: 3.25rem; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
         .vv-abre:hover { background: var(--vv-fondo); }
-        .vv-numero { font-family: var(--mono-font-family, ui-monospace, monospace); font-size: 0.8rem; color: var(--primary-600); }
+        .vv-numero { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.8rem; color: var(--primary-600); }
         .dark .vv-numero { color: var(--primary-400); }
         .vv-cliente { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-size: 0.875rem; font-weight: 600; }
         .vv-corta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -110,7 +110,7 @@
         .vv-precio small { font-size: 0.7rem; color: var(--vv-tenue); }
         .vv-subtotal { display: grid; justify-items: end; gap: 0.1rem; font-weight: 600; }
         .vv-subtotal small { font-size: 0.72rem; font-weight: 400; color: var(--vv-tenue); white-space: nowrap; }
-        .vv-medida { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; height: 1.4rem; margin-left: 0.15rem; padding: 0 0.4rem; border-radius: 0.375rem; font-family: var(--mono-font-family, ui-monospace, monospace); font-size: 0.72rem; font-weight: 700; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 12%, transparent); }
+        .vv-medida { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; height: 1.4rem; margin-left: 0.15rem; padding: 0 0.4rem; border-radius: 0.375rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.72rem; font-weight: 700; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 12%, transparent); }
         .dark .vv-medida { color: var(--primary-300); }
         .vv-medida.vv-m-cj { color: #1d4ed8; background: rgb(59 130 246 / 0.13); }
         .dark .vv-medida.vv-m-cj { color: #93c5fd; }

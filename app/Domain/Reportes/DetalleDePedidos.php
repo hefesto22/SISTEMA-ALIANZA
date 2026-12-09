@@ -15,6 +15,7 @@ use App\Models\Bitacora;
 use App\Models\Carga;
 use App\Models\CargaFactura;
 use App\Models\Devolucion;
+use App\Models\DevolucionItem;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
@@ -38,7 +39,10 @@ use Illuminate\Support\Str;
  * no se saben.
  *
  * @phpstan-type DetalleCambio array{tipo: string, texto: string, quien: string, hora: string}
- * @phpstan-type DetalleLinea array{producto: string, sigla: string, codigo: string, pidio: int, salio: int|null, devolvio: int, entrego: int|null, cambios: list<DetalleCambio>}
+ * Lo que devolvió va en la fila de su medida; si devolvió sueltas de una caja
+ * (o de otra medida que no salió), en la fila de la caja: «2 UN» en
+ * devolvioOtra y lo que se entregó en unidades («10 UN», entregoTexto).
+ * @phpstan-type DetalleLinea array{producto: string, sigla: string, codigo: string, pidio: int, salio: int|null, devolvio: int, devolvioOtra: list<string>, entrego: int|null, entregoTexto: string|null, cambios: list<DetalleCambio>}
  * @phpstan-type DetallePaso array{que: string, quien: string, hora: string, tono: string}
  * @phpstan-type DetallePedido array{id: int, numero: string, cliente: string, municipio: string|null, ruta: string|null, vendedor: string, factura: string|null, estado: string, como: string, pasos: list<DetallePaso>, lineas: list<DetalleLinea>, regalos: list<string>, pidio: float, salio: float|null, devolvio: float, entrego: float|null, cambiados: int, devoluciones: list<string>}
  */
@@ -109,7 +113,7 @@ final class DetalleDePedidos
 
         $devuelto = [];
 
-        foreach (Devolucion::query()->whereIn('pedido_id', $ids)->with(['usuario', 'items.motivoDevolucion'])->orderBy('id')->get() as $devolucion) {
+        foreach (Devolucion::query()->whereIn('pedido_id', $ids)->with(['usuario', 'items.motivoDevolucion', 'items.producto', 'items.presentacion.unidadMedida'])->orderBy('id')->get() as $devolucion) {
             $devuelto[$devolucion->pedido_id][] = $devolucion;
         }
 
@@ -168,6 +172,8 @@ final class DetalleDePedidos
         // Cada producto en su medida (sin los regalos): lo que pide y sale hoy.
         $filas = [];
         $regalos = [];
+        // [línea del pedido => su presentación]: de qué fila se devolvió.
+        $porLinea = [];
 
         foreach ($pedido->items->sortBy('id') as $item) {
             $sigla = $item->presentacion->sigla();
@@ -178,7 +184,8 @@ final class DetalleDePedidos
                 continue;
             }
 
-            $filas[$item->presentacion_id] ??= self::fila($item->producto->descripcion, $sigla, $item->presentacion->unidadMedida->codigo, CambiosDeLineas::unitario($item));
+            $porLinea[$item->id] = $item->presentacion_id;
+            $filas[$item->presentacion_id] ??= self::fila($item->producto->descripcion, $sigla, $item->presentacion->unidadMedida->codigo, CambiosDeLineas::unitario($item), $item->producto_id, max(1, $item->contenido));
             $filas[$item->presentacion_id]['pide'] += $item->cantidad;
             $filas[$item->presentacion_id]['sale'] += $item->cantidadFacturable();
         }
@@ -203,7 +210,7 @@ final class DetalleDePedidos
 
             foreach ($anotada->cambios as $cambio) {
                 $id = (int) $cambio['presentacion_id'];
-                $filas[$id] ??= self::fila((string) $cambio['producto'], (string) $cambio['sigla'], (string) preg_replace('/\d+/', '', (string) $cambio['sigla']), (float) $cambio['unitario']);
+                $filas[$id] ??= self::fila((string) $cambio['producto'], (string) $cambio['sigla'], (string) preg_replace('/\d+/', '', (string) $cambio['sigla']), (float) $cambio['unitario'], null, max(1, (int) preg_replace('/\D/', '', (string) $cambio['sigla'])));
 
                 if ($anotada->accion === AccionBitacora::Cambio) {
                     $pidioAntes[$id] ??= (int) $cambio['antes'];
@@ -246,15 +253,24 @@ final class DetalleDePedidos
             $lasDevoluciones[] = $devolucion->numero.' · '.$devolucion->tipo->getLabel().' · '.lempiras($devolucion->total);
 
             foreach ($devolucion->items as $item) {
-                if (! isset($filas[$item->presentacion_id])) {
-                    continue;
+                $sigla = $item->presentacion->sigla();
+                $contenido = max(1, $item->presentacion->contenido);
+                $id = self::filaDe($filas, $item, $porLinea);
+                $filas[$id] ??= self::fila($item->producto->descripcion, $sigla, $item->presentacion->unidadMedida->codigo, 0.0, $item->producto_id, $contenido);
+
+                if ($id === $item->presentacion_id) {
+                    $filas[$id]['devolvio'] += $item->cantidad;
+                } else {
+                    // Sueltas de una caja (u otra medida que no salió): se cuentan en unidades.
+                    $filas[$id]['devolvioOtra'][] = "{$item->cantidad} {$sigla}";
+                    $filas[$id]['devueltasBase'] += $item->cantidad * $contenido;
+                    $filas[$id]['baseSigla'] ??= $contenido === 1 ? $sigla : 'UN';
                 }
 
-                $filas[$item->presentacion_id]['devolvio'] += $item->cantidad;
                 $motivo = $item->motivoDevolucion?->etiqueta() ?? (filled($devolucion->motivo) ? mb_strtoupper((string) $devolucion->motivo) : null);
-                $filas[$item->presentacion_id]['cambios'][] = [
+                $filas[$id]['cambios'][] = [
                     'tipo'  => 'dev',
-                    'texto' => ($devolucion->falto || $item->faltante ? 'Le faltó ' : 'Devolvió ').$item->cantidad.' · '.$devolucion->numero.' · '.$devolucion->tipo->getLabel().($motivo === null ? '' : ' · '.$motivo),
+                    'texto' => ($devolucion->falto || $item->faltante ? 'Le faltó ' : 'Devolvió ')."{$item->cantidad} {$sigla} · ".$devolucion->numero.' · '.$devolucion->tipo->getLabel().($motivo === null ? '' : ' · '.$motivo),
                     'quien' => self::quien($devolucion->usuario),
                     'hora'  => self::hora($devolucion->created_at, $dia),
                 ];
@@ -269,23 +285,29 @@ final class DetalleDePedidos
 
         foreach ($filas as $fila) {
             $salio = $valido ? $fila['sale'] : null;
+            // Con sueltas devueltas de una caja, lo que se entregó va en unidades.
+            $mezcla = $fila['devolvioOtra'] !== [];
+            $quedan = $salio === null ? 0 : max(0, ($salio - $fila['devolvio']) * $fila['contenido'] - $fila['devueltasBase']);
             $pidio += $fila['pidio'] * $fila['unitario'];
             $cambiados += collect($fila['cambios'])->contains(fn (array $cambio): bool => $cambio['tipo'] !== 'dev') ? 1 : 0;
 
             $lineas[] = [
-                'producto' => $fila['producto'],
-                'sigla'    => $fila['sigla'],
-                'codigo'   => mb_strtolower($fila['codigo']),
-                'pidio'    => $fila['pidio'],
-                'salio'    => $salio,
-                'devolvio' => $fila['devolvio'],
-                'entrego'  => match (true) {
-                    $salio === null => null,
-                    $entregada      => max(0, $salio - $fila['devolvio']),
-                    $sinEntregar    => 0,
-                    default         => null,
+                'producto'     => $fila['producto'],
+                'sigla'        => $fila['sigla'],
+                'codigo'       => mb_strtolower($fila['codigo']),
+                'pidio'        => $fila['pidio'],
+                'salio'        => $salio,
+                'devolvio'     => $fila['devolvio'],
+                'devolvioOtra' => $fila['devolvioOtra'],
+                'entrego'      => match (true) {
+                    $salio === null       => null,
+                    $entregada && $mezcla => null,
+                    $entregada            => max(0, $salio - $fila['devolvio']),
+                    $sinEntregar          => 0,
+                    default               => null,
                 },
-                'cambios' => $fila['cambios'],
+                'entregoTexto' => $entregada && $mezcla && $salio !== null ? $quedan.' '.($fila['baseSigla'] ?? 'UN') : null,
+                'cambios'      => $fila['cambios'],
             ];
         }
 
@@ -385,21 +407,55 @@ final class DetalleDePedidos
     }
 
     /**
-     * @return array{producto: string, sigla: string, codigo: string, unitario: float, pide: int, sale: int, pidio: int, devolvio: int, cambios: list<DetalleCambio>}
+     * @return array{producto: string, sigla: string, codigo: string, unitario: float, producto_id: int|null, contenido: int, pide: int, sale: int, pidio: int, devolvio: int, devolvioOtra: list<string>, devueltasBase: int, baseSigla: string|null, cambios: list<DetalleCambio>}
      */
-    private static function fila(string $producto, string $sigla, string $codigo, float $unitario): array
+    private static function fila(string $producto, string $sigla, string $codigo, float $unitario, ?int $productoId, int $contenido): array
     {
         return [
-            'producto' => $producto,
-            'sigla'    => $sigla,
-            'codigo'   => $codigo,
-            'unitario' => $unitario,
-            'pide'     => 0,
-            'sale'     => 0,
-            'pidio'    => 0,
-            'devolvio' => 0,
-            'cambios'  => [],
+            'producto'      => $producto,
+            'sigla'         => $sigla,
+            'codigo'        => $codigo,
+            'unitario'      => $unitario,
+            'producto_id'   => $productoId,
+            'contenido'     => $contenido,
+            'pide'          => 0,
+            'sale'          => 0,
+            'pidio'         => 0,
+            'devolvio'      => 0,
+            'devolvioOtra'  => [],
+            'devueltasBase' => 0,
+            'baseSigla'     => null,
+            'cambios'       => [],
         ];
+    }
+
+    /**
+     * La fila de lo que devolvió: la de su misma medida si salió algo de
+     * ella; si no, la de la línea de la que se devolvió (sueltas de una caja)
+     * o la de otra medida del mismo producto que salió; si no hay, la suya.
+     *
+     * @param array<int, array{producto_id: int|null, sale: int}> $filas
+     * @param array<int, int> $porLinea [línea del pedido => su presentación]
+     */
+    private static function filaDe(array $filas, DevolucionItem $item, array $porLinea): int
+    {
+        if (($filas[$item->presentacion_id]['sale'] ?? 0) > 0) {
+            return $item->presentacion_id;
+        }
+
+        $deLaLinea = $item->pedido_item_id === null ? null : ($porLinea[$item->pedido_item_id] ?? null);
+
+        if ($deLaLinea !== null && ($filas[$deLaLinea]['sale'] ?? 0) > 0) {
+            return $deLaLinea;
+        }
+
+        foreach ($filas as $id => $fila) {
+            if ($fila['producto_id'] === $item->producto_id && $fila['sale'] > 0) {
+                return $id;
+            }
+        }
+
+        return $item->presentacion_id;
     }
 
     /**

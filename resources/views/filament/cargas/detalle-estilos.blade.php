@@ -54,7 +54,7 @@
     .dp-tabla td.fuerte { font-weight: 700; }
     .dp-tabla td:last-child { width: 19rem; }
     .dp-producto { display: flex; align-items: center; gap: 0.5rem; min-width: 14rem; }
-    .dp-medida { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.6rem; height: 1.3rem; padding: 0 0.35rem; border-radius: 0.375rem; font-family: var(--mono-font-family, ui-monospace, monospace); font-size: 0.7rem; font-weight: 700; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 12%, transparent); }
+    .dp-medida { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.6rem; height: 1.3rem; padding: 0 0.35rem; border-radius: 0.375rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.7rem; font-weight: 700; color: var(--primary-700); background: color-mix(in oklab, var(--primary-500) 12%, transparent); }
     .dark .dp-medida { color: var(--primary-300); }
     .dp-m-cj { color: #1d4ed8; background: rgb(59 130 246 / 0.13); }
     .dark .dp-m-cj { color: #93c5fd; }

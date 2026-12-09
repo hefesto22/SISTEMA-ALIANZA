@@ -11,6 +11,8 @@
     /** @var array<string, mixed> $p */
     $corto = fn (string $nombre): string => \App\Domain\Reportes\DetalleDePedidos::corto($nombre);
     $cantidad = fn (?int $n): string => $n === null ? '—' : (string) $n;
+    // "2"; con sueltas de una caja, "2 UN" (o "1 + 2 UN").
+    $devuelto = fn (array $l): string => $l['devolvioOtra'] === [] ? (string) $l['devolvio'] : ($l['devolvio'] > 0 ? $l['devolvio'].' + ' : '').implode(' + ', $l['devolvioOtra']);
 @endphp
 
 <div class="dp">
@@ -49,8 +51,8 @@
                         <td class="dp-producto"><span class="dp-medida dp-m-{{ $l['codigo'] }}">{{ $l['sigla'] }}</span><span>{{ $l['producto'] }}</span></td>
                         <td class="c">{{ $l['pidio'] }}</td>
                         <td @class(['c', 'dp-baja' => $l['salio'] !== null && $l['salio'] < $l['pidio'], 'dp-sube' => $l['salio'] !== null && $l['salio'] > $l['pidio']])>{{ $cantidad($l['salio']) }}</td>
-                        <td @class(['c', 'dp-dev' => $l['devolvio'] > 0, 'dp-cero' => $l['devolvio'] === 0])>{{ $l['devolvio'] }}</td>
-                        <td class="c fuerte">{{ $cantidad($l['entrego']) }}</td>
+                        <td @class(['c', 'dp-dev' => $l['devolvio'] > 0 || $l['devolvioOtra'] !== [], 'dp-cero' => $l['devolvio'] === 0 && $l['devolvioOtra'] === []])>{{ $devuelto($l) }}</td>
+                        <td class="c fuerte">{{ $l['entregoTexto'] ?? $cantidad($l['entrego']) }}</td>
                         <td>
                             @forelse ($l['cambios'] as $cambio)
                                 <div class="dp-cambio dp-{{ $cambio['tipo'] }}">{{ $cambio['texto'] }}<small>{{ $cambio['quien'] }} · {{ $cambio['hora'] }}</small></div>
