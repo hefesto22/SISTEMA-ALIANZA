@@ -53,7 +53,7 @@ class InstalarAppController extends Controller
     }
 
     /**
-     * Nombre del panel en este dominio ("Hosana", "Alianza Hozana PRUEBAS"…).
+     * Nombre del panel en este dominio ("Hosana", "Alianza Hozana"…): APP_BRAND_NAME.
      */
     public static function nombre(): string
     {

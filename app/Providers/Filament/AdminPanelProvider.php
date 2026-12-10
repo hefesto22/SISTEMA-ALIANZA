@@ -129,7 +129,8 @@ class AdminPanelProvider extends PanelProvider
             // Logo y favicon se configuran desde el panel sin tocar código.
             // Colores: tema shadcn (openplain/filament-shadcn-theme) escogido
             // en Sistema → Configuración, con grises zinc como shadcn/ui.
-            ->brandName(fn (): string => env('APP_BRAND_NAME', config('app.name', 'Olympo')))
+            // De config (APP_BRAND_NAME): con la configuración en caché, env() aquí no lee el .env.
+            ->brandName(fn (): string => config()->string('app.brand_name', 'Olympo'))
             // Sin logo cargado: las iniciales en un cuadrito del color del tema y el nombre.
             ->brandLogo(fn (): string|HtmlString => self::brandingValue('logoUrl') ?? new HtmlString(view('filament.menu.marca')->render()))
             ->darkModeBrandLogo(fn (): ?string => self::brandingValue('logoUrl'))

@@ -61,7 +61,7 @@ class DatosFiscales extends Model
      */
     public function nombreParaMostrar(): string
     {
-        return (string) ($this->nombre_comercial ?: $this->razon_social ?: config('app.name'));
+        return (string) ($this->nombre_comercial ?: $this->razon_social ?: config('app.brand_name'));
     }
 
     /**

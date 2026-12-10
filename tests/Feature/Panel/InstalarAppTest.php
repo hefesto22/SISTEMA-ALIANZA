@@ -42,3 +42,17 @@ test('cada dominio tiene sus íconos: A para Alianza, H para Hosana', function (
         }
     }
 });
+
+test('el nombre que se ve sale de APP_BRAND_NAME, aparte de APP_NAME (que arma la cookie de la sesión)', function (): void {
+    // Alianza: APP_NAME se queda como estaba (nadie sale del sistema) y se ve sin "PRUEBAS".
+    config(['app.name' => 'Alianza Hozana PRUEBAS', 'app.brand_name' => 'Alianza Hozana']);
+
+    $this->get('/manifest.webmanifest')
+        ->assertOk()
+        ->assertJsonPath('name', 'Alianza Hozana');
+
+    $this->get('/login')
+        ->assertOk()
+        ->assertSee('Alianza Hozana')
+        ->assertDontSee('PRUEBAS');
+});

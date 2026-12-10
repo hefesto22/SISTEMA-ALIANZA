@@ -19,6 +19,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Nombre que se ve
+    |--------------------------------------------------------------------------
+    |
+    | El del panel, la pantalla de acceso, la app del celular (manifest) y las
+    | páginas de error. Va aparte de APP_NAME porque de APP_NAME salen la
+    | cookie de la sesión y los prefijos de la caché: este se cambia sin
+    | sacar a nadie del sistema (2026-12-10: alianza dejó de ser "PRUEBAS").
+    |
+    */
+
+    'brand_name' => env('APP_BRAND_NAME', env('APP_NAME', 'Olympo')),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------
     |

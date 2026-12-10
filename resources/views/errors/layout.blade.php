@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
-    <title>@yield('codigo') · {{ config('app.name', 'Olympo') }}</title>
+    <title>@yield('codigo') · {{ config('app.brand_name', 'Olympo') }}</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>⚠️</text></svg>">
     <style>
         :root {
@@ -114,7 +114,7 @@
                 @yield('acciones')
             </div>
         </div>
-        <p class="footer">{{ config('app.name', 'Plantilla Olympo') }}</p>
+        <p class="footer">{{ config('app.brand_name', 'Plantilla Olympo') }}</p>
     </div>
 </body>
 </html>
