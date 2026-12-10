@@ -22,7 +22,8 @@
         Liquidar (abre su liquidación, un solo cuadre;
         ListPedidos::liquidarManifiestoAction). Si le faltan pedidos por
         validar o imprimir, lo dice y Liquidar no se puede.
-      - Liquidado: lo que se entregó, cómo cuadró · Ver · Hojas · Ver liquidación.
+      - Liquidado: lo que se entregó, cómo cuadró · Ver · Hojas · Reimprimir
+        (las que se entregaron; 2026-12-10) · Ver liquidación.
     En las cuatro, las Hojas de administración y super admin traen además la
     bitácora del manifiesto (lo que se hizo en él y quién).
     Arriba se filtran los cuadros (ListPedidos::filtroDeCuadros), en todas las
@@ -320,7 +321,7 @@
                                     Hojas
                                 </x-filament::button>
                             @endif
-                            @if ($impresos && ! $liquidados && $imprime && $d->manifiestoId !== null && $d->cuantas > 0)
+                            @if ($impresos && $imprime && $d->manifiestoId !== null && ($liquidados ? $d->liquidadas() : $d->cuantas) > 0)
                                 <x-filament::button size="sm" color="primary" outlined icon="heroicon-o-document-duplicate" wire:click="mountAction('reimprimirManifiesto', {{ $argumentos }})" title="Escoger cuáles facturas salen otra vez (como copia), viendo cómo van a salir">
                                     Reimprimir
                                 </x-filament::button>

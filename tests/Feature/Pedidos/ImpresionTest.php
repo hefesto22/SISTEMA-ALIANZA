@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Domain\Cargas\CuentaCarga;
+use App\Domain\Cargas\LiquidacionDelManifiesto;
+use App\Domain\Cargas\LiquidarCarga;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\DiaDeFacturacion;
 use App\Domain\Facturacion\DiasDeFacturacion;
@@ -786,4 +789,42 @@ test('la factura lleva solo lo que sale: sin «No va completo» ni lo que no sal
 
     // En el pedido sí se ve lo que no salió completo.
     expect($validado->items()->orderBy('id')->first()?->faltaEnPalabras())->toBe('No va completo: falta 1 unidad (pidió 2)');
+});
+
+test('en Liquidado también se reimprime: del cuadro del manifiesto o de "Uno por uno", escogiendo cuáles y con la vista previa', function (): void {
+    $validar = fn (): Pedido => app(ValidarDespacho::class)->ejecutar(pedidoParaImprimir($this->bodega, $this->vendedor, $this->gravado, $this->exento), [], $this->encargado);
+    $uno = $validar();
+    $dos = $validar();
+    imprimir([$uno, $dos], $this->encargado, ModoImpresion::Originales);
+
+    $manifiesto = Manifiesto::query()->findOrFail($uno->manifiesto_id);
+    $carga = app(LiquidacionDelManifiesto::class)->preparar($manifiesto, $this->encargado);
+    app(LiquidarCarga::class)->ejecutar($carga, ['entregas' => [], 'efectivo' => CuentaCarga::de($carga, [], 0.0, [], [])['debe_traer'], 'cheques' => [], 'transferencias' => []], $this->encargado);
+
+    $numero = fn (Pedido $pedido): string => Factura::query()->where('pedido_id', $pedido->id)->sole()->numero;
+    $copias = fn (Pedido $pedido): int => Factura::query()->where('pedido_id', $pedido->id)->sole()->impresiones;
+
+    $this->actingAs($this->encargado);
+
+    // El cuadro del manifiesto liquidado trae Reimprimir: sus dos facturas, ninguna marcada.
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', ListPedidos::LIQUIDADO)
+        ->assertSeeHtml("mountAction('reimprimirManifiesto'")
+        ->mountAction('reimprimirManifiesto', ['manifiesto' => $manifiesto->id])
+        ->assertMountedActionModalSee(['Reimprimir facturas · '.$manifiesto->codigo, '2 facturas impresas', $numero($uno), $numero($dos)])
+        ->setActionData([ReimprimirAction::MARCADOS => [$dos->id], ReimprimirAction::PAPEL => FormatoFactura::Carta->value])
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertNotified('Factura '.$numero($dos).' enviada a imprimir');
+
+    expect([$copias($uno), $copias($dos)])->toBe([1, 2]);
+
+    // En "Uno por uno" de Liquidado, arriba: las que se ven.
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', ListPedidos::LIQUIDADO)
+        ->assertActionHidden('reimprimirTodos')
+        ->set('vista', 'lista')
+        ->assertActionVisible('reimprimirTodos')
+        ->mountAction('reimprimirTodos')
+        ->assertMountedActionModalSee(['2 facturas impresas', $numero($uno), $numero($dos)]);
 });

@@ -67,13 +67,15 @@ use Livewire\Attributes\Url;
  *    escoger cuáles, con la vista previa; salen como copia) y Liquidar
  *    (liquidarManifiesto: abre su liquidación, un solo cuadre para todo el
  *    manifiesto; ya no se carga el camión en el sistema).
- *  - Liquidado: el cuadre de cada uno y sus hojas.
+ *  - Liquidado: el cuadre de cada uno, sus hojas, Reimprimir (lo mismo que
+ *    en Impreso, con las facturas que se entregaron; 2026-12-10) y Ver
+ *    liquidación.
  *
  * En las cuatro, administración y super admin ven además la bitácora del
  * manifiesto (lo que se hizo en él y quién; App\Models\Bitacora).
  *
  * "Uno por uno" vuelve a las tarjetas de cada pedido (?vista=lista); en
- * Impreso trae arriba Reimprimir, con las que se ven.
+ * Impreso y en Liquidado trae arriba Reimprimir, con las que se ven.
  */
 class ListPedidos extends ListRecords
 {
@@ -151,13 +153,13 @@ class ListPedidos extends ListRecords
                     ImprimirPedidoAction::ejecutar($this, $this->idsPorImprimir(), ModoImpresion::Originales, ImprimirPedidoAction::papel($data['papel'] ?? null));
                 })
                 ->visible(fn (): bool => $this->activeTab === EstadoPedido::PorImprimir->value && $this->idsPorImprimir() !== []),
-            // En "Uno por uno" de Impreso: escoger cuáles de las que se ven (con filtros y búsqueda) salen otra vez, como copia.
+            // En "Uno por uno" de Impreso y de Liquidado: escoger cuáles de las que se ven (con filtros y búsqueda) salen otra vez, como copia.
             ReimprimirAction::modal(Action::make('reimprimirTodos'), fn (): array => $this->idsImpresos())
                 ->color('primary')
                 ->outlined()
                 ->modalHeading('Reimprimir facturas')
                 ->modalDescription(fn (): string => 'Las que se ven, con los filtros y la búsqueda que tiene puestos · '.$this->facturasImpresas(count($this->idsImpresos())))
-                ->visible(fn (): bool => $this->activeTab === EstadoPedido::Impreso->value && ! $this->esPorManifiesto() && $this->idsImpresos() !== []),
+                ->visible(fn (): bool => in_array($this->activeTab, [EstadoPedido::Impreso->value, self::LIQUIDADO], true) && ! $this->esPorManifiesto() && $this->idsImpresos() !== []),
             // En la pestaña Pendiente: todos los que se ven (con filtros y búsqueda), del más viejo al más nuevo.
             ValidarVariosAction::modal(Action::make('validarTodos'))
                 ->label(fn (): string => 'Validar todos ('.count($this->idsPendientes()).')')
@@ -301,8 +303,10 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * "Reimprimir" de un cuadro de Impreso: escoger cuáles facturas de ese
-     * manifiesto salen otra vez (como copia), viendo cómo van a salir.
+     * "Reimprimir" de un cuadro de Impreso o de Liquidado: escoger cuáles
+     * facturas de ese manifiesto salen otra vez (como copia), viendo cómo
+     * van a salir. En uno liquidado son las que se entregaron (las que no se
+     * entregaron se anularon).
      */
     public function reimprimirManifiestoAction(): Action
     {
@@ -845,8 +849,9 @@ class ListPedidos extends ListRecords
 
     /**
      * Los impresos de la tabla (con filtros y búsqueda), para Reimprimir en
-     * "Uno por uno" de Impreso. La pestaña ya trae solo los que faltan de
-     * liquidar, sin las ventas en bodega que el cliente se llevó.
+     * "Uno por uno" de Impreso o de Liquidado. Cada pestaña ya trae solo los
+     * suyos (por liquidar o liquidados), sin las ventas en bodega que el
+     * cliente se llevó.
      *
      * @return list<int>
      */
@@ -909,8 +914,8 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * Los impresos de un cuadro de Impreso (argumento manifiesto), para
-     * reimprimir sus facturas.
+     * Los impresos de un cuadro de Impreso o de Liquidado (argumento
+     * manifiesto), para reimprimir sus facturas.
      *
      * @param array<string, mixed> $arguments
      *

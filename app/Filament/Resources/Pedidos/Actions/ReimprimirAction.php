@@ -24,10 +24,10 @@ use Livewire\Component as Livewire;
 
 /**
  * Reimprimir facturas ya impresas, escogiendo cuáles y viendo cómo salen:
- *  - "Reimprimir" de un cuadro de Impreso: las facturas de ese manifiesto
- *    (ListPedidos::reimprimirManifiestoAction).
- *  - "Reimprimir" arriba en "Uno por uno" de Impreso: las que se ven, con los
- *    filtros y la búsqueda (ListPedidos, reimprimirTodos).
+ *  - "Reimprimir" de un cuadro de Impreso o de Liquidado: las facturas de
+ *    ese manifiesto (ListPedidos::reimprimirManifiestoAction).
+ *  - "Reimprimir" arriba en "Uno por uno" de Impreso o de Liquidado: las que
+ *    se ven, con los filtros y la búsqueda (ListPedidos, reimprimirTodos).
  *
  * El modal trae a la izquierda la lista de las facturas (número, cuántas
  * copias lleva, cliente, pedido, vendedor y total), ninguna marcada de
