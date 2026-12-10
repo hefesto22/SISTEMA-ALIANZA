@@ -75,18 +75,10 @@ final class LimpiarMovimientos
      */
     public function impedimento(): ?string
     {
-        /** @var list<string> $delSar */
-        $delSar = Factura::query()->where('cai', '!=', Cai::PRUEBA)->orderBy('numero')->limit(5)->pluck('numero')->all();
+        $documentos = $this->documentosDelSar();
 
-        if ($delSar !== []) {
-            return 'Hay facturas de un CAI del SAR ('.implode(', ', $delSar).'): la demostración solo se genera en una base de prueba.';
-        }
-
-        /** @var list<string> $notas */
-        $notas = Devolucion::query()->whereNotNull('nota_numero')->where('cai', '!=', Cai::PRUEBA_NOTAS)->orderBy('nota_numero')->limit(5)->pluck('nota_numero')->all();
-
-        if ($notas !== []) {
-            return 'Hay notas de crédito emitidas ('.implode(', ', $notas).'): la demostración solo se genera en una base de prueba.';
+        if ($documentos !== null) {
+            return $documentos.': la demostración solo se genera en una base de prueba.';
         }
 
         /** @var list<string> $activos */
@@ -100,22 +92,50 @@ final class LimpiarMovimientos
     }
 
     /**
+     * Si hay facturas o notas de crédito de un CAI del SAR (esas no se
+     * borran nunca): cuáles (null = ninguna).
+     */
+    public function documentosDelSar(): ?string
+    {
+        /** @var list<string> $delSar */
+        $delSar = Factura::query()->where('cai', '!=', Cai::PRUEBA)->orderBy('numero')->limit(5)->pluck('numero')->all();
+
+        if ($delSar !== []) {
+            return 'Hay facturas de un CAI del SAR ('.implode(', ', $delSar).')';
+        }
+
+        /** @var list<string> $notas */
+        $notas = Devolucion::query()->whereNotNull('nota_numero')->where('cai', '!=', Cai::PRUEBA_NOTAS)->orderBy('nota_numero')->limit(5)->pluck('nota_numero')->all();
+
+        if ($notas !== []) {
+            return 'Hay notas de crédito emitidas ('.implode(', ', $notas).')';
+        }
+
+        return null;
+    }
+
+    /**
      * Borra la operación y, si se le pasan, otras tablas (en el mismo TRUNCATE:
      * datos:empezar-de-cero borra también el catálogo, los clientes y las rutas).
      *
+     * Los CAI de prueba vuelven a su primer número; con $prenderPrueba quedan
+     * además activos y con números y fecha de sobra (para la demostración).
+     * Sin eso se quedan como estaban: no le ganan a un CAI del SAR.
+     *
      * @param list<string> $tambien
      */
-    public function ejecutar(array $tambien = []): void
+    public function ejecutar(array $tambien = [], bool $prenderPrueba = true): void
     {
-        DB::transaction(function () use ($tambien): void {
+        DB::transaction(function () use ($tambien, $prenderPrueba): void {
             DB::statement('TRUNCATE TABLE '.implode(', ', [...self::TABLAS, ...$tambien]).' RESTART IDENTITY');
 
-            // Los CAI de prueba vuelven a su primer número, activos, con números y fecha de sobra.
-            Cai::query()->whereIn('cai', Cai::DE_PRUEBA)->update([
+            Cai::query()->whereIn('cai', Cai::DE_PRUEBA)->update($prenderPrueba ? [
                 'siguiente'    => DB::raw('rango_desde'),
                 'rango_hasta'  => DB::raw('GREATEST(rango_hasta, '.self::RANGO_PRUEBA.')'),
                 'fecha_limite' => DB::raw('GREATEST(fecha_limite, CURRENT_DATE + 365)'),
                 'activo'       => true,
+            ] : [
+                'siguiente' => DB::raw('rango_desde'),
             ]);
         });
     }
