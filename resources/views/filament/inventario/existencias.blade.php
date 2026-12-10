@@ -126,7 +126,7 @@
     @if ($this->bodegaEntera())
         <div class="ex-aviso" role="note">
             @include('filament.inventario.existencias.infinito')
-            <div><b>Toda la bodega está con stock infinito.</b> <span>Se vende sin límite y las ventas no descuentan; las compras, entradas, bajas y conteos sí. Se quita en Administración → Bodegas.</span></div>
+            <div><b>Toda la bodega está con stock infinito.</b> <span>Se vende sin límite y las ventas no descuentan; las compras, entradas, bajas y conteos sí. Para que un producto empiece a descontar, quítele el stock infinito con su interruptor (o marque varios): se deja en lo que hay y los demás siguen sin límite.</span></div>
         </div>
     @endif
 

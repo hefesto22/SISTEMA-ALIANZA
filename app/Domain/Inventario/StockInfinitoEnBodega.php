@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Inventario;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Models\Bodega;
 use App\Models\Producto;
 use App\Models\ProductoBodega;
 use App\Models\User;
@@ -22,15 +23,21 @@ use Illuminate\Support\Facades\DB;
  *    verdad, como conteo interno ("Conteo interno · al quitar el stock
  *    infinito"). Todo o nada. Lo usan Productos y existencias y la compra
  *    (RegistrarCompra: lo que había antes de que entre).
+ *  - porProducto(): la bodega entera deja de tener stock infinito y cada
+ *    producto activo que se vende en ella queda con el suyo (2026-12-10,
+ *    pedido del cliente: el encargado va quitándoselo a cada uno al cargar
+ *    su inventario, sin pedírselo a administración).
  *
  * En las demás bodegas no cambia nada. El de todas las bodegas (Productos y
- * precios) y el de la bodega entera (Administración → Bodegas) no se tocan
- * aquí.
+ * precios) no se toca aquí.
  */
 final class StockInfinitoEnBodega
 {
     /** El detalle del conteo interno al quitarlo. */
     public const AL_QUITAR = 'Al quitar el stock infinito';
+
+    /** El motivo de los que lo reciben de la bodega entera (porProducto). */
+    public const ERA_DE_LA_BODEGA = 'Era de toda la bodega';
 
     public function __construct(private readonly EntradaOBaja $entradaOBaja) {}
 
@@ -116,6 +123,30 @@ final class StockInfinitoEnBodega
             }
 
             return $quedan === [] ? 0 : $this->entradaOBaja->conteoInterno($bodegaId, $producto, $quedan, $detalle ?? self::AL_QUITAR, $usuario);
+        });
+    }
+
+    /**
+     * Si la bodega entera tiene stock infinito, se lo pasa a cada producto
+     * activo que se vende en ella (con el motivo ERA DE TODA LA BODEGA) y se
+     * lo quita a la bodega: todo se sigue vendiendo igual, pero ya se le
+     * puede quitar a cada uno. Devuelve a cuántos productos se les puso (sin
+     * stock infinito en la bodega, 0 y no hace nada).
+     */
+    public function porProducto(int $bodegaId, User $usuario): int
+    {
+        return DB::transaction(function () use ($bodegaId, $usuario): int {
+            $bodega = Bodega::query()->lockForUpdate()->find($bodegaId);
+
+            if ($bodega === null || ! $bodega->stock_infinito) {
+                return 0;
+            }
+
+            $ids = array_values(array_map(intval(...), Producto::query()->activos()->seVendeEn($bodegaId)->pluck('id')->all()));
+            $puestos = $this->poner($bodegaId, $ids, self::ERA_DE_LA_BODEGA, $usuario);
+            $bodega->forceFill(['stock_infinito' => false])->save();
+
+            return $puestos;
         });
     }
 

@@ -49,6 +49,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
@@ -76,9 +77,12 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *    en esta bodega (StockInfinitoEnBodega). Al ponerlo se explica qué pasa
  *    y se puede anotar el motivo; al quitarlo se deja lo que hay de verdad
  *    (queda como conteo interno). El de todas las bodegas (Productos y
- *    precios) y el de la bodega entera (Administración → Bodegas) se ven
- *    encendidos y no se cambian aquí. Marcando varios: «Poner stock
- *    infinito», «Quitar stock infinito» y «Excel».
+ *    precios) se ve encendido y no se cambia aquí. Con el de la bodega
+ *    entera (2026-12-10) el encargado también se lo quita a uno (o a
+ *    varios): la bodega pasa a tener el de cada producto
+ *    (StockInfinitoEnBodega::porProducto) y los demás siguen sin límite.
+ *    Marcando varios: «Poner stock infinito», «Quitar stock infinito» y
+ *    «Excel».
  *
  * Todo queda en el kárdex con quién, cuándo y el motivo
  * (App\Domain\Inventario\EntradaOBaja). El encargado ve y mueve su bodega;
@@ -521,7 +525,7 @@ class Existencias extends Page implements HasTable
         $sinLimite = $this->sinLimiteAqui($producto);
 
         return match ($sinLimite['de'] ?? null) {
-            'bodega'   => 'Toda la bodega está con stock infinito (se quita en Administración → Bodegas).',
+            'bodega'   => 'Toda la bodega está con stock infinito. Toque para quitárselo solo a este producto.',
             'producto' => 'Con stock infinito en todas las bodegas (se quita en Productos y precios).',
             'aqui'     => 'Con stock infinito en esta bodega'.self::desdeYQuien($sinLimite).'. Toque para quitarlo.',
             default    => 'Toque para ponerle stock infinito en esta bodega.',
@@ -560,26 +564,27 @@ class Existencias extends Page implements HasTable
 
     /**
      * El interruptor «Stock ∞» de un renglón: sin stock infinito, lo pone
-     * (dice qué pasa y se puede anotar el motivo); con el de esta bodega, lo
-     * quita y deja lo que hay de verdad (como conteo interno). El de todas
-     * las bodegas y el de la bodega entera solo se explican.
+     * (dice qué pasa y se puede anotar el motivo); con el de esta bodega o
+     * el de la bodega entera, lo quita y deja lo que hay de verdad (como
+     * conteo interno; con el de la bodega entera, los demás productos se
+     * quedan con el suyo). El de todas las bodegas solo se explica.
      */
     private function stockInfinito(): Action
     {
         return Action::make('stockInfinito')
             ->modalHeading(fn (Producto $record): string => match ($this->estadoDe($record)) {
-                null    => 'Poner stock infinito',
-                'aqui'  => 'Quitar stock infinito',
-                default => 'Stock infinito',
+                null             => 'Poner stock infinito',
+                'aqui', 'bodega' => 'Quitar stock infinito',
+                default          => 'Stock infinito',
             })
             ->modalDescription(fn (Producto $record): string => "{$record->descripcion} · {$record->codigo}. ".match ($this->estadoDe($record)) {
                 null       => "Solo en {$this->nombreBodega()}; las demás bodegas siguen igual.",
                 'aqui'     => 'Desde ahora cada venta descuenta. Déjelo en lo que hay de verdad: lo que cambie queda en el kárdex como conteo interno.',
                 'producto' => 'Tiene stock infinito en todas las bodegas: se quita en Productos y precios.',
-                default    => 'Toda la bodega está con stock infinito: se quita en Administración → Bodegas.',
+                default    => 'Toda la bodega está con stock infinito. A este producto se le quita: desde ahora sus ventas descuentan. Los demás siguen sin límite, cada uno con el suyo, y se les quita igual (uno por uno o marcando varios). Déjelo en lo que hay de verdad: lo que cambie queda en el kárdex como conteo interno.',
             })
             ->modalWidth(Width::Large)
-            ->fillForm(fn (Producto $record): array => $this->estadoDe($record) === 'aqui'
+            ->fillForm(fn (Producto $record): array => in_array($this->estadoDe($record), ['aqui', 'bodega'], true)
                 ? ['bodega_id' => $this->bodega(), 'quedan' => self::loQueHay($record, (int) $this->bodega())]
                 : ['motivo' => null])
             ->schema(fn (Producto $record): array => match ($this->estadoDe($record)) {
@@ -598,11 +603,15 @@ class Existencias extends Page implements HasTable
                         ->state(fn (): string => ltrim(self::desdeYQuien($this->sinLimiteAqui($this->conSuStock($record))))),
                     Grid::make(['default' => 2])->schema(self::camposDeConteo($record)),
                 ],
+                'bodega' => [
+                    Hidden::make('bodega_id'),
+                    Grid::make(['default' => 2])->schema(self::camposDeConteo($record)),
+                ],
                 default => [],
             })
-            ->modalSubmitActionLabel(fn (Producto $record): string => $this->estadoDe($record) === 'aqui' ? 'Quitar y guardar lo que hay' : 'Poner stock infinito')
-            ->modalSubmitAction(fn (Action $action, Producto $record): Action|false => in_array($this->estadoDe($record), ['producto', 'bodega'], true) ? false : $action)
-            ->modalCancelActionLabel(fn (Producto $record): string => in_array($this->estadoDe($record), ['producto', 'bodega'], true) ? 'Cerrar' : 'Cancelar')
+            ->modalSubmitActionLabel(fn (Producto $record): string => in_array($this->estadoDe($record), ['aqui', 'bodega'], true) ? 'Quitar y guardar lo que hay' : 'Poner stock infinito')
+            ->modalSubmitAction(fn (Action $action, Producto $record): Action|false => $this->estadoDe($record) === 'producto' ? false : $action)
+            ->modalCancelActionLabel(fn (Producto $record): string => $this->estadoDe($record) === 'producto' ? 'Cerrar' : 'Cancelar')
             ->action(function (array $data, Producto $record, Action $action): void {
                 $usuario = Acceso::usuario();
                 $bodega = $this->bodega();
@@ -629,7 +638,7 @@ class Existencias extends Page implements HasTable
                     return;
                 }
 
-                if ($estado !== 'aqui') {
+                if (! in_array($estado, ['aqui', 'bodega'], true)) {
                     return;
                 }
 
@@ -642,13 +651,22 @@ class Existencias extends Page implements HasTable
                 }
 
                 try {
-                    $cambiaron = $servicio->quitarYContar($bodega, $record, $quedan, $usuario);
+                    // Con el de la bodega entera, primero cada producto queda con el suyo (los demás siguen igual).
+                    $cambiaron = DB::transaction(function () use ($servicio, $estado, $bodega, $record, $quedan, $usuario): int {
+                        if ($estado === 'bodega') {
+                            $servicio->porProducto($bodega, $usuario);
+                        }
+
+                        return $servicio->quitarYContar($bodega, $record, $quedan, $usuario);
+                    });
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();
                     $action->halt();
 
                     return;
                 }
+
+                $this->enteras = [];
 
                 Notification::make()
                     ->title('Stock infinito quitado')
@@ -740,6 +758,13 @@ class Existencias extends Page implements HasTable
                 }
 
                 $servicio = app(StockInfinitoEnBodega::class);
+
+                // Con el de la bodega entera, primero cada producto queda con el suyo: a los marcados se les quita.
+                if (! $poner) {
+                    $servicio->porProducto($bodega, $usuario);
+                    $this->enteras = [];
+                }
+
                 $cambiaron = $poner
                     ? $servicio->poner($bodega, $ids, is_string($data['motivo'] ?? null) ? $data['motivo'] : null, $usuario)
                     : $servicio->quitar($bodega, $ids);

@@ -298,7 +298,7 @@ test('al quitar el stock infinito se deja lo que hay de verdad, como conteo inte
         ->toThrow(ReglaNegocioException::class, 'JABON BEST no tiene stock infinito en esta bodega.');
 });
 
-test('el stock infinito de todas las bodegas y el de la bodega entera se ven encendidos pero no se cambian aquí', function (): void {
+test('el de todas las bodegas solo se explica; con el de la bodega entera el encargado se lo quita a un producto y los demás se quedan con el suyo', function (): void {
     $this->jabon->update(['stock_infinito' => true]);
     $this->actingAs($this->encargado);
 
@@ -307,15 +307,38 @@ test('el stock infinito de todas las bodegas y el de la bodega entera se ven enc
         ->assertMountedActionModalSee(['se quita en Productos y precios'])
         ->callMountedAction();
 
+    expect(ProductoBodega::query()->count())->toBe(0);
+
+    // La bodega entera con stock infinito: el encargado ya no tiene que pedirlo a administración.
+    $this->jabon->update(['stock_infinito' => false]);
     $this->bodega->update(['stock_infinito' => true]);
+    $cafe = presentacion($this->cafe);
 
     Livewire::test(Existencias::class)
         ->assertSeeText('Toda la bodega está con stock infinito.')
         ->mountTableAction('stockInfinito', $this->cafe)
-        ->assertMountedActionModalSee(['se quita en Administración → Bodegas'])
-        ->callMountedAction();
+        ->assertMountedActionModalSee(['Toda la bodega está con stock infinito', 'Quitar y guardar lo que hay'])
+        ->fillForm(['quedan' => [$cafe->id => 5]])
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertNotified('Stock infinito quitado');
 
-    expect(ProductoBodega::query()->count())->toBe(0);
+    // El café quedó con 5 y descuenta; el jabón sigue sin límite, ahora con el suyo.
+    expect($this->bodega->fresh()?->stock_infinito)->toBeFalse()
+        ->and(StockInfinitoEnBodega::de($this->bodega->id, [$this->jabon->id, $this->cafe->id]))->toBe([$this->jabon->id])
+        ->and(StockInfinitoEnBodega::renglon($this->bodega->id, $this->jabon->id)?->stock_infinito_motivo)->toBe(mb_strtoupper(StockInfinitoEnBodega::ERA_DE_LA_BODEGA))
+        ->and(Existencia::de($this->bodega->id, $cafe->id))->toBe(5)
+        ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(3);
+
+    // Marcando varios también: el jabón vuelve a descontar.
+    $this->bodega->update(['stock_infinito' => true]);
+
+    Livewire::test(Existencias::class)
+        ->callTableBulkAction('quitarStockInfinito', [$this->jabon])
+        ->assertNotified('1 producto vuelve a descontar');
+
+    expect($this->bodega->fresh()?->stock_infinito)->toBeFalse()
+        ->and(StockInfinitoEnBodega::de($this->bodega->id, [$this->jabon->id, $this->cafe->id]))->toBe([$this->cafe->id]);
 });
 
 test('marcando varios se les pone o se les quita el stock infinito en la bodega; administración escoge cuál', function (): void {

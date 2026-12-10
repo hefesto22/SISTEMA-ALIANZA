@@ -70,7 +70,7 @@
     </div>
 
     @if ($bodega->stock_infinito)
-        <p class="rc-nota">{{ $bodega->nombre }} está con stock infinito: el conteo queda guardado, pero sus ventas no lo descuentan hasta que lo apague en Administración → Bodegas.</p>
+        <p class="rc-nota">{{ $bodega->nombre }} está con stock infinito: el conteo queda guardado, pero sus ventas no lo descuentan hasta que se lo quite a sus productos en Productos y existencias (con el interruptor de cada uno o marcando varios).</p>
     @endif
 
     @if ($cambios === [])
