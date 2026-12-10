@@ -52,13 +52,13 @@ final class SinStockNoSeVenden
         $yaNo = PreciosDeBodega::noSeVenden($bodega->id, $sinStock);
         $quedan = array_values(array_diff($sinStock, $yaNo));
 
-        $conExistencia = $quedan === [] ? [] : array_map(intval(...), Existencia::query()
+        $conExistencia = $quedan === [] ? [] : array_values(array_map(intval(...), Existencia::query()
             ->where('bodega_id', $bodega->id)
             ->whereIn('producto_id', $quedan)
             ->where('cantidad', '>', 0)
             ->distinct()
             ->pluck('producto_id')
-            ->all());
+            ->all()));
         $productos = Producto::query()->whereKey(array_values(array_diff($quedan, $conExistencia)))->orderBy('descripcion')->get();
         $sinLimite = ModoInventario::sinLimite($productos, $bodega->id);
         $dejan = $productos->reject(fn (Producto $p): bool => in_array($p->id, $sinLimite, true))->values();
