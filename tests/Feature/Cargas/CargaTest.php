@@ -506,17 +506,19 @@ test('«No se entregó» pide por qué (y la explicación si es Otro); queda en 
 
     $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'liquidacion']))
         ->assertOk()
-        ->assertSee('No se entregó: se anuló · Otro: EL DUEÑO ESTABA DE VIAJE');
+        // El sello de la factura va en mayúsculas.
+        ->assertSee('NO SE ENTREGÓ: SE ANULÓ · OTRO: EL DUEÑO ESTABA DE VIAJE');
 
     // El reporte: por motivo (primero los que tienen), por vendedor y una por una; lo que salió, para compararlo.
     $reporte = new NoEntregadasDelPeriodo(Periodo::de('mes'), $this->bodega);
+    $salio = $carga->refresh()->total_carga;
 
     expect($reporte->totales())->toBe([
         'facturas'    => 1,
         'total'       => round($facturaDos->total, 2),
-        'salio'       => round($carga->fresh()?->total_carga ?? 0.0, 2),
+        'salio'       => round($salio, 2),
         'manifiestos' => 1,
-        'porcentaje'  => round($facturaDos->total / ($carga->fresh()?->total_carga ?? 1.0) * 100, 1),
+        'porcentaje'  => round($facturaDos->total / $salio * 100, 1),
     ])
         ->and(array_map(fn (array $f): array => [$f['manifiesto'], $f['factura'], $f['cliente'], $f['vendedor'], $f['motivo'], $f['nota']], $reporte->facturas()))->toBe([
             ['MAN-COP-00001', HojaDeCarga::corto($facturaDos->numero), $facturaDos->cliente_nombre, $this->vendedor->name, 'Otro', 'EL DUEÑO ESTABA DE VIAJE'],
