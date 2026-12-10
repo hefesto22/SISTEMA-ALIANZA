@@ -785,7 +785,7 @@ test('Grupos de comisión dice de un vistazo, en la bodega que se ve, cuáles pa
     $this->actingAs($this->admin);
     $guardar = app(GuardarGrupoComision::class);
     $escala = [['desde' => 0, 'porcentaje' => 1]];
-    $guardar->ejecutar(null, ['nombre' => 'Apagado', 'activo' => false, 'escalones' => $escala]);
+    $apagado = $guardar->ejecutar(null, ['nombre' => 'Apagado', 'activo' => false, 'escalones' => $escala]);
     $bebidas = $guardar->ejecutar(null, ['nombre' => 'Bebidas', 'escalones' => $escala]);
     // En Ocotepeque BEBIDAS lleva el arroz; en Copán no tiene nada.
     GuardarProductosDelGrupo::agregarLibres($bebidas, $this->ocote->id, [$this->arroz->id]);
@@ -799,8 +799,13 @@ test('Grupos de comisión dice de un vistazo, en la bodega que se ve, cuáles pa
     Livewire::test(ManageComisionGrupos::class)
         ->assertSeeInOrder(['LIMPIEZA', 'Paga comisión', '1 producto en BODEGA COPÁN', 'BEBIDAS', 'No paga: sin productos', 'APAGADO', 'Apagado: no paga'])
         ->assertActionVisible('sinGrupo')
-        // En Ocotepeque BEBIDAS sí paga y no queda nada sin grupo.
+        // En Ocotepeque BEBIDAS sí paga (va primero, por nombre) y no queda nada sin grupo.
+        // (Después de un cambio la respuesta viene en JSON, con los acentos escapados: se revisa el orden por registros.)
         ->filterTable('bodega', $this->ocote->id)
-        ->assertSeeInOrder(['BEBIDAS', 'Paga comisión', 'LIMPIEZA', 'Paga comisión', 'APAGADO'])
+        ->assertCanSeeTableRecords([$bebidas, $this->limpieza, $apagado], inOrder: true)
         ->assertActionHidden('sinGrupo');
+
+    expect(ComisionGrupoResource::tarjeta($bebidas, $this->ocote->id)['estado'])->toBe('paga')
+        ->and(ComisionGrupoResource::tarjeta($bebidas, $this->copan->id)['estado'])->toBe('sin-productos')
+        ->and(ComisionGrupoResource::tarjeta($apagado, $this->ocote->id)['estado'])->toBe('apagado');
 });
