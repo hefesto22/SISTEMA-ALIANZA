@@ -35,6 +35,7 @@ use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Grupos de comisión: "LIMPIEZA" junta categorías de varios proveedores y
@@ -127,7 +128,11 @@ class ComisionGrupoResource extends Resource
             ->contentGrid(['md' => 2, '2xl' => 3])
             ->extraAttributes(['class' => 'grupos-tarjetas'])
             ->searchPlaceholder('Grupo o categoría')
-            ->defaultSort('nombre')
+            // Primero los que pagan; luego los que no tienen categorías y al final los apagados.
+            ->defaultSort(fn (Builder $query): Builder => $query
+                ->orderByDesc('activo')
+                ->orderByRaw('NOT EXISTS (SELECT 1 FROM categorias WHERE categorias.comision_grupo_id = comision_grupos.id)')
+                ->orderBy('nombre'))
             ->filters([
                 TernaryFilter::make('activo')
                     ->label('Paga comisión'),
@@ -258,8 +263,9 @@ class ComisionGrupoResource extends Resource
      *  - escalones: la escala para todas las bodegas, con la meta (el último).
      *  - bodegas: las que pusieron sus montos (el encargado, solo la suya).
      *  - categorias: por proveedor, en orden.
+     *  - estado: paga, sin-categorias (prendido pero no paga nada) o apagado.
      *
-     * @return array{todas: bool, escalones: list<array{desde: float, porcentaje: float, meta: bool}>, bodegas: list<array{nombre: string, escala: string}>, categorias: array<string, list<string>>, cuantas: int, metas: int}
+     * @return array{estado: 'paga'|'sin-categorias'|'apagado', todas: bool, escalones: list<array{desde: float, porcentaje: float, meta: bool}>, bodegas: list<array{nombre: string, escala: string}>, categorias: array<string, list<string>>, cuantas: int, metas: int}
      */
     public static function tarjeta(ComisionGrupo $grupo): array
     {
@@ -275,6 +281,11 @@ class ComisionGrupoResource extends Resource
         }
 
         return [
+            'estado' => match (true) {
+                ! $grupo->activo              => 'apagado',
+                $grupo->categorias->isEmpty() => 'sin-categorias',
+                default                       => 'paga',
+            },
             'todas'     => $todas,
             'escalones' => array_map(fn (array $e, int $i): array => [...$e, 'meta' => $i === $ultimo && $e['desde'] > 0], $escalones, array_keys($escalones)),
             'bodegas'   => array_values($grupo->escalasBodega
@@ -286,6 +297,56 @@ class ComisionGrupoResource extends Resource
             'cuantas'    => $grupo->categorias->count(),
             'metas'      => (int) $grupo->getAttribute('metas_count'),
         ];
+    }
+
+    /**
+     * La línea de arriba de Grupos de comisión: cuántos grupos pagan, cuántos
+     * no (sin categorías o apagados) y cuántas categorías no están en ningún
+     * grupo (lo que se vende de ellas no paga comisión).
+     */
+    public static function resumen(): string
+    {
+        $grupos = ComisionGrupo::query()->withCount('categorias')->get();
+        $conCategorias = fn (ComisionGrupo $g): bool => (int) $g->getAttribute('categorias_count') > 0;
+        $partes = [
+            self::cuantos($grupos->filter(fn (ComisionGrupo $g): bool => $g->activo && $conCategorias($g))->count(), 'paga comisión', 'pagan comisión'),
+            self::cuantos($grupos->filter(fn (ComisionGrupo $g): bool => $g->activo && ! $conCategorias($g))->count(), 'sin categorías (no paga)', 'sin categorías (no pagan)'),
+            self::cuantos($grupos->where('activo', false)->count(), 'apagado', 'apagados'),
+            self::cuantos(self::categoriasSinGrupo()->count(), 'categoría en ningún grupo (no paga)', 'categorías en ningún grupo (no pagan)'),
+        ];
+
+        return implode(' · ', array_filter($partes)) ?: 'Sin grupos todavía.';
+    }
+
+    /**
+     * Las categorías con productos activos que no están en ningún grupo, con
+     * su proveedor y cuántos productos tienen: lo que se vende de ellas no
+     * paga comisión.
+     *
+     * @return Collection<int, Categoria>
+     */
+    public static function categoriasSinGrupo(): Collection
+    {
+        return Categoria::query()
+            ->with('proveedor')
+            ->whereNull('comision_grupo_id')
+            ->whereHas('productos', fn (Builder $q): Builder => $q->where('activo', true))
+            ->withCount(['productos' => fn (Builder $q): Builder => $q->where('activo', true)])
+            ->get()
+            ->sortBy(fn (Categoria $c): string => $c->etiqueta())
+            ->values();
+    }
+
+    /**
+     * "3 pagan comisión"; con 0, vacío.
+     */
+    private static function cuantos(int $n, string $uno, string $varios): string
+    {
+        return match ($n) {
+            0       => '',
+            1       => "1 {$uno}",
+            default => "{$n} {$varios}",
+        };
     }
 
     /**

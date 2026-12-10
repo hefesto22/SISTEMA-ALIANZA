@@ -1,5 +1,6 @@
 {{--
-    Tarjeta de un grupo de comisión en Grupos de comisión: nombre y si paga,
+    Tarjeta de un grupo de comisión en Grupos de comisión: nombre y si paga
+    (verde), no paga porque no tiene categorías (ámbar) o está apagado (gris),
     la escala del mes en escalones (el último es la meta), los montos de cada
     bodega que puso los suyos y las categorías por proveedor.
     Columna: App\Filament\Resources\ComisionGrupos\ComisionGrupoResource (ViewColumn "tarjeta").
@@ -14,15 +15,20 @@
 
 @once
     <style>
-        .gc { --gc-tenue: var(--gray-500); --gc-borde: var(--gray-200); --gc-suave: var(--gray-50); --gc-bien: var(--success-600); --gc-acento: var(--primary-600);
+        .gc { --gc-tenue: var(--gray-500); --gc-borde: var(--gray-200); --gc-suave: var(--gray-50); --gc-bien: var(--success-600); --gc-acento: var(--primary-600); --gc-falta: var(--warning-600);
             display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.55rem; width: 100%; min-width: 0; text-align: start; white-space: normal; }
-        .dark .gc { --gc-tenue: var(--gray-400); --gc-borde: rgb(255 255 255 / 0.1); --gc-suave: rgb(255 255 255 / 0.05); --gc-bien: var(--success-400); --gc-acento: var(--primary-400); }
+        .dark .gc { --gc-tenue: var(--gray-400); --gc-borde: rgb(255 255 255 / 0.1); --gc-suave: rgb(255 255 255 / 0.05); --gc-bien: var(--success-400); --gc-acento: var(--primary-400); --gc-falta: var(--warning-400); }
         .gc.apagado { opacity: 0.6; }
 
         .gc-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
         .gc-nombre { font-size: 0.95rem; font-weight: 700; line-height: 1.25; letter-spacing: 0.01em; overflow-wrap: anywhere; }
         .gc-desc { margin-top: 0.05rem; font-size: 0.76rem; line-height: 1.35; color: var(--gc-tenue); }
-        .gc-pill { flex-shrink: 0; font-size: 0.7rem; font-weight: 600; line-height: 1.4; padding: 0.05rem 0.5rem; border-radius: 999px; border: 1px solid var(--gc-borde); color: var(--gc-tenue); }
+        .gc-pill { flex-shrink: 0; font-size: 0.7rem; font-weight: 600; line-height: 1.4; padding: 0.05rem 0.5rem; border-radius: 999px; border: 1px solid var(--gc-borde); color: var(--gc-tenue); white-space: nowrap; }
+        /* El estado se lee de un vistazo: verde paga, ámbar le falta algo, gris apagado. */
+        .gc-pill.paga { color: var(--gc-bien); border-color: color-mix(in oklab, var(--gc-bien) 45%, transparent); background: color-mix(in oklab, var(--gc-bien) 10%, transparent); }
+        .gc-pill.falta { color: var(--gc-falta); border-color: color-mix(in oklab, var(--gc-falta) 45%, transparent); background: color-mix(in oklab, var(--gc-falta) 12%, transparent); }
+        .gc.falta { box-shadow: inset 3px 0 0 var(--gc-falta); padding-left: 0.6rem; }
+        .gc-vacio.falta { color: var(--gc-falta); font-weight: 600; }
 
         .gc-titulo { margin-bottom: 0.2rem; font-size: 0.64rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--gc-tenue); }
         .gc-vacio { font-size: 0.76rem; color: var(--gc-tenue); }
@@ -67,13 +73,20 @@
     </style>
 @endonce
 
-<div @class(['gc', 'apagado' => ! $grupo->activo])>
+<div @class(['gc', 'apagado' => $t['estado'] === 'apagado', 'falta' => $t['estado'] === 'sin-categorias'])>
     <div>
         <div class="gc-cabeza">
             <div class="gc-nombre">{{ $grupo->nombre }}</div>
-            @unless ($grupo->activo)
-                <span class="gc-pill" title="Apagado: lo que se vende de sus categorías no paga comisión">No paga</span>
-            @endunless
+            @switch ($t['estado'])
+                @case ('paga')
+                    <span class="gc-pill paga" title="Lo que se vende de sus categorías paga comisión con esta escala">Paga comisión</span>
+                    @break
+                @case ('sin-categorias')
+                    <span class="gc-pill falta" title="Sin categorías no paga nada: se le ponen en Editar">No paga: sin categorías</span>
+                    @break
+                @default
+                    <span class="gc-pill" title="Apagado: lo que se vende de sus categorías no paga comisión">Apagado: no paga</span>
+            @endswitch
         </div>
         @if (filled($grupo->descripcion))
             <div class="gc-desc">{{ $grupo->descripcion }}</div>
@@ -123,7 +136,7 @@
     <div>
         <div class="gc-titulo">{{ $t['cuantas'] === 1 ? '1 categoría' : $t['cuantas'].' categorías' }}</div>
         @if ($t['categorias'] === [])
-            <div class="gc-vacio">Sin categorías: todavía no paga nada.</div>
+            <div class="gc-vacio falta">Sin categorías: no paga nada. Escójalas en Editar.</div>
         @else
             <div class="gc-cats">
                 @foreach ($t['categorias'] as $proveedor => $nombres)

@@ -27,6 +27,7 @@ use App\Exports\ComisionesExcel;
 use App\Filament\Pages\Comisiones;
 use App\Filament\Pages\KpisVentas as PaginaKpis;
 use App\Filament\Pages\MisMetas;
+use App\Filament\Resources\ComisionGrupos\ComisionGrupoResource;
 use App\Filament\Resources\ComisionGrupos\Pages\ManageComisionGrupos;
 use App\Filament\Resources\ComisionMetas\ComisionMetaResource;
 use App\Filament\Widgets\MisMetasWidget;
@@ -713,4 +714,21 @@ test('con 4 grupos o más, una fila por vendedor que se abre para ver cada grupo
     // ANA vendió 1,000 de LIMPIEZA: llegó a la meta (2 % desde 1,000).
     Livewire::test(Comisiones::class)
         ->assertSee(['Abrir todos', 'V01 · ANA', '1 de 4 con venta', 'LIMPIEZA: meta cumplida', 'Sin venta en el periodo: BEBIDAS, DULCES, HOGAR', 'L. 20.00']);
+});
+
+test('Grupos de comisión dice de un vistazo cuáles pagan y cuáles no, y qué categorías no están en ningún grupo', function (): void {
+    $this->actingAs($this->admin);
+    $guardar = app(GuardarGrupoComision::class);
+    $escala = [['desde' => 0, 'porcentaje' => 1]];
+    $guardar->ejecutar(null, ['nombre' => 'Apagado', 'activo' => false, 'escalones' => $escala, 'categorias' => []]);
+    $guardar->ejecutar(null, ['nombre' => 'Bebidas', 'escalones' => $escala, 'categorias' => []]);
+
+    // LIMPIEZA paga (DETERGENTES); BEBIDAS no tiene categorías; APAGADO está apagado; ALIMENTOS (el arroz) no está en ningún grupo.
+    expect(ComisionGrupoResource::resumen())->toBe('1 paga comisión · 1 sin categorías (no paga) · 1 apagado · 1 categoría en ningún grupo (no paga)')
+        ->and(ComisionGrupoResource::categoriasSinGrupo()->pluck('nombre')->all())->toBe(['ALIMENTOS']);
+
+    // Primero los que pagan, luego los que no tienen categorías y al final los apagados (no por nombre).
+    Livewire::test(ManageComisionGrupos::class)
+        ->assertSeeInOrder(['LIMPIEZA', 'Paga comisión', 'BEBIDAS', 'No paga: sin categorías', 'APAGADO', 'Apagado: no paga'])
+        ->assertActionVisible('sinGrupo');
 });
