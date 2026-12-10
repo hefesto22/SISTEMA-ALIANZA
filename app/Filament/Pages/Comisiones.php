@@ -10,7 +10,6 @@ use App\Domain\Comisiones\PeriodoComision;
 use App\Domain\Comisiones\ReabrirPeriodoComision;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Reportes\AlcanceReporte;
-use App\Enums\FrecuenciaComision;
 use App\Enums\Rol;
 use App\Exports\ComisionesExcel;
 use App\Filament\Resources\ComisionGrupos\ComisionGrupoResource;
@@ -19,18 +18,14 @@ use App\Filament\Support\VistaImpresion;
 use App\Models\Bodega;
 use App\Models\ComisionGrupo;
 use App\Models\ComisionPeriodo;
-use App\Models\Configuracion;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Size;
@@ -40,16 +35,16 @@ use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
- * Comisiones del periodo (quincena o mes): por vendedor y por grupo, la
- * venta neta facturada (sin ISV), el escalón que alcanzó, cuánto le falta
- * para el siguiente y lo que gana. La meta es del mes: en la segunda
- * quincena se suma la primera y se paga lo del mes menos el adelanto.
+ * Comisiones del mes: por vendedor y por grupo, la venta neta facturada
+ * (sin ISV), el escalón que alcanzó, cuánto le falta para el siguiente y lo
+ * que gana. Se paga cada mes (Configuracion::comision_frecuencia, mensual
+ * desde el 2026-12-10); la cuenta por quincena sigue en el dominio para los
+ * cierres de antes.
  *
- * Abierto, se calcula al momento. Administración lo cierra (paga): la
- * quincena su último día o después; el mes, desde el 1 del siguiente (se
- * paga del 1 al 5, ya con las devoluciones). Desde ahí ya no cambia. Si se
- * cerró por error, se reabre el último. Sale en Excel y en PDF (una hoja
- * por vendedor, con sus facturas y las firmas) para pagar.
+ * Abierto, se calcula al momento. Administración lo cierra (paga) desde el
+ * 1 del mes siguiente (se paga del 1 al 5, ya con las devoluciones). Desde
+ * ahí ya no cambia. Si se cerró por error, se reabre el último. Sale en
+ * Excel y en PDF (una hoja por vendedor, con sus facturas y las firmas).
  *
  * Administración ve todas las bodegas o una; el encargado, sus vendedores.
  * El filtro de vendedor deja solo el suyo (pantalla, Excel y PDF).
@@ -202,49 +197,6 @@ class Comisiones extends Page
 
                     Notification::make()->title('Periodo reabierto')->success()->send();
                 }),
-            Action::make('frecuencia')
-                ->label('Periodo de pago')
-                ->icon(Heroicon::OutlinedCalendarDays)
-                ->color('gray')
-                ->visible(fn (): bool => Acceso::puede('Configurar:Comisiones'))
-                ->modalHeading('Cada cuánto se pagan las comisiones')
-                ->modalDescription('Las metas (escalones) son del mes. Mensual: se cierra y se paga del 1 al 5 del mes siguiente, ya con las devoluciones. Con quincenal, la primera quincena se paga como adelanto con lo que lleva y a fin de mes se completa con el escalón de todo el mes. Lo ya cerrado no cambia.')
-                ->fillForm(fn (): array => [
-                    'comision_frecuencia' => Configuracion::actual()->comision_frecuencia->value,
-                    'comision_corte'      => Configuracion::actual()->comision_corte,
-                ])
-                ->schema([
-                    Radio::make('comision_frecuencia')
-                        ->label('Se paga')
-                        ->options(FrecuenciaComision::class)
-                        ->required()
-                        ->live(),
-                    TextInput::make('comision_corte')
-                        ->label('La primera quincena va del 1 al día')
-                        ->numeric()
-                        ->integer()
-                        ->minValue(PeriodoComision::CORTE_MINIMO)
-                        ->maxValue(PeriodoComision::CORTE_MAXIMO)
-                        ->required()
-                        ->helperText(fn (Get $get): string => is_numeric($get('comision_corte'))
-                            ? 'Del 1 al '.(int) $get('comision_corte').' y del '.((int) $get('comision_corte') + 1).' a fin de mes.'
-                            : 'Ej. 14: del 1 al 14 (se paga el 15) y del 15 a fin de mes.')
-                        ->live(onBlur: true)
-                        ->visible(fn (Get $get): bool => self::frecuencia($get('comision_frecuencia')) === FrecuenciaComision::Quincenal),
-                ])
-                ->action(function (array $data): void {
-                    $frecuencia = self::frecuencia($data['comision_frecuencia'] ?? null);
-                    $corte = is_numeric($data['comision_corte'] ?? null) ? (int) $data['comision_corte'] : Configuracion::actual()->comision_corte;
-
-                    Configuracion::actual()->update([
-                        'comision_frecuencia' => $frecuencia,
-                        'comision_corte'      => max(PeriodoComision::CORTE_MINIMO, min(PeriodoComision::CORTE_MAXIMO, $corte)),
-                    ]);
-
-                    $this->filtros['periodo'] = PeriodoComision::actual()->clave();
-
-                    Notification::make()->title('Periodo de pago guardado')->success()->send();
-                }),
         ];
     }
 
@@ -394,22 +346,26 @@ class Comisiones extends Page
             $periodos[$periodo->clave()] = $periodo;
         }
 
-        foreach (ComisionPeriodo::query()->orderByDesc('desde')->limit(36)->get() as $cierre) {
+        // Solo los cierres de la frecuencia de ahora (mensual): los de quincena de antes no se listan.
+        foreach (ComisionPeriodo::query()->where('frecuencia', $hoy->frecuencia->value)->orderByDesc('desde')->limit(36)->get() as $cierre) {
             $periodo = $cierre->periodo();
             $periodos[$periodo->clave()] = $periodo;
         }
 
         uasort($periodos, fn (PeriodoComision $a, PeriodoComision $b): int => $b->desde <=> $a->desde);
-        $cerrados = ComisionPeriodo::query()->get(['desde', 'hasta'])
+        $cierres = ComisionPeriodo::query()->get(['desde', 'hasta']);
+        $cerrados = $cierres
             ->mapWithKeys(fn (ComisionPeriodo $c): array => [$c->desde->format('Y-m-d').'_'.$c->hasta->format('Y-m-d') => true])
             ->all();
 
-        return array_map(function (PeriodoComision $periodo) use ($hoy, $cerrados): string {
+        return array_map(function (PeriodoComision $periodo) use ($hoy, $cerrados, $cierres): string {
             $estado = match (true) {
                 isset($cerrados[$periodo->clave()]) => 'cerrado',
-                $periodo->clave() === $hoy->clave() => 'en curso',
-                $periodo->desde->gt($hoy->desde)    => 'por venir',
-                default                             => 'por cerrar',
+                // Un mes que se pagó por quincena antes de pasar a mensual.
+                $cierres->contains(fn (ComisionPeriodo $c): bool => $c->desde->lte($periodo->hasta) && $c->hasta->gte($periodo->desde)) => 'con quincenas cerradas',
+                $periodo->clave() === $hoy->clave()                                                                                     => 'en curso',
+                $periodo->desde->gt($hoy->desde)                                                                                        => 'por venir',
+                default                                                                                                                 => 'por cerrar',
             };
 
             return $periodo->texto().' · '.$estado;
@@ -445,14 +401,5 @@ class Comisiones extends Page
     private function periodoCompleto(): ComisionesDelPeriodo
     {
         return new ComisionesDelPeriodo($this->periodo());
-    }
-
-    private static function frecuencia(mixed $valor): FrecuenciaComision
-    {
-        if ($valor instanceof FrecuenciaComision) {
-            return $valor;
-        }
-
-        return FrecuenciaComision::tryFrom(is_string($valor) ? $valor : '') ?? FrecuenciaComision::Quincenal;
     }
 }

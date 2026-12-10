@@ -46,7 +46,7 @@ beforeEach(function (): void {
     (new FacturacionPruebaSeeder)->run();
 });
 
-test('del 1 al 19: inventario inicial, compras, pedidos validados e impresos, comisiones cerradas y los de hoy pendientes', function (): void {
+test('del 1 al 19: inventario inicial, compras, pedidos validados e impresos, el mes de comisiones abierto y los de hoy pendientes', function (): void {
     $this->travelTo('2026-09-19 12:00:00');
 
     app(LimpiarMovimientos::class)->ejecutar();
@@ -73,8 +73,8 @@ test('del 1 al 19: inventario inicial, compras, pedidos validados e impresos, co
         // El inventario cuadra y nunca queda en negativo.
         ->and(Existencia::query()->where('cantidad', '<', 0)->exists())->toBeFalse()
         ->and((int) $kardex->n)->toBe(0)
-        // La 1.ª quincena se cerró (el 16: el 15 es feriado); la 2.ª sigue abierta.
-        ->and(ComisionPeriodo::query()->count())->toBe(1)
+        // Las comisiones se pagan cada mes: septiembre sigue abierto (se cierra del 1 al 5 de octubre).
+        ->and(ComisionPeriodo::query()->count())->toBe(0)
         ->and(HistorialDemo::resumen(CarbonImmutable::parse('2026-09-01'), CarbonImmutable::parse('2026-09-19'))[0]['venta'])->toBeGreaterThan(0.0);
 });
 

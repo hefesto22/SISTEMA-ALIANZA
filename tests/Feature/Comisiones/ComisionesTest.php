@@ -66,6 +66,8 @@ beforeEach(function (): void {
     Filament::setCurrentPanel('admin');
     $this->travelTo(CarbonImmutable::parse('2026-11-10 09:00:00'));
     facturacionLista();
+    // El sistema paga mensual (de fábrica); aquí se prueba también la cuenta por quincena.
+    Configuracion::actual()->update(['comision_frecuencia' => FrecuenciaComision::Quincenal]);
 
     $this->copan = Bodega::factory()->create(['codigo' => 'COP', 'nombre' => 'BODEGA COPÁN']);
     $this->ocote = Bodega::factory()->create(['codigo' => 'OCO', 'nombre' => 'BODEGA OCOTEPEQUE']);
@@ -591,6 +593,13 @@ test('mensual: se cierra desde el 1 del mes siguiente para pagar del 1 al 5, ya 
         ->and(quincena('2026-11-01')->sePuedeCerrar(CarbonImmutable::parse('2026-11-14')))->toBeTrue()
         ->and(quincena('2026-11-01')->cuandoSePaga())->toBe('el 15/11/2026')
         ->and(quincena('2026-11-20')->cuandoSePaga())->toBe('del 1 al 5 de diciembre de 2026');
+
+    // Pagando mensual, el periodo solo ofrece meses: no los cierres por quincena de antes.
+    app(CerrarPeriodoComision::class)->ejecutar(quincena('2026-10-01'), $this->admin);
+    Configuracion::actual()->update(['comision_frecuencia' => FrecuenciaComision::Mensual]);
+
+    expect(array_slice(Comisiones::periodos(), 0, 2))->toBe(['2026-11-01_2026-11-30' => 'Noviembre de 2026 · en curso', '2026-10-01_2026-10-31' => 'Octubre de 2026 · con quincenas cerradas'])
+        ->and(Comisiones::periodos())->not->toHaveKey('2026-10-01_2026-10-14');
 
     $this->travelTo(CarbonImmutable::parse('2026-11-30 17:00:00'));
 

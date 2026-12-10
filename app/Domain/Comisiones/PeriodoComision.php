@@ -11,9 +11,10 @@ use Carbon\CarbonImmutable;
 /**
  * Un periodo de pago de comisiones: una quincena o un mes.
  *
- * Quincenal con corte 14: del 1 al 14 (se paga el 15) y del 15 a fin de
- * mes. Mensual: el mes completo. La frecuencia y el corte se configuran en
- * Comisiones → Periodo de pago.
+ * Mensual: el mes completo, se paga del 1 al 5 del siguiente (así se paga
+ * desde el 2026-12-10). Quincenal con corte 14: del 1 al 14 (se paga el 15)
+ * y del 15 a fin de mes; queda para los cierres de antes. La frecuencia es
+ * Configuracion::comision_frecuencia.
  */
 final class PeriodoComision
 {

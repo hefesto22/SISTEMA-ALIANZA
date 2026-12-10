@@ -23,7 +23,9 @@ use Illuminate\Support\Facades\Cache;
  * - notas_credito: encendido (de fábrica), una devolución con crédito emite
  *   su nota de crédito (CAI tipo 07); apagado, queda como crédito interno.
  * - comision_frecuencia y comision_corte: cada cuánto se pagan las
- *   comisiones; con quincenal, la primera quincena va del 1 al día de corte.
+ *   comisiones. Mensual (desde el 2026-12-10, del 1 al 5 del mes siguiente);
+ *   quincenal queda en el dominio para los cierres de antes (la primera
+ *   quincena iba del 1 al día de corte).
  *
  * @property int $id
  * @property MetodoCosto $metodo_costo
@@ -39,9 +41,10 @@ class Configuracion extends Model
 {
     /**
      * Va con versión: lo que quedó en caché antes de agregar columnas (con una
-     * migración) no las trae. Súbale el número al agregar una columna.
+     * migración) no las trae. Súbale el número al agregar una columna o al
+     * cambiar un valor con una migración (v4: comisiones mensuales).
      */
-    public const CACHE = 'configuracion:v3';
+    public const CACHE = 'configuracion:v4';
 
     protected $table = 'configuracion';
 
@@ -78,7 +81,7 @@ class Configuracion extends Model
             'precio_al_despachar'   => PrecioAlDespachar::Despacho,
             'controlar_existencias' => false,
             'notas_credito'         => true,
-            'comision_frecuencia'   => FrecuenciaComision::Quincenal,
+            'comision_frecuencia'   => FrecuenciaComision::Mensual,
             'comision_corte'        => 14,
         ]));
 

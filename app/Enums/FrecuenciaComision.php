@@ -8,7 +8,8 @@ use Filament\Support\Contracts\HasDescription;
 use Filament\Support\Contracts\HasLabel;
 
 /**
- * Cada cuánto se calculan y se pagan las comisiones (Comisiones → Periodo de pago).
+ * Cada cuánto se calculan y se pagan las comisiones (Configuracion::comision_frecuencia).
+ * Se paga mensual desde el 2026-12-10; quincenal queda para los cierres de antes.
  */
 enum FrecuenciaComision: string implements HasDescription, HasLabel
 {
