@@ -12,12 +12,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Grupo de comisión ("LIMPIEZA"): junta categorías de cualquier proveedor
- * y tiene la escala de comisión para todas las bodegas (escalones con
- * "desde" y %). Cada bodega puede poner sus montos (ComisionEscalaBodega) y
- * un vendedor puede tener los suyos (ComisionMeta).
+ * Grupo de comisión ("LIMPIEZA") con la escala de comisión para todas las
+ * bodegas (escalones con "desde" y %). Cada bodega escoge qué productos van
+ * en él (ComisionGrupoProducto, desde el 2026-12-10; antes juntaba
+ * categorías para todas) y puede poner sus montos (ComisionEscalaBodega); un
+ * vendedor puede tener los suyos (ComisionMeta).
  *
- * Desactivado deja de pagar comisión (lo vendido de sus categorías cuenta
+ * Desactivado deja de pagar comisión (lo vendido de sus productos cuenta
  * como venta sin comisión). Si ya se pagó alguna vez no se borra.
  *
  * @property int $id
@@ -59,11 +60,13 @@ class ComisionGrupo extends Model
     }
 
     /**
-     * @return HasMany<Categoria, $this>
+     * Sus productos en cada bodega (un renglón por bodega y producto).
+     *
+     * @return HasMany<ComisionGrupoProducto, $this>
      */
-    public function categorias(): HasMany
+    public function productos(): HasMany
     {
-        return $this->hasMany(Categoria::class);
+        return $this->hasMany(ComisionGrupoProducto::class);
     }
 
     /**

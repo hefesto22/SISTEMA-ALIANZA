@@ -131,7 +131,7 @@ final class KpisVentas
     public function grupos(): array
     {
         $filas = $this->consultar('SELECT COALESCE(g.nombre, \'SIN GRUPO\') AS nombre, g.id IS NULL AS sin, SUM(l.neta) AS venta, COUNT(DISTINCT l.cliente_id) AS clientes'
-            .' FROM l JOIN productos p ON p.id = l.producto_id LEFT JOIN categorias c ON c.id = p.categoria_id LEFT JOIN comision_grupos g ON g.id = c.comision_grupo_id'
+            .' FROM l LEFT JOIN comision_grupo_productos gp ON gp.producto_id = l.producto_id AND gp.bodega_id = l.bodega_id LEFT JOIN comision_grupos g ON g.id = gp.comision_grupo_id'
             .' GROUP BY g.id, g.nombre ORDER BY sin, venta DESC, nombre');
 
         $total = $this->resumen()['venta'];
@@ -282,7 +282,7 @@ final class KpisVentas
 
         $cte = <<<SQL
             WITH l AS (
-                SELECT fa.id AS factura_id, p.vendedor_id, p.cliente_id, fa.fecha_emision, i.producto_id,
+                SELECT fa.id AS factura_id, fa.bodega_id, p.vendedor_id, p.cliente_id, fa.fecha_emision, i.producto_id,
                     i.subtotal - i.descuento AS neta,
                     COALESCE(i.cantidad_despachada, i.cantidad) * GREATEST(i.contenido, 1) AS unidades
                 FROM facturas fa

@@ -6,13 +6,15 @@ namespace App\Filament\Resources\ComisionGrupos;
 
 use App\Domain\Comisiones\GuardarEscalaBodega;
 use App\Domain\Comisiones\GuardarGrupoComision;
+use App\Domain\Comisiones\GuardarProductosDelGrupo;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Filament\Resources\ComisionGrupos\Pages\ManageComisionGrupos;
 use App\Filament\Support\Acceso;
 use App\Models\Bodega;
-use App\Models\Categoria;
 use App\Models\ComisionEscalaBodega;
 use App\Models\ComisionGrupo;
+use App\Models\ComisionGrupoProducto;
+use App\Models\Producto;
 use App\Support\Texto;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -22,6 +24,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
@@ -32,25 +35,35 @@ use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\ViewColumn;
+use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Enums\FiltersLayout;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Str;
 
 /**
- * Grupos de comisión: "LIMPIEZA" junta categorías de varios proveedores y
- * tiene su escala (0.5% desde 0, 1% desde 80,000, 2% desde 100,000). Lo
- * que no está en un grupo no paga comisión.
+ * Grupos de comisión: "LIMPIEZA" tiene su escala (0.5% desde 0, 1% desde
+ * 80,000, 2% desde 100,000) y sus productos. Lo que no está en un grupo no
+ * paga comisión.
  *
- * Los grupos son de todas las bodegas. Administración los arma; cada bodega
- * puede poner sus propios montos ("Por bodega": el encargado, solo los de la
- * suya) y si no, usa la escala del grupo. Las metas propias de un vendedor
- * se ponen en Metas por vendedor.
+ * Los grupos y su escala son de todas las bodegas; administración los arma.
+ * Los productos de cada grupo los escoge cada bodega (2026-12-10: no todas
+ * trabajan igual), con el botón "Productos": un producto va en un solo grupo
+ * de la bodega. Administración escoge arriba la bodega que ve; el encargado
+ * ve y arma solo la suya. Cada bodega también puede poner sus propios montos
+ * ("Por bodega" / "Mi bodega") y si no, usa la escala del grupo. Las metas
+ * propias de un vendedor se ponen en Metas por vendedor.
  *
  * @extends \Filament\Resources\Resource<ComisionGrupo>
  */
 class ComisionGrupoResource extends Resource
 {
+    /** El campo de la lista de productos en "Productos". */
+    private const PRODUCTOS = 'productos';
+
     protected static ?string $model = ComisionGrupo::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleGroup;
@@ -86,19 +99,11 @@ class ComisionGrupoResource extends Resource
                     ->label('Paga comisión')
                     ->default(true)
                     ->inline(false)
-                    ->helperText('Apagado, lo que se vende de sus categorías no paga comisión.'),
+                    ->helperText('Apagado, lo que se vende de sus productos no paga comisión.'),
                 TextInput::make('descripcion')
                     ->label('Descripción')
                     ->placeholder('Opcional')
                     ->maxLength(255)
-                    ->columnSpanFull(),
-                Select::make('categorias')
-                    ->label('Categorías que entran')
-                    ->options(fn (?ComisionGrupo $record): array => self::opcionesCategorias($record))
-                    ->multiple()
-                    ->searchable()
-                    ->placeholder('Buscar categoría…')
-                    ->helperText('De cualquier proveedor. Una categoría va en un solo grupo: si escoge una que está en otro, se pasa a este.')
                     ->columnSpanFull(),
                 CampoEscalones::make()
                     ->label('Escala para todas las bodegas')
@@ -108,38 +113,59 @@ class ComisionGrupoResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return ComisionGrupo::query()->with(['categorias.proveedor', 'escalasBodega.bodega'])->withCount('metas');
+        return ComisionGrupo::query()->with(['escalasBodega.bodega'])->withCount('metas');
     }
 
     public static function table(Table $table): Table
     {
         return $table
-            // Una tarjeta por grupo: su escala en escalones, cómo va en cada bodega y sus categorías por proveedor.
+            // Una tarjeta por grupo: su escala en escalones, cómo va en cada bodega y sus productos en la bodega que se ve.
             ->columns([
                 Stack::make([
                     ViewColumn::make('tarjeta')
                         ->view('filament.comisiones.tarjeta-grupo')
+                        ->viewData(fn (HasTable $livewire): array => ['bodegaId' => self::bodegaId($livewire)])
                         ->state(fn (ComisionGrupo $record): string => $record->nombre)
-                        ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(fn (Builder $q): Builder => $q
+                        ->searchable(query: fn (Builder $query, string $search, HasTable $livewire): Builder => $query->where(fn (Builder $q): Builder => $q
                             ->where('nombre', 'ilike', '%'.$search.'%')
-                            ->orWhereHas('categorias', fn (Builder $c): Builder => $c->where('nombre', 'ilike', '%'.$search.'%')))),
+                            ->orWhereHas('productos', fn (Builder $gp): Builder => self::deLaBodega($gp, self::bodegaId($livewire))
+                                ->whereHas('producto', fn (Builder $p): Builder => $p->where(fn (Builder $w): Builder => $w
+                                    ->where('descripcion', 'ilike', '%'.$search.'%')
+                                    ->orWhere('codigo', 'ilike', '%'.$search.'%')))))),
                 ]),
             ])
             ->contentGrid(['md' => 2, '2xl' => 3])
             ->extraAttributes(['class' => 'grupos-tarjetas'])
-            ->searchPlaceholder('Grupo o categoría')
-            // Primero los que pagan; luego los que no tienen categorías y al final los apagados.
-            ->defaultSort(fn (Builder $query): Builder => $query
-                ->orderByDesc('activo')
-                ->orderByRaw('NOT EXISTS (SELECT 1 FROM categorias WHERE categorias.comision_grupo_id = comision_grupos.id)')
-                ->orderBy('nombre'))
+            ->searchPlaceholder('Grupo, código o producto')
+            // Primero los que pagan; luego los que no tienen productos en la bodega y al final los apagados.
+            ->defaultSort(function (Builder $query, HasTable $livewire): Builder {
+                $bodegaId = self::bodegaId($livewire);
+                $tiene = 'SELECT 1 FROM comision_grupo_productos gp WHERE gp.comision_grupo_id = comision_grupos.id';
+
+                return $query
+                    ->orderByDesc('activo')
+                    ->orderByRaw($bodegaId === null ? "NOT EXISTS ({$tiene})" : "NOT EXISTS ({$tiene} AND gp.bodega_id = ?)", $bodegaId === null ? [] : [$bodegaId])
+                    ->orderBy('nombre');
+            })
             ->filters([
+                // La bodega que se ve (solo administración; el encargado ve la suya). No filtra los grupos: cambia sus productos.
+                SelectFilter::make('bodega')
+                    ->label('Bodega')
+                    ->options(fn (): array => Bodega::query()->where('activa', true)->orderBy('nombre')->pluck('nombre', 'id')->all())
+                    ->default(fn (): ?int => self::primeraBodega())
+                    ->selectablePlaceholder(false)
+                    ->query(fn (Builder $query): Builder => $query)
+                    ->indicateUsing(fn (): array => [])
+                    ->visible(fn (): bool => Acceso::veTodo()),
                 TernaryFilter::make('activo')
                     ->label('Paga comisión'),
             ])
+            ->filtersLayout(FiltersLayout::AboveContent)
+            ->deferFilters(false)
             ->emptyStateHeading('Sin grupos de comisión')
-            ->emptyStateDescription('Cree un grupo (ej. Limpieza), escoja sus categorías y ponga la escala: desde cuánto vende y qué % gana.')
+            ->emptyStateDescription('Cree un grupo (ej. Limpieza) con su escala: desde cuánto vende y qué % gana. Después escoja sus productos con «Productos».')
             ->recordActions([
+                self::accionProductos(),
                 self::accionBodega(),
                 EditAction::make()
                     ->button()
@@ -148,8 +174,7 @@ class ComisionGrupoResource extends Resource
                     ->modalWidth(Width::FourExtraLarge)
                     ->mutateRecordDataUsing(fn (array $data, ComisionGrupo $record): array => [
                         ...$data,
-                        'categorias' => $record->categorias->pluck('id')->all(),
-                        'escalones'  => $record->escala()->paraFormulario(),
+                        'escalones' => $record->escala()->paraFormulario(),
                     ])
                     ->using(fn (array $data, ComisionGrupo $record): ComisionGrupo => self::guardar($record, $data)),
                 DeleteAction::make()
@@ -179,6 +204,165 @@ class ComisionGrupoResource extends Resource
 
             throw new Halt;
         }
+    }
+
+    /**
+     * La bodega que se ve en Grupos de comisión: la del encargado; para
+     * administración, la escogida arriba (y si no, la primera).
+     */
+    public static function bodegaId(mixed $livewire = null): ?int
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario !== null && ! $usuario->veTodasLasBodegas()) {
+            return $usuario->bodega_id;
+        }
+
+        $escogida = $livewire instanceof HasTable ? ($livewire->getTableFilterState('bodega')['value'] ?? null) : null;
+
+        return is_numeric($escogida) ? (int) $escogida : self::primeraBodega();
+    }
+
+    public static function bodega(mixed $livewire = null): ?Bodega
+    {
+        $id = self::bodegaId($livewire);
+
+        return $id === null ? null : Bodega::query()->find($id);
+    }
+
+    private static function primeraBodega(): ?int
+    {
+        $id = Bodega::query()->where('activa', true)->orderBy('nombre')->value('id');
+
+        return is_numeric($id) ? (int) $id : null;
+    }
+
+    /**
+     * "Productos": los productos del grupo en la bodega que se ve. Se marcan
+     * en una lista con buscador, proveedor y vistas (todos, en este grupo,
+     * sin grupo, en otro grupo); el que está en otro grupo de la bodega sale
+     * apagado. Lo guarda GuardarProductosDelGrupo.
+     */
+    private static function accionProductos(): Action
+    {
+        return Action::make('productos')
+            ->label('Productos')
+            ->icon(Heroicon::OutlinedCube)
+            ->button()
+            ->visible(fn (): bool => Acceso::puede('EscalaBodega:ComisionGrupo') && (Acceso::veTodo() || Acceso::usuario()?->bodega_id !== null))
+            ->modalHeading(fn (ComisionGrupo $record, HasTable $livewire): string => 'Productos de '.$record->nombre.' · '.(self::bodega($livewire)->nombre ?? 'sin bodega'))
+            ->modalDescription('Marque los productos que pagan comisión en este grupo. Un producto va en un solo grupo de la bodega: el que ya está en otro sale apagado. Lo que no está en ningún grupo no paga comisión.')
+            ->modalWidth(Width::FiveExtraLarge)
+            ->modalSubmitActionLabel('Guardar')
+            ->fillForm(fn (ComisionGrupo $record, HasTable $livewire): array => [
+                self::PRODUCTOS => self::idsEnElGrupo($record, self::bodegaId($livewire)),
+            ])
+            ->schema(fn (ComisionGrupo $record, HasTable $livewire): array => [
+                self::campoProductos($record, self::bodega($livewire)),
+            ])
+            ->action(function (array $data, ComisionGrupo $record, HasTable $livewire): void {
+                $usuario = Acceso::usuario() ?? abort(403);
+                $bodega = self::bodega($livewire);
+
+                if ($bodega === null) {
+                    Notification::make()->title('Escoja la bodega')->danger()->send();
+
+                    throw new Halt;
+                }
+
+                try {
+                    $hecho = app(GuardarProductosDelGrupo::class)->ejecutar($record, $bodega, (array) ($data[self::PRODUCTOS] ?? []), $usuario);
+                } catch (ReglaNegocioException $e) {
+                    Notification::make()->title($e->getMessage())->danger()->send();
+
+                    throw new Halt;
+                }
+
+                $cambios = array_filter([
+                    $hecho['agregados'] > 0 ? '+'.$hecho['agregados'].($hecho['agregados'] === 1 ? ' nuevo' : ' nuevos') : '',
+                    $hecho['quitados'] > 0 ? '−'.$hecho['quitados'].($hecho['quitados'] === 1 ? ' se quitó' : ' se quitaron') : '',
+                ]);
+
+                Notification::make()
+                    ->title($record->nombre.': '.self::cuantosProductos($hecho['total']).' en '.$bodega->nombre)
+                    ->body($cambios === [] ? 'Sin cambios.' : implode(' · ', $cambios))
+                    ->success()
+                    ->send();
+            });
+    }
+
+    /**
+     * Los productos del grupo en la bodega.
+     *
+     * @return list<int>
+     */
+    private static function idsEnElGrupo(ComisionGrupo $grupo, ?int $bodegaId): array
+    {
+        if ($bodegaId === null) {
+            return [];
+        }
+
+        return array_values(array_map(intval(...), ComisionGrupoProducto::query()
+            ->where('comision_grupo_id', $grupo->id)
+            ->where('bodega_id', $bodegaId)
+            ->pluck('producto_id')
+            ->all()));
+    }
+
+    /**
+     * La lista para marcar (filament/comisiones/productos-del-grupo): los
+     * productos activos que se venden en la bodega, más los que ya están en
+     * un grupo de ella aunque ya no (para poder quitarlos), por proveedor y
+     * descripción, con el grupo de la bodega en que está cada uno.
+     */
+    private static function campoProductos(ComisionGrupo $grupo, ?Bodega $bodega): ViewField
+    {
+        $lista = [];
+        $proveedores = [];
+
+        if ($bodega !== null) {
+            /** @var array<int, int> $enGrupos producto => grupo */
+            $enGrupos = array_map(intval(...), ComisionGrupoProducto::query()->where('bodega_id', $bodega->id)->pluck('comision_grupo_id', 'producto_id')->all());
+            $nombres = ComisionGrupo::query()->pluck('nombre', 'id')->all();
+
+            $productos = Producto::query()->with(['proveedor', 'categoria'])->activos()->seVendeEn($bodega->id)->get();
+            $faltan = array_values(array_diff(array_keys($enGrupos), $productos->modelKeys()));
+
+            if ($faltan !== []) {
+                $productos = $productos->merge(Producto::query()->with(['proveedor', 'categoria'])->whereKey($faltan)->get());
+            }
+
+            foreach ($productos as $producto) {
+                $proveedor = $producto->proveedor->etiqueta();
+                $grupoId = $enGrupos[$producto->id] ?? null;
+                $otro = $grupoId !== null && $grupoId !== $grupo->id ? $nombres[$grupoId] ?? null : null;
+
+                $lista[] = [
+                    'id'          => $producto->id,
+                    'codigo'      => $producto->codigo,
+                    'descripcion' => $producto->descripcion,
+                    'proveedor'   => $proveedor,
+                    'categoria'   => $producto->categoria->nombre,
+                    'otro'        => is_string($otro) ? $otro : null,
+                    'buscar'      => Str::lower(Str::ascii($producto->codigo.' '.$producto->descripcion)),
+                ];
+                $proveedores[$proveedor] = true;
+            }
+
+            usort($lista, fn (array $a, array $b): int => [$a['proveedor'], $a['descripcion']] <=> [$b['proveedor'], $b['descripcion']]);
+            ksort($proveedores);
+        }
+
+        return ViewField::make(self::PRODUCTOS)
+            ->view('filament.comisiones.productos-del-grupo')
+            ->viewData([
+                'productos'   => $lista,
+                'proveedores' => array_keys($proveedores),
+                'antes'       => self::idsEnElGrupo($grupo, $bodega?->id),
+                'grupo'       => $grupo->nombre,
+                'bodega'      => $bodega->nombre ?? '',
+            ])
+            ->hiddenLabel();
     }
 
     /**
@@ -262,29 +446,33 @@ class ComisionGrupoResource extends Resource
      * Lo que muestra la tarjeta del grupo (resources/views/filament/comisiones/tarjeta-grupo.blade.php):
      *  - escalones: la escala para todas las bodegas, con la meta (el último).
      *  - bodegas: las que pusieron sus montos (el encargado, solo la suya).
-     *  - categorias: por proveedor, en orden.
-     *  - estado: paga, sin-categorias (prendido pero no paga nada) o apagado.
+     *  - productos: los primeros 3 del grupo en la bodega que se ve (cuantos: todos).
+     *  - estado: paga, sin-productos (prendido pero no paga nada en la bodega) o apagado.
      *
-     * @return array{estado: 'paga'|'sin-categorias'|'apagado', todas: bool, escalones: list<array{desde: float, porcentaje: float, meta: bool}>, bodegas: list<array{nombre: string, escala: string}>, categorias: array<string, list<string>>, cuantas: int, metas: int}
+     * @return array{estado: 'paga'|'sin-productos'|'apagado', todas: bool, escalones: list<array{desde: float, porcentaje: float, meta: bool}>, bodegas: list<array{nombre: string, escala: string}>, bodega: string, productos: list<string>, cuantos: int, metas: int}
      */
-    public static function tarjeta(ComisionGrupo $grupo): array
+    public static function tarjeta(ComisionGrupo $grupo, ?int $bodegaId): array
     {
         $usuario = Acceso::usuario();
         $todas = $usuario?->veTodasLasBodegas() ?? false;
         $escalones = $grupo->escala()->escalones;
         $ultimo = count($escalones) - 1;
 
-        $categorias = [];
-
-        foreach ($grupo->categorias->sortBy(fn (Categoria $c): string => $c->proveedor->etiqueta().' '.$c->nombre) as $categoria) {
-            $categorias[$categoria->proveedor->etiqueta()][] = $categoria->nombre;
-        }
+        $delGrupo = self::deLaBodega(ComisionGrupoProducto::query()->where('comision_grupo_id', $grupo->id), $bodegaId);
+        $cuantos = $delGrupo->count();
+        $primeros = $cuantos === 0 ? [] : Producto::query()
+            ->whereIn('id', $delGrupo->select('producto_id'))
+            ->orderBy('descripcion')
+            ->limit(3)
+            ->pluck('descripcion')
+            ->all();
+        $bodega = $bodegaId === null ? null : Bodega::query()->whereKey($bodegaId)->value('nombre');
 
         return [
             'estado' => match (true) {
-                ! $grupo->activo              => 'apagado',
-                $grupo->categorias->isEmpty() => 'sin-categorias',
-                default                       => 'paga',
+                ! $grupo->activo => 'apagado',
+                $cuantos === 0   => 'sin-productos',
+                default          => 'paga',
             },
             'todas'     => $todas,
             'escalones' => array_map(fn (array $e, int $i): array => [...$e, 'meta' => $i === $ultimo && $e['desde'] > 0], $escalones, array_keys($escalones)),
@@ -293,48 +481,78 @@ class ComisionGrupoResource extends Resource
                 ->sortBy(fn (ComisionEscalaBodega $e): string => $e->bodega->nombre)
                 ->map(fn (ComisionEscalaBodega $e): array => ['nombre' => $e->bodega->nombre, 'escala' => $e->escala()->texto()])
                 ->all()),
-            'categorias' => $categorias,
-            'cuantas'    => $grupo->categorias->count(),
-            'metas'      => (int) $grupo->getAttribute('metas_count'),
+            'bodega'    => is_string($bodega) ? $bodega : '',
+            'productos' => array_values(array_map(strval(...), $primeros)),
+            'cuantos'   => $cuantos,
+            'metas'     => (int) $grupo->getAttribute('metas_count'),
         ];
     }
 
     /**
-     * La línea de arriba de Grupos de comisión: cuántos grupos pagan, cuántos
-     * no (sin categorías o apagados) y cuántas categorías no están en ningún
-     * grupo (lo que se vende de ellas no paga comisión).
+     * La línea de arriba de Grupos de comisión, en la bodega que se ve:
+     * cuántos grupos pagan, cuántos no (sin productos o apagados) y cuántos
+     * productos que se venden ahí no están en ningún grupo (no pagan comisión).
      */
-    public static function resumen(): string
+    public static function resumen(?int $bodegaId): string
     {
-        $grupos = ComisionGrupo::query()->withCount('categorias')->get();
-        $conCategorias = fn (ComisionGrupo $g): bool => (int) $g->getAttribute('categorias_count') > 0;
+        $grupos = ComisionGrupo::query()
+            ->withCount(['productos' => fn (Builder $q): Builder => self::deLaBodega($q, $bodegaId)])
+            ->get();
+        $conProductos = fn (ComisionGrupo $g): bool => (int) $g->getAttribute('productos_count') > 0;
         $partes = [
-            self::cuantos($grupos->filter(fn (ComisionGrupo $g): bool => $g->activo && $conCategorias($g))->count(), 'paga comisión', 'pagan comisión'),
-            self::cuantos($grupos->filter(fn (ComisionGrupo $g): bool => $g->activo && ! $conCategorias($g))->count(), 'sin categorías (no paga)', 'sin categorías (no pagan)'),
+            self::cuantos($grupos->filter(fn (ComisionGrupo $g): bool => $g->activo && $conProductos($g))->count(), 'paga comisión', 'pagan comisión'),
+            self::cuantos($grupos->filter(fn (ComisionGrupo $g): bool => $g->activo && ! $conProductos($g))->count(), 'sin productos (no paga)', 'sin productos (no pagan)'),
             self::cuantos($grupos->where('activo', false)->count(), 'apagado', 'apagados'),
-            self::cuantos(self::categoriasSinGrupo()->count(), 'categoría en ningún grupo (no paga)', 'categorías en ningún grupo (no pagan)'),
+            self::cuantos(self::productosSinGrupo($bodegaId)->count(), 'producto en ningún grupo (no paga)', 'productos en ningún grupo (no pagan)'),
         ];
+        $bodega = $bodegaId === null ? null : Bodega::query()->whereKey($bodegaId)->value('nombre');
+        $texto = implode(' · ', array_filter($partes)) ?: 'Sin grupos todavía.';
 
-        return implode(' · ', array_filter($partes)) ?: 'Sin grupos todavía.';
+        return is_string($bodega) ? $bodega.': '.$texto : $texto;
     }
 
     /**
-     * Las categorías con productos activos que no están en ningún grupo, con
-     * su proveedor y cuántos productos tienen: lo que se vende de ellas no
-     * paga comisión.
+     * Los productos activos que se venden en la bodega y no están en ningún
+     * grupo de ella: lo que se vende de ellos ahí no paga comisión.
      *
-     * @return Collection<int, Categoria>
+     * @return Builder<Producto>
      */
-    public static function categoriasSinGrupo(): Collection
+    public static function productosSinGrupo(?int $bodegaId): Builder
     {
-        return Categoria::query()
-            ->with('proveedor')
-            ->whereNull('comision_grupo_id')
-            ->whereHas('productos', fn (Builder $q): Builder => $q->where('activo', true))
-            ->withCount(['productos' => fn (Builder $q): Builder => $q->where('activo', true)])
-            ->get()
-            ->sortBy(fn (Categoria $c): string => $c->etiqueta())
-            ->values();
+        return Producto::query()
+            ->activos()
+            ->seVendeEn($bodegaId)
+            ->whereNotExists(function (QueryBuilder $q) use ($bodegaId): void {
+                $q->selectRaw('1')
+                    ->from('comision_grupo_productos')
+                    ->whereColumn('comision_grupo_productos.producto_id', 'productos.id');
+
+                if ($bodegaId !== null) {
+                    $q->where('comision_grupo_productos.bodega_id', $bodegaId);
+                }
+            });
+    }
+
+    /**
+     * "18 productos"; "1 producto".
+     */
+    public static function cuantosProductos(int $n): string
+    {
+        return $n === 1 ? '1 producto' : number_format($n).' productos';
+    }
+
+    /**
+     * Solo los de la bodega (sin bodega, todos).
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param Builder<TModel> $query
+     *
+     * @return Builder<TModel>
+     */
+    private static function deLaBodega(Builder $query, ?int $bodegaId): Builder
+    {
+        return $bodegaId === null ? $query : $query->where('bodega_id', $bodegaId);
     }
 
     /**
@@ -347,22 +565,5 @@ class ComisionGrupoResource extends Resource
             1       => "1 {$uno}",
             default => "{$n} {$varios}",
         };
-    }
-
-    /**
-     * "MERHONSA · DETERGENTES" (y a qué grupo pertenece si es de otro).
-     *
-     * @return array<int, string>
-     */
-    private static function opcionesCategorias(?ComisionGrupo $record): array
-    {
-        return Categoria::query()
-            ->with(['proveedor', 'comisionGrupo'])
-            ->get()
-            ->sortBy(fn (Categoria $c): string => $c->etiqueta())
-            ->mapWithKeys(fn (Categoria $c): array => [
-                $c->id => $c->etiqueta().($c->comisionGrupo !== null && $c->comision_grupo_id !== $record?->id ? ' (hoy en '.$c->comisionGrupo->nombre.')' : ''),
-            ])
-            ->all();
     }
 }

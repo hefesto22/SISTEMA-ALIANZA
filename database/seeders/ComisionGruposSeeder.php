@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Domain\Comisiones\Escala;
+use App\Domain\Comisiones\GuardarProductosDelGrupo;
+use App\Models\Bodega;
 use App\Models\Categoria;
 use App\Models\ComisionGrupo;
+use App\Models\ComisionGrupoProducto;
+use App\Models\Producto;
 use App\Models\Proveedor;
 use App\Support\Texto;
 use Illuminate\Database\Seeder;
@@ -28,9 +32,14 @@ use Illuminate\Support\Facades\DB;
  * Esta es la escala de todas las bodegas. Cada bodega pone sus montos en
  * Grupos de comisión → "Por bodega" (o "Mi bodega", el encargado).
  *
+ * Los grupos llevan productos por bodega (2026-12-10): las categorías de
+ * aquí solo dicen con qué productos se arranca. Se meten los de esas
+ * categorías en cada bodega donde se venden.
+ *
  * Solo CREA lo que falta: un grupo que ya existe (por nombre) conserva su
- * escala y lo que ya tiene, y una categoría que ya está en un grupo no se
- * mueve. Se puede correr otra vez sin pisar lo que se cambió en el panel.
+ * escala y lo que ya tiene, y un producto que ya está en un grupo de la
+ * bodega no se mueve. Se puede correr otra vez sin pisar lo que se cambió en
+ * el panel.
  *
  *   php artisan db:seed --class=ComisionGruposSeeder
  */
@@ -94,14 +103,15 @@ class ComisionGruposSeeder extends Seeder
     public function run(): void
     {
         DB::transaction(function (): void {
+            $bodegas = array_map(intval(...), Bodega::query()->pluck('id')->all());
+
             foreach ($this->grupos() as $nombre => [$descripcion, $escalones, $porProveedor]) {
                 $grupo = ComisionGrupo::query()->firstOrCreate(
                     ['nombre' => Texto::mayusculas($nombre)],
                     ['descripcion' => $descripcion, 'escalones' => Escala::de($escalones)->paraGuardar(), 'activo' => true],
                 );
 
-                $puestas = 0;
-                $enOtro = [];
+                $puestos = 0;
                 $faltan = [];
 
                 foreach ($porProveedor as $codigo => $categorias) {
@@ -121,21 +131,24 @@ class ComisionGruposSeeder extends Seeder
 
                         if (! $categoria instanceof Categoria) {
                             $faltan[] = $nombreCategoria;
-                        } elseif ($categoria->comision_grupo_id === null) {
-                            $categoria->update(['comision_grupo_id' => $grupo->id]);
-                            $puestas++;
-                        } elseif ($categoria->comision_grupo_id !== $grupo->id) {
-                            $enOtro[] = $categoria->etiqueta();
+
+                            continue;
+                        }
+
+                        foreach ($bodegas as $bodegaId) {
+                            $ids = array_values(array_map(intval(...), Producto::query()
+                                ->where('categoria_id', $categoria->id)
+                                ->seVendeEn($bodegaId)
+                                ->pluck('id')
+                                ->all()));
+
+                            $puestos += GuardarProductosDelGrupo::agregarLibres($grupo, $bodegaId, $ids);
                         }
                     }
                 }
 
-                $total = $grupo->categorias()->count();
-                $this->command?->info("✓ {$grupo->nombre}: {$grupo->escala()->texto()} · {$total} categorías".($puestas > 0 ? " ({$puestas} nuevas)" : ''));
-
-                if ($enOtro !== []) {
-                    $this->command?->warn('  Ya estaban en otro grupo, no se movieron: '.implode(', ', $enOtro));
-                }
+                $total = ComisionGrupoProducto::query()->where('comision_grupo_id', $grupo->id)->distinct()->count('producto_id');
+                $this->command?->info("✓ {$grupo->nombre}: {$grupo->escala()->texto()} · {$total} productos".($puestos > 0 ? " ({$puestos} nuevos entre todas las bodegas)" : ''));
 
                 if ($faltan !== []) {
                     $this->command?->warn('  No se encontraron: '.implode(', ', $faltan));

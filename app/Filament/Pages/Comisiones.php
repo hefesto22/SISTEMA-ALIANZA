@@ -369,7 +369,7 @@ class Comisiones extends Page
      */
     public static function columnas(array $vendedores): array
     {
-        $conProductos = array_map(intval(...), ComisionGrupo::query()->has('categorias')->pluck('id')->all());
+        $conProductos = array_map(intval(...), ComisionGrupo::query()->has('productos')->pluck('id')->all());
         $nombres = [];
         $escalas = [];
         $propias = [];

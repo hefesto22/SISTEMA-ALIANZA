@@ -275,9 +275,8 @@ final class ComisionesDelPeriodo
             FROM facturas fa
             JOIN pedidos p ON p.id = fa.pedido_id
             JOIN pedido_items i ON i.pedido_id = fa.pedido_id
-            JOIN productos pr ON pr.id = i.producto_id
-            LEFT JOIN categorias c ON c.id = pr.categoria_id
-            LEFT JOIN comision_grupos g ON g.id = c.comision_grupo_id
+            LEFT JOIN comision_grupo_productos gp ON gp.producto_id = i.producto_id AND gp.bodega_id = fa.bodega_id
+            LEFT JOIN comision_grupos g ON g.id = gp.comision_grupo_id
             WHERE fa.estado = ?
                 AND NOT p.en_bodega
                 AND fa.fecha_emision < ?
@@ -338,9 +337,8 @@ final class ComisionesDelPeriodo
             JOIN devolucion_items di ON di.devolucion_id = d.id
             JOIN pedidos p ON p.id = d.pedido_id
             JOIN facturas fa ON fa.id = d.factura_id
-            JOIN productos pr ON pr.id = di.producto_id
-            LEFT JOIN categorias c ON c.id = pr.categoria_id
-            LEFT JOIN comision_grupos g ON g.id = c.comision_grupo_id
+            LEFT JOIN comision_grupo_productos gp ON gp.producto_id = di.producto_id AND gp.bodega_id = fa.bodega_id
+            LEFT JOIN comision_grupos g ON g.id = gp.comision_grupo_id
             WHERE d.tipo = ? AND fa.estado = ? AND NOT p.en_bodega
                 AND NOT EXISTS (SELECT 1 FROM comision_facturas x WHERE x.devolucion_id = d.id){$alcance}
             GROUP BY 1, 2, 3, 4, 5

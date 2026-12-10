@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Domain\Comisiones\CerrarPeriodoComision;
 use App\Domain\Comisiones\ComisionesDelPeriodo;
 use App\Domain\Comisiones\Escala;
+use App\Domain\Comisiones\FilaComision;
 use App\Domain\Comisiones\GuardarEscalaBodega;
 use App\Domain\Comisiones\GuardarGrupoComision;
 use App\Domain\Comisiones\GuardarMetaComision;
+use App\Domain\Comisiones\GuardarProductosDelGrupo;
 use App\Domain\Comisiones\PeriodoComision;
 use App\Domain\Comisiones\ReabrirPeriodoComision;
 use App\Domain\Comisiones\ResumenVendedor;
@@ -36,6 +38,7 @@ use App\Models\Categoria;
 use App\Models\Cliente;
 use App\Models\ComisionEscalaBodega;
 use App\Models\ComisionGrupo;
+use App\Models\ComisionGrupoProducto;
 use App\Models\ComisionLiquidacion;
 use App\Models\ComisionPeriodo;
 use App\Models\Configuracion;
@@ -45,6 +48,7 @@ use App\Models\Producto;
 use App\Models\Ruta;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
 use Livewire\Livewire;
@@ -60,8 +64,8 @@ use Maatwebsite\Excel\Facades\Excel;
  * siguiente para descontarlas); las de después del cierre, en el siguiente.
  *
  * LIMPIEZA: 0.5% desde 0, 1% desde 800, 2% desde 1,000 (montos chicos para
- * las cuentas). El jabón (LIMPIEZA, gravado) a L 100 sin ISV; el arroz
- * (sin grupo, exento) a L 50.
+ * las cuentas). El jabón (LIMPIEZA en las dos bodegas, gravado) a L 100 sin
+ * ISV; el arroz (sin grupo, exento) a L 50.
  */
 beforeEach(function (): void {
     Filament::setCurrentPanel('admin');
@@ -86,13 +90,15 @@ beforeEach(function (): void {
     $alimentos = Categoria::factory()->create(['nombre' => 'ALIMENTOS']);
     $this->jabon = Producto::factory()->precio(80.0, 100.0)->create(['categoria_id' => $detergentes->id]);
     $this->arroz = Producto::factory()->exento()->precio(40.0, 50.0)->create(['categoria_id' => $alimentos->id]);
-    $this->detergentes = $detergentes;
 
     $this->limpieza = app(GuardarGrupoComision::class)->ejecutar(null, [
-        'nombre'     => 'Limpieza',
-        'escalones'  => [['desde' => 0, 'porcentaje' => 0.5], ['desde' => 800, 'porcentaje' => 1], ['desde' => 1000, 'porcentaje' => 2]],
-        'categorias' => [$detergentes->id],
+        'nombre'    => 'Limpieza',
+        'escalones' => [['desde' => 0, 'porcentaje' => 0.5], ['desde' => 800, 'porcentaje' => 1], ['desde' => 1000, 'porcentaje' => 2]],
     ]);
+
+    foreach ([$this->copan, $this->ocote] as $bodega) {
+        GuardarProductosDelGrupo::agregarLibres($this->limpieza, $bodega->id, [$this->jabon->id]);
+    }
 });
 
 function vendedorDeComision(string $nombre, string $codigo, Bodega $bodega): User
@@ -530,20 +536,32 @@ test('pantallas: administración cierra y descarga el Excel; el encargado ve a s
         ->assertSee('LIMPIEZA');
 });
 
-test('Mis metas no enseña los grupos sin categorías: salían en L. 0.00 y parecía que no subían', function (): void {
+test('Mis metas no enseña los grupos sin productos en la bodega del vendedor: salían en L. 0.00 y parecía que no subían', function (): void {
     app(GuardarGrupoComision::class)->ejecutar(null, [
-        'nombre'     => 'Sin productos',
-        'escalones'  => [['desde' => 0, 'porcentaje' => 0.25]],
-        'categorias' => [],
+        'nombre'    => 'Sin productos',
+        'escalones' => [['desde' => 0, 'porcentaje' => 0.25]],
     ]);
+    $soloOcote = app(GuardarGrupoComision::class)->ejecutar(null, [
+        'nombre'    => 'Solo Ocote',
+        'escalones' => [['desde' => 0, 'porcentaje' => 0.25]],
+    ]);
+    GuardarProductosDelGrupo::agregarLibres($soloOcote, $this->ocote->id, [$this->arroz->id]);
 
+    // ANA es de Copán: SOLO OCOTE no tiene productos ahí.
     $this->actingAs($this->ana);
 
     Livewire::test(MisMetas::class)
         ->assertSee('LIMPIEZA')
-        ->assertDontSee('SIN PRODUCTOS');
+        ->assertDontSee(['SIN PRODUCTOS', 'SOLO OCOTE']);
     Livewire::test(MisMetasWidget::class)
         ->assertSee('LIMPIEZA')
+        ->assertDontSee(['SIN PRODUCTOS', 'SOLO OCOTE']);
+
+    // CARLA es de Ocotepeque: ella sí.
+    $this->actingAs($this->carla);
+
+    Livewire::test(MisMetas::class)
+        ->assertSee(['LIMPIEZA', 'SOLO OCOTE'])
         ->assertDontSee('SIN PRODUCTOS');
 
     // En Comisiones (una fila por vendedor, una columna por grupo) tampoco sale esa columna.
@@ -552,18 +570,17 @@ test('Mis metas no enseña los grupos sin categorías: salían en L. 0.00 y pare
         ->assertSee(['LIMPIEZA', '0.5% · 1% 800 · 2% 1k'])
         ->assertDontSee('SIN PRODUCTOS');
 
-    expect(array_column(Comisiones::columnas((new ComisionesDelPeriodo(PeriodoComision::actual()))->vendedores()), 'nombre'))->toBe(['LIMPIEZA']);
+    expect(array_column(Comisiones::columnas((new ComisionesDelPeriodo(PeriodoComision::actual()))->vendedores()), 'nombre'))->toBe(['LIMPIEZA', 'SOLO OCOTE']);
 });
 
-test('grupos: se crean con sus categorías y su escala; una categoría va en un solo grupo', function (): void {
+test('grupos: se crean con su escala y cada bodega escoge sus productos; un producto va en un solo grupo de la bodega', function (): void {
     $this->actingAs($this->admin);
     $undoRepeaterFake = Repeater::fake();
 
     Livewire::test(ManageComisionGrupos::class)
         ->callAction('create', data: [
-            'nombre'     => 'Hogar',
-            'activo'     => true,
-            'categorias' => [$this->detergentes->id],
+            'nombre' => 'Hogar',
+            'activo' => true,
             // El monto llega con el separador de miles del campo.
             'escalones' => [['desde' => '0', 'porcentaje' => 1], ['desde' => '5,000', 'porcentaje' => 1.5]],
         ])
@@ -580,17 +597,65 @@ test('grupos: se crean con sus categorías y su escala; una categoría va en un 
     $undoRepeaterFake();
 
     $hogar = ComisionGrupo::query()->where('nombre', 'HOGAR')->sole();
+    $guardar = app(GuardarProductosDelGrupo::class);
+    $enHogar = fn (Bodega $bodega): array => ComisionGrupoProducto::query()->where('comision_grupo_id', $hogar->id)->where('bodega_id', $bodega->id)->pluck('producto_id')->all();
 
     expect($hogar->escala()->texto())->toBe('1% · 1.5% desde L. 5,000')
-        // Se pasó de LIMPIEZA a HOGAR.
-        ->and($this->detergentes->fresh()?->comision_grupo_id)->toBe($hogar->id)
-        ->and($this->limpieza->categorias()->count())->toBe(0)
-        // El encargado solo ve en Metas a los vendedores de su bodega.
-        ->and((function (): array {
-            $this->actingAs($this->encargado);
+        ->and($hogar->productos()->count())->toBe(0)
+        // El jabón ya está en LIMPIEZA en Ocotepeque: no entra en HOGAR ahí (y no se guarda nada).
+        ->and(fn () => $guardar->ejecutar($hogar, $this->ocote, [$this->arroz->id, $this->jabon->id], $this->admin))
+        ->toThrow(ReglaNegocioException::class, 'ya está en otro grupo de BODEGA OCOTEPEQUE: quítelo de ese grupo primero')
+        ->and($enHogar($this->ocote))->toBe([]);
 
-            return array_values(ComisionMetaResource::vendedores());
-        })())->toBe(['V01 · ANA', 'V02 · BETO']);
+    // Administración escoge la bodega arriba y marca el arroz.
+    Livewire::test(ManageComisionGrupos::class)
+        ->filterTable('bodega', $this->ocote->id)
+        ->callAction(TestAction::make('productos')->table($hogar), data: ['productos' => [$this->arroz->id]])
+        ->assertHasNoActionErrors()
+        ->assertNotified('HOGAR: 1 producto en BODEGA OCOTEPEQUE');
+
+    // Se quita de LIMPIEZA en Ocotepeque y ya entra en HOGAR; en Copán sigue en LIMPIEZA.
+    expect($guardar->ejecutar($this->limpieza, $this->ocote, [], $this->admin))->toBe(['agregados' => 0, 'quitados' => 1, 'total' => 0])
+        ->and($guardar->ejecutar($hogar, $this->ocote, [$this->arroz->id, $this->jabon->id], $this->admin))->toBe(['agregados' => 1, 'quitados' => 0, 'total' => 2])
+        ->and($enHogar($this->ocote))->toEqualCanonicalizing([$this->arroz->id, $this->jabon->id])
+        ->and($this->limpieza->productos()->pluck('bodega_id')->all())->toBe([$this->copan->id]);
+
+    // El encargado (Copán) arma solo su bodega: no ve el filtro y no puede tocar Ocotepeque.
+    $this->actingAs($this->encargado);
+
+    Livewire::test(ManageComisionGrupos::class)
+        ->callAction(TestAction::make('productos')->table($hogar), data: ['productos' => [$this->arroz->id]])
+        ->assertHasNoActionErrors();
+
+    expect($enHogar($this->copan))->toBe([$this->arroz->id])
+        ->and(fn () => $guardar->ejecutar($hogar, $this->ocote, [], $this->encargado))
+        ->toThrow(ReglaNegocioException::class, 'su bodega')
+        ->and($enHogar($this->ocote))->toHaveCount(2)
+        // El encargado solo ve en Metas a los vendedores de su bodega.
+        ->and(array_values(ComisionMetaResource::vendedores()))->toBe(['V01 · ANA', 'V02 · BETO']);
+});
+
+test('cada producto paga en el grupo que tiene en la bodega de la factura', function (): void {
+    $alimentos = app(GuardarGrupoComision::class)->ejecutar(null, [
+        'nombre'    => 'Alimentos',
+        'escalones' => [['desde' => 0, 'porcentaje' => 1]],
+    ]);
+    // En Ocotepeque el arroz paga en ALIMENTOS; en Copán no está en ningún grupo.
+    GuardarProductosDelGrupo::agregarLibres($alimentos, $this->ocote->id, [$this->arroz->id]);
+
+    facturaDeComision($this, $this->ana, [[$this->arroz, 10]]);
+    facturaDeComision($this, $this->carla, [[$this->arroz, 10]]);
+
+    $periodo = PeriodoComision::actual();
+    $fila = fn (User $vendedor): array => array_values(array_map(
+        fn (FilaComision $f): array => [$f->venta, $f->comision],
+        array_filter(comisionDe($periodo, $vendedor)->filas, fn (FilaComision $f): bool => $f->grupo === 'ALIMENTOS'),
+    ));
+
+    expect($fila($this->carla))->toBe([[500.0, 5.0]])
+        ->and($fila($this->ana))->toBe([[0.0, 0.0]])
+        ->and(array_map(fn (array $g): array => [$g['nombre'], $g['venta']], (new KpisVentas(Periodo::de('mes'), null))->grupos()))
+        ->toBe([['ALIMENTOS', 500.0], ['SIN GRUPO', 500.0]]);
 });
 
 test('mensual: se cierra desde el 1 del mes siguiente para pagar del 1 al 5, ya con las devoluciones; la quincena, su último día', function (): void {
@@ -704,11 +769,11 @@ test('con 4 grupos o más, una fila por vendedor que se abre para ver cada grupo
         ->assertDontSee('Abrir todos');
 
     foreach (['Hogar', 'Bebidas', 'Dulces'] as $nombre) {
-        app(GuardarGrupoComision::class)->ejecutar(null, [
-            'nombre'     => $nombre,
-            'escalones'  => [['desde' => 0, 'porcentaje' => 1]],
-            'categorias' => [Categoria::factory()->create()->id],
+        $grupo = app(GuardarGrupoComision::class)->ejecutar(null, [
+            'nombre'    => $nombre,
+            'escalones' => [['desde' => 0, 'porcentaje' => 1]],
         ]);
+        GuardarProductosDelGrupo::agregarLibres($grupo, $this->copan->id, [Producto::factory()->create()->id]);
     }
 
     // ANA vendió 1,000 de LIMPIEZA: llegó a la meta (2 % desde 1,000).
@@ -716,19 +781,26 @@ test('con 4 grupos o más, una fila por vendedor que se abre para ver cada grupo
         ->assertSee(['Abrir todos', 'V01 · ANA', '1 de 4 con venta', 'LIMPIEZA: meta cumplida', 'Sin venta en el periodo: BEBIDAS, DULCES, HOGAR', 'L. 20.00']);
 });
 
-test('Grupos de comisión dice de un vistazo cuáles pagan y cuáles no, y qué categorías no están en ningún grupo', function (): void {
+test('Grupos de comisión dice de un vistazo, en la bodega que se ve, cuáles pagan y cuáles no, y qué productos no están en ningún grupo', function (): void {
     $this->actingAs($this->admin);
     $guardar = app(GuardarGrupoComision::class);
     $escala = [['desde' => 0, 'porcentaje' => 1]];
-    $guardar->ejecutar(null, ['nombre' => 'Apagado', 'activo' => false, 'escalones' => $escala, 'categorias' => []]);
-    $guardar->ejecutar(null, ['nombre' => 'Bebidas', 'escalones' => $escala, 'categorias' => []]);
+    $guardar->ejecutar(null, ['nombre' => 'Apagado', 'activo' => false, 'escalones' => $escala]);
+    $bebidas = $guardar->ejecutar(null, ['nombre' => 'Bebidas', 'escalones' => $escala]);
+    // En Ocotepeque BEBIDAS lleva el arroz; en Copán no tiene nada.
+    GuardarProductosDelGrupo::agregarLibres($bebidas, $this->ocote->id, [$this->arroz->id]);
 
-    // LIMPIEZA paga (DETERGENTES); BEBIDAS no tiene categorías; APAGADO está apagado; ALIMENTOS (el arroz) no está en ningún grupo.
-    expect(ComisionGrupoResource::resumen())->toBe('1 paga comisión · 1 sin categorías (no paga) · 1 apagado · 1 categoría en ningún grupo (no paga)')
-        ->and(ComisionGrupoResource::categoriasSinGrupo()->pluck('nombre')->all())->toBe(['ALIMENTOS']);
+    // Copán: LIMPIEZA paga (el jabón); BEBIDAS no tiene productos; APAGADO está apagado; el arroz no está en ningún grupo.
+    expect(ComisionGrupoResource::resumen($this->copan->id))->toBe('BODEGA COPÁN: 1 paga comisión · 1 sin productos (no paga) · 1 apagado · 1 producto en ningún grupo (no paga)')
+        ->and(ComisionGrupoResource::productosSinGrupo($this->copan->id)->pluck('id')->all())->toBe([$this->arroz->id])
+        ->and(ComisionGrupoResource::resumen($this->ocote->id))->toBe('BODEGA OCOTEPEQUE: 2 pagan comisión · 1 apagado');
 
-    // Primero los que pagan, luego los que no tienen categorías y al final los apagados (no por nombre).
+    // Arriba sale la primera bodega (Copán): primero los que pagan, luego los sin productos y al final los apagados (no por nombre).
     Livewire::test(ManageComisionGrupos::class)
-        ->assertSeeInOrder(['LIMPIEZA', 'Paga comisión', 'BEBIDAS', 'No paga: sin categorías', 'APAGADO', 'Apagado: no paga'])
-        ->assertActionVisible('sinGrupo');
+        ->assertSeeInOrder(['LIMPIEZA', 'Paga comisión', '1 producto en BODEGA COPÁN', 'BEBIDAS', 'No paga: sin productos', 'APAGADO', 'Apagado: no paga'])
+        ->assertActionVisible('sinGrupo')
+        // En Ocotepeque BEBIDAS sí paga y no queda nada sin grupo.
+        ->filterTable('bodega', $this->ocote->id)
+        ->assertSeeInOrder(['BEBIDAS', 'Paga comisión', 'LIMPIEZA', 'Paga comisión', 'APAGADO'])
+        ->assertActionHidden('sinGrupo');
 });

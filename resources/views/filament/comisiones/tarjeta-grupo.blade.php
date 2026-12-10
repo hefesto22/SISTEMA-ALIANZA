@@ -1,15 +1,16 @@
 {{--
     Tarjeta de un grupo de comisión en Grupos de comisión: nombre y si paga
-    (verde), no paga porque no tiene categorías (ámbar) o está apagado (gris),
-    la escala del mes en escalones (el último es la meta), los montos de cada
-    bodega que puso los suyos y las categorías por proveedor.
-    Columna: App\Filament\Resources\ComisionGrupos\ComisionGrupoResource (ViewColumn "tarjeta").
+    (verde), no paga porque no tiene productos en la bodega que se ve (ámbar)
+    o está apagado (gris), la escala del mes en escalones (el último es la
+    meta), los montos de cada bodega que puso los suyos y cuántos productos
+    tiene en la bodega (los primeros 3 y "y N más").
+    Columna: App\Filament\Resources\ComisionGrupos\ComisionGrupoResource (ViewColumn "tarjeta", con $bodegaId).
     Datos: ComisionGrupoResource::tarjeta().
 --}}
 @php
     /** @var \App\Models\ComisionGrupo $grupo */
     $grupo = $getRecord();
-    $t = \App\Filament\Resources\ComisionGrupos\ComisionGrupoResource::tarjeta($grupo);
+    $t = \App\Filament\Resources\ComisionGrupos\ComisionGrupoResource::tarjeta($grupo, $bodegaId ?? null);
     $porciento = fn (float $p): string => \App\Domain\Comisiones\Escala::porciento($p);
 @endphp
 
@@ -51,12 +52,11 @@
         .gc-bodega span { font-weight: 600; }
         .gc-bodega em { font-style: normal; color: var(--gc-tenue); font-variant-numeric: tabular-nums; }
 
-        /* Categorías: un renglón por proveedor (el nombre a la izquierda, alineado) y sus categorías como etiquetas. */
-        .gc-cats { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 0.2rem 0.55rem; }
-        .gc-cats > b { padding-top: 0.05rem; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.02em; line-height: 1.5; color: var(--gc-acento); }
-        .gc-cats > ul { display: flex; flex-wrap: wrap; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
-        .gc-cats > ul li { padding: 0 0.35rem; font-size: 0.64rem; line-height: 1.6; border-radius: 0.3rem; background: var(--gc-suave); white-space: nowrap; }
-        .dark .gc-cats > ul li { background: rgb(255 255 255 / 0.07); }
+        /* Productos: los primeros como etiquetas y "y N más". */
+        .gc-prods { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+        .gc-prods li { max-width: 100%; padding: 0.05rem 0.45rem; font-size: 0.7rem; line-height: 1.6; border-radius: 0.35rem; background: var(--gc-suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .dark .gc-prods li { background: rgb(255 255 255 / 0.07); }
+        .gc-prods li.mas { padding: 0 0.2rem; background: transparent; color: var(--gc-tenue); }
 
         .gc-pie { padding-top: 0.55rem; border-top: 1px solid var(--gc-borde); font-size: 0.76rem; color: var(--gc-tenue); }
 
@@ -67,25 +67,25 @@
         .grupos-tarjetas .fi-ta-content-grid .fi-ta-record-content,
         .grupos-tarjetas .fi-ta-content-grid .fi-ta-col { min-width: 0; max-width: 100%; }
 
-        /* Botones de abajo: Por bodega y Editar parejos, Borrar como ícono al final. */
+        /* Botones de abajo: Productos, Por bodega y Editar parejos, Borrar como ícono al final. */
         .grupos-tarjetas .fi-ta-content-grid .fi-ta-actions { width: 100%; justify-content: stretch; gap: 0.5rem; }
         .grupos-tarjetas .fi-ta-content-grid .fi-ta-actions > .fi-btn { flex: 1 1 0; justify-content: center; }
     </style>
 @endonce
 
-<div @class(['gc', 'apagado' => $t['estado'] === 'apagado', 'falta' => $t['estado'] === 'sin-categorias'])>
+<div @class(['gc', 'apagado' => $t['estado'] === 'apagado', 'falta' => $t['estado'] === 'sin-productos'])>
     <div>
         <div class="gc-cabeza">
             <div class="gc-nombre">{{ $grupo->nombre }}</div>
             @switch ($t['estado'])
                 @case ('paga')
-                    <span class="gc-pill paga" title="Lo que se vende de sus categorías paga comisión con esta escala">Paga comisión</span>
+                    <span class="gc-pill paga" title="Lo que se vende de sus productos paga comisión con esta escala">Paga comisión</span>
                     @break
-                @case ('sin-categorias')
-                    <span class="gc-pill falta" title="Sin categorías no paga nada: se le ponen en Editar">No paga: sin categorías</span>
+                @case ('sin-productos')
+                    <span class="gc-pill falta" title="Sin productos no paga nada: se escogen en «Productos»">No paga: sin productos</span>
                     @break
                 @default
-                    <span class="gc-pill" title="Apagado: lo que se vende de sus categorías no paga comisión">Apagado: no paga</span>
+                    <span class="gc-pill" title="Apagado: lo que se vende de sus productos no paga comisión">Apagado: no paga</span>
             @endswitch
         </div>
         @if (filled($grupo->descripcion))
@@ -134,20 +134,18 @@
     @endif
 
     <div>
-        <div class="gc-titulo">{{ $t['cuantas'] === 1 ? '1 categoría' : $t['cuantas'].' categorías' }}</div>
-        @if ($t['categorias'] === [])
-            <div class="gc-vacio falta">Sin categorías: no paga nada. Escójalas en Editar.</div>
+        <div class="gc-titulo">{{ \App\Filament\Resources\ComisionGrupos\ComisionGrupoResource::cuantosProductos($t['cuantos']) }}{{ $t['bodega'] !== '' ? ' en '.$t['bodega'] : '' }}</div>
+        @if ($t['productos'] === [])
+            <div class="gc-vacio falta">Sin productos: no paga nada. Escójalos en «Productos».</div>
         @else
-            <div class="gc-cats">
-                @foreach ($t['categorias'] as $proveedor => $nombres)
-                    <b>{{ $proveedor }}</b>
-                    <ul>
-                        @foreach ($nombres as $nombre)
-                            <li>{{ $nombre }}</li>
-                        @endforeach
-                    </ul>
+            <ul class="gc-prods">
+                @foreach ($t['productos'] as $nombre)
+                    <li title="{{ $nombre }}">{{ $nombre }}</li>
                 @endforeach
-            </div>
+                @if ($t['cuantos'] > count($t['productos']))
+                    <li class="mas">y {{ number_format($t['cuantos'] - count($t['productos'])) }} más</li>
+                @endif
+            </ul>
         @endif
     </div>
 

@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\DB;
  * empezar en 1 y las bodegas quedan sin stock infinito: todo con stock 0.
  *
  * No toca usuarios, bodegas, configuración, datos fiscales, CAI ni grupos
- * de comisión. No corre en producción ni si hay documentos o CAI activos
+ * de comisión (sí sus productos: se van con el catálogo). No corre en producción ni si hay documentos o CAI activos
  * del SAR. Enseña qué va a borrar y pregunta antes.
  *
  *   php artisan datos:empezar-de-cero
@@ -43,6 +43,7 @@ class EmpezarDeCero extends Command
         'cambios_precio',
         'precios_bodega',
         'producto_bodega',
+        'comision_grupo_productos',
         'presentaciones',
         'productos',
         'categorias',

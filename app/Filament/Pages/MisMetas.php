@@ -13,12 +13,14 @@ use App\Domain\Reportes\Periodo;
 use App\Filament\Support\Acceso;
 use App\Models\ComisionGrupo;
 use App\Models\ComisionPeriodo;
+use App\Models\User;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Mis metas (el vendedor): en cada grupo de comisión cuánto lleva vendido
@@ -131,10 +133,10 @@ class MisMetas extends Page
     }
 
     /**
-     * Sin los grupos que no tienen categorías (en Alianza, los de Hosana:
-     * Limpieza, Bebé, Cuidado personal, Unilever), salvo que el vendedor ya
-     * tenga algo en ellos en el periodo. Pedido del cliente (2026-12-09):
-     * salían en L. 0.00 y parecía que las metas no subían.
+     * Sin los grupos que no tienen productos en la bodega del vendedor (cada
+     * bodega escoge los suyos), salvo que el vendedor ya tenga algo en ellos
+     * en el periodo. Pedido del cliente (2026-12-09): salían en L. 0.00 y
+     * parecía que las metas no subían.
      */
     private static function sinGruposVacios(?ResumenVendedor $resumen): ?ResumenVendedor
     {
@@ -142,11 +144,15 @@ class MisMetas extends Page
             return null;
         }
 
-        $conCategorias = array_map(intval(...), ComisionGrupo::query()->has('categorias')->pluck('id')->all());
+        $bodegaId = User::query()->whereKey($resumen->id)->value('bodega_id');
+        $conProductos = array_map(intval(...), ComisionGrupo::query()
+            ->whereHas('productos', fn (Builder $q): Builder => is_numeric($bodegaId) ? $q->where('bodega_id', (int) $bodegaId) : $q)
+            ->pluck('id')
+            ->all());
 
         $filas = array_values(array_filter(
             $resumen->filas,
-            fn (FilaComision $fila): bool => in_array($fila->grupoId, $conCategorias, true)
+            fn (FilaComision $fila): bool => in_array($fila->grupoId, $conProductos, true)
                 || $fila->venta !== 0.0
                 || $fila->anulado !== 0.0
                 || $fila->devuelto !== 0.0

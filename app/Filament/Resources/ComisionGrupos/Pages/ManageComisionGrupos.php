@@ -18,27 +18,28 @@ class ManageComisionGrupos extends ManageRecords
     protected static string $resource = ComisionGrupoResource::class;
 
     /**
-     * Arriba, de un vistazo: cuántos pagan, cuántos no y cuántas categorías no están en ningún grupo.
+     * Arriba, de un vistazo y en la bodega que se ve: cuántos pagan, cuántos
+     * no y cuántos productos no están en ningún grupo.
      */
     public function getSubheading(): string
     {
-        return ComisionGrupoResource::resumen();
+        return ComisionGrupoResource::resumen(ComisionGrupoResource::bodegaId($this));
     }
 
     protected function getHeaderActions(): array
     {
         return [
-            // Las categorías que no pagan comisión porque no están en ningún grupo.
+            // Los productos de la bodega que no pagan comisión porque no están en ningún grupo.
             Action::make('sinGrupo')
-                ->label(fn (): string => 'Sin grupo ('.ComisionGrupoResource::categoriasSinGrupo()->count().')')
+                ->label(fn (): string => 'Sin grupo ('.number_format(ComisionGrupoResource::productosSinGrupo(ComisionGrupoResource::bodegaId($this))->count()).')')
                 ->icon(Heroicon::OutlinedExclamationTriangle)
                 ->color('warning')
                 ->outlined()
-                ->visible(fn (): bool => ComisionGrupoResource::categoriasSinGrupo()->isNotEmpty())
-                ->modalHeading('Categorías en ningún grupo')
-                ->modalDescription('Lo que se vende de estas categorías no paga comisión. Para que pague, póngala en un grupo (Editar → Categorías) o cree uno con Nuevo grupo.')
-                ->modalContent(fn (): View => view('filament.comisiones.categorias-sin-grupo', [
-                    'categorias' => ComisionGrupoResource::categoriasSinGrupo(),
+                ->visible(fn (): bool => ComisionGrupoResource::productosSinGrupo(ComisionGrupoResource::bodegaId($this))->exists())
+                ->modalHeading(fn (): string => 'Productos en ningún grupo · '.(ComisionGrupoResource::bodega($this)->nombre ?? ''))
+                ->modalDescription('Lo que se vende de estos productos en esta bodega no paga comisión. Para que pague, métalo en un grupo con el botón «Productos» del grupo, o cree uno con Nuevo grupo.')
+                ->modalContent(fn (): View => view('filament.comisiones.productos-sin-grupo', [
+                    'productos' => ComisionGrupoResource::productosSinGrupo(ComisionGrupoResource::bodegaId($this))->with(['proveedor', 'categoria'])->get(),
                 ]))
                 ->modalWidth(Width::TwoExtraLarge)
                 ->modalSubmitAction(false)

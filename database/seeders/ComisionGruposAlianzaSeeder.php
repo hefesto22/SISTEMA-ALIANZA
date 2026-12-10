@@ -15,8 +15,9 @@ namespace Database\Seeders;
  *  - ALIMENTOS: Alimentos, Naturas, Del Monte y Otros.
  *  - BEBIDAS: BNC, Refrescos, Energizante, Raptor y Cerveza.
  *
- * Igual que ComisionGruposSeeder: solo crea lo que falta y una categoría que
- * ya está en un grupo no se mueve.
+ * Igual que ComisionGruposSeeder: solo crea lo que falta, mete en el grupo
+ * los productos de esas categorías en cada bodega donde se venden, y un
+ * producto que ya está en un grupo de la bodega no se mueve.
  *
  *   php artisan db:seed --class=ComisionGruposAlianzaSeeder --force
  */
