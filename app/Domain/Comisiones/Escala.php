@@ -184,6 +184,33 @@ final class Escala
     }
 
     /**
+     * Corto, para el encabezado de una columna: "0.5% · 1% 40k · 1.5% 60k".
+     */
+    public function corto(): string
+    {
+        if ($this->escalones === []) {
+            return 'Sin escala';
+        }
+
+        return implode(' · ', array_map(
+            fn (array $e): string => self::porciento($e['porcentaje']).($e['desde'] > 0 ? ' '.self::miles($e['desde']) : ''),
+            $this->escalones,
+        ));
+    }
+
+    /**
+     * 40000 → "40k", 2500 → "2.5k", 800 → "800".
+     */
+    private static function miles(float $monto): string
+    {
+        if ($monto < 1000) {
+            return number_format($monto);
+        }
+
+        return rtrim(rtrim(number_format($monto / 1000, 1, '.', ','), '0'), '.').'k';
+    }
+
+    /**
      * Para guardar en JSON y para llenar el repetidor del formulario.
      *
      * @return list<array{desde: float, porcentaje: float}>

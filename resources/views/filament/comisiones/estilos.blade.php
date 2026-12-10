@@ -70,4 +70,48 @@
     .cm-columnas { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1.25rem; }
     .cm-columnas > .rp-seccion { align-content: start; }
     @media (max-width: 640px) { .cm-columnas { grid-template-columns: 1fr; } .cm-avance { min-width: 10rem; } }
+
+    /* Comisiones compacto: el estado en una línea, la franja de totales y una fila por vendedor. */
+    .cm-compacto { gap: 0.85rem; }
+    .cm-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; font-size: 0.8rem; color: var(--rp-tenue); }
+    .cm-chip { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; color: var(--rp-texto); border: 1px solid var(--rp-borde); background: var(--rp-tarjeta); }
+    .cm-chip i { width: 0.45rem; height: 0.45rem; border-radius: 999px; background: var(--rp-tenue); }
+    .cm-chip.abierto { color: var(--cm-info); border-color: color-mix(in oklab, var(--cm-info) 40%, transparent); background: color-mix(in oklab, var(--cm-info) 10%, var(--rp-tarjeta)); }
+    .cm-chip.abierto i { background: var(--cm-info); }
+    .cm-chip.pendiente { border-color: color-mix(in oklab, var(--rp-aviso) 50%, transparent); background: color-mix(in oklab, var(--rp-aviso) 12%, var(--rp-tarjeta)); }
+    .cm-chip.pendiente i { background: var(--rp-aviso); }
+    .cm-chip.cerrado { color: var(--cm-bien); border-color: color-mix(in oklab, var(--cm-bien) 45%, transparent); background: color-mix(in oklab, var(--cm-bien) 10%, var(--rp-tarjeta)); }
+    .cm-chip.cerrado i { background: var(--cm-bien); }
+
+    .cm-franja { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); border: 1px solid var(--rp-borde); border-radius: 0.75rem; background: var(--rp-tarjeta); overflow: hidden; }
+    .cm-franja > div { min-width: 0; display: grid; align-content: start; gap: 0.1rem; padding: 0.65rem 1rem; box-shadow: 1px 0 0 var(--rp-borde), 0 1px 0 var(--rp-borde); }
+    .cm-franja span { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--rp-tenue); }
+    .cm-franja strong { font-size: 1.15rem; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
+    .cm-franja .principal strong { color: var(--rp-acento); }
+    .cm-franja strong.neg { color: var(--rp-mal); }
+    .cm-franja small { font-size: 0.75rem; color: var(--rp-tenue); }
+
+    .cm-tabla { overflow: hidden; }
+    .cm-tabla-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 1rem; padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--rp-borde); }
+    .cm-tabla-cabeza strong { font-size: 0.9rem; font-weight: 700; }
+    .cm-tabla-cabeza strong small { font-size: 0.8rem; font-weight: 400; color: var(--rp-tenue); }
+    .cm-leyenda { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--rp-tenue); }
+    .cm-leyenda .cm-barra { width: 2.75rem; height: 0.3rem; }
+    .cm-scroll { overflow-x: auto; }
+    .cm-tabla table { min-width: 52rem; }
+    .cm-tabla th small { display: block; margin-top: 0.1rem; font-size: 0.68rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--rp-tenue); }
+    .rp .cm-tabla td { vertical-align: top; }
+    .cm-tabla td.nombre strong { display: block; font-weight: 700; white-space: nowrap; }
+    .cm-tabla th.cm-grupo, .cm-tabla td.cm-grupo { min-width: 11rem; }
+    .cm-grupo-arriba { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+    .cm-monto { font-weight: 600; white-space: nowrap; }
+    .cm-monto.cero, .cm-nada { font-weight: 400; color: var(--rp-tenue); }
+    .cm-tabla td.cm-grupo .cm-barra { height: 0.32rem; margin-top: 0.4rem; }
+    .cm-tabla td.cm-grupo .cm-barra > b { top: -0.15rem; bottom: -0.15rem; }
+    .cm-tabla td.cm-grupo small { display: block; margin-top: 0.3rem; font-size: 0.72rem; color: var(--rp-tenue); white-space: nowrap; }
+    .cm-tabla td.cm-grupo small.llego { color: var(--cm-bien); font-weight: 600; }
+    .cm-tabla .cm-pct { min-width: 0; padding: 0 0.4rem; font-size: 0.72rem; }
+    .cm-tabla .cm-paga strong { font-size: 0.95rem; color: var(--rp-acento); }
+    .cm-tabla .cm-paga strong.neg { color: var(--rp-mal); }
+    .cm-tabla .cm-acc { width: 1%; white-space: nowrap; text-align: right; }
 </style>

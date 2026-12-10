@@ -8,6 +8,7 @@ use App\Domain\Comisiones\CerrarPeriodoComision;
 use App\Domain\Comisiones\ComisionesDelPeriodo;
 use App\Domain\Comisiones\PeriodoComision;
 use App\Domain\Comisiones\ReabrirPeriodoComision;
+use App\Domain\Comisiones\ResumenVendedor;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Reportes\AlcanceReporte;
 use App\Enums\Rol;
@@ -70,6 +71,14 @@ class Comisiones extends Page
         return 'Comisiones';
     }
 
+    /**
+     * "Diciembre de 2026 · SANTA ROSA DE COPÁN".
+     */
+    public function getSubheading(): string
+    {
+        return $this->periodo()->texto().' · '.$this->nombreAlcance();
+    }
+
     public static function getNavigationLabel(): string
     {
         return 'Comisiones';
@@ -99,14 +108,18 @@ class Comisiones extends Page
         return $schema
             ->statePath('filtros')
             ->components([
-                Grid::make(['default' => 1, 'md' => Acceso::veTodo() ? 3 : 2])->schema([
+                Grid::make(['default' => 1, 'sm' => 2, 'xl' => 4])->schema([
                     Select::make('periodo')
                         ->label('Periodo')
+                        ->hiddenLabel()
+                        ->prefix('Periodo')
                         ->options(fn (): array => self::periodos())
                         ->selectablePlaceholder(false)
                         ->live(),
                     Select::make('bodega_id')
                         ->label('Bodega')
+                        ->hiddenLabel()
+                        ->prefix('Bodega')
                         ->placeholder('Todas las bodegas')
                         ->options(fn (): array => Bodega::query()->orderBy('nombre')->pluck('nombre', 'id')->all())
                         ->live()
@@ -116,6 +129,8 @@ class Comisiones extends Page
                         ->visible(fn (): bool => Acceso::veTodo()),
                     Select::make('vendedor_id')
                         ->label('Vendedor')
+                        ->hiddenLabel()
+                        ->prefix('Vendedor')
                         ->placeholder('Todos los vendedores')
                         ->options(fn (): array => $this->opcionesVendedor())
                         ->searchable()
@@ -315,11 +330,21 @@ class Comisiones extends Page
     public function datos(): array
     {
         $calculo = $this->calculo();
+        $vendedores = $calculo->vendedores();
+        $devuelto = 0.0;
+
+        foreach ($vendedores as $vendedor) {
+            foreach ($vendedor->filas as $fila) {
+                $devuelto += $fila->devuelto;
+            }
+        }
 
         return [
             'periodo'      => $calculo->periodo,
             'cierre'       => $calculo->cierre(),
-            'vendedores'   => $calculo->vendedores(),
+            'vendedores'   => $vendedores,
+            'columnas'     => self::columnas($vendedores),
+            'devuelto'     => round($devuelto, 2),
             'totales'      => $calculo->totales(),
             'rezagadas'    => $calculo->rezagadas(),
             'anuladas'     => $calculo->anuladas(),
@@ -330,6 +355,51 @@ class Comisiones extends Page
             'hayGrupos'    => ComisionGrupo::query()->activos()->exists(),
             'urlGrupos'    => Acceso::puede('ViewAny:ComisionGrupo') ? ComisionGrupoResource::getUrl() : null,
         ];
+    }
+
+    /**
+     * Las columnas de grupo de la tabla: los grupos con productos y los que
+     * tienen algo en el periodo (los vacíos solo estorban), por nombre, con
+     * su escala corta (la de la bodega o la del grupo; la de una meta propia
+     * solo si no hay otra).
+     *
+     * @param list<ResumenVendedor> $vendedores
+     *
+     * @return array<int, array{nombre: string, escala: string}>
+     */
+    public static function columnas(array $vendedores): array
+    {
+        $conProductos = array_map(intval(...), ComisionGrupo::query()->has('categorias')->pluck('id')->all());
+        $nombres = [];
+        $escalas = [];
+        $propias = [];
+
+        foreach ($vendedores as $vendedor) {
+            foreach ($vendedor->filas as $fila) {
+                $movio = $fila->venta !== 0.0 || $fila->anulado !== 0.0 || $fila->devuelto !== 0.0 || $fila->baseAntes !== 0.0 || $fila->pagadoAntes !== 0.0;
+
+                if (! $movio && ! in_array($fila->grupoId, $conProductos, true)) {
+                    continue;
+                }
+
+                $nombres[$fila->grupoId] = $fila->grupo;
+
+                if ($fila->propia) {
+                    $propias[$fila->grupoId] ??= $fila->escala->corto();
+                } else {
+                    $escalas[$fila->grupoId] ??= $fila->escala->corto();
+                }
+            }
+        }
+
+        asort($nombres);
+        $columnas = [];
+
+        foreach ($nombres as $id => $nombre) {
+            $columnas[$id] = ['nombre' => $nombre, 'escala' => $escalas[$id] ?? $propias[$id] ?? ''];
+        }
+
+        return $columnas;
     }
 
     /**

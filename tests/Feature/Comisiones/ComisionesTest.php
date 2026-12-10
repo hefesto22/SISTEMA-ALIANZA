@@ -544,6 +544,14 @@ test('Mis metas no enseña los grupos sin categorías: salían en L. 0.00 y pare
     Livewire::test(MisMetasWidget::class)
         ->assertSee('LIMPIEZA')
         ->assertDontSee('SIN PRODUCTOS');
+
+    // En Comisiones (una fila por vendedor, una columna por grupo) tampoco sale esa columna.
+    $this->actingAs($this->admin);
+    Livewire::test(Comisiones::class)
+        ->assertSee(['LIMPIEZA', '0.5% · 1% 800 · 2% 1k'])
+        ->assertDontSee('SIN PRODUCTOS');
+
+    expect(array_column(Comisiones::columnas((new ComisionesDelPeriodo(PeriodoComision::actual()))->vendedores()), 'nombre'))->toBe(['LIMPIEZA']);
 });
 
 test('grupos: se crean con sus categorías y su escala; una categoría va en un solo grupo', function (): void {
