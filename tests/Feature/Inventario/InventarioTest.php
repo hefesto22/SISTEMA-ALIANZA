@@ -11,6 +11,7 @@ use App\Domain\Pedidos\CorregirPedido;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Domain\Precios\ActualizarPrecioProducto;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\EstadoPedido;
 use App\Enums\MetodoCosto;
 use App\Enums\MotivoCambioPrecio;
@@ -777,4 +778,25 @@ test('con precio fijo la compra mueve el costo pero no el precio; si el costo lo
         ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1140.0)
         ->and(enBodega($this->caja, $this->bodega)->precio_fijo)->toBeTrue()
         ->and(enBodega($this->base, $this->bodega)->precio)->toBe(137.5);
+});
+
+test('el buscador de compras solo trae lo que se vende en la bodega de la compra', function (): void {
+    // Santa Bárbara solo maneja lo de su lista: lo que no se vende ahí no se compra ahí.
+    PreciosDeBodega::marcar($this->bodega->id, [$this->producto->id], false);
+    $this->actingAs($this->admin);
+
+    /** @var list<array<string, mixed>> $enLaBodega */
+    $enLaBodega = Livewire::test(CreateCompra::class)
+        ->fillForm(['bodega_id' => $this->bodega->id, 'proveedor_id' => $this->proveedor->id])
+        ->instance()
+        ->callSchemaComponentMethod('form.lineas', 'buscarProductos', ['buscar' => $this->producto->codigo]);
+
+    /** @var list<array<string, mixed>> $enLaOtra */
+    $enLaOtra = Livewire::test(CreateCompra::class)
+        ->fillForm(['bodega_id' => $this->otra->id, 'proveedor_id' => $this->proveedor->id])
+        ->instance()
+        ->callSchemaComponentMethod('form.lineas', 'buscarProductos', ['buscar' => $this->producto->codigo]);
+
+    expect($enLaBodega)->toBe([])
+        ->and(array_column($enLaOtra, 'id'))->toBe([$this->producto->id]);
 });

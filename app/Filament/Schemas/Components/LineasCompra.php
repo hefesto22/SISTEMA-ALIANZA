@@ -92,7 +92,8 @@ class LineasCompra extends Field
     }
 
     /**
-     * Buscador: productos activos del proveedor escogido por código o nombre
+     * Buscador: productos activos del proveedor escogido que se venden en la
+     * bodega de la compra (sin escogerla todavía, todos), por código o nombre
      * (vacío: los primeros por nombre). Primero el código exacto.
      *
      * @return list<array<string, mixed>>
@@ -109,9 +110,11 @@ class LineasCompra extends Field
         }
 
         $buscar = trim($buscar);
+        $bodega = $this->bodegaDeLaCompra();
 
         $productos = Producto::query()
             ->activos()
+            ->seVendeEn($bodega)
             ->where('proveedor_id', (int) $proveedor)
             ->buscar($buscar)
             ->orderByRaw('CASE WHEN UPPER(codigo) = ? THEN 0 ELSE 1 END', [mb_strtoupper($buscar)])
@@ -120,7 +123,6 @@ class LineasCompra extends Field
             ->with(['categoria', 'presentaciones.unidadMedida'])
             ->get();
 
-        $bodega = $this->bodegaDeLaCompra();
         PreciosDeBodega::aProductos($productos, $bodega);
         $existencias = self::existencias($productos->modelKeys(), $bodega);
 

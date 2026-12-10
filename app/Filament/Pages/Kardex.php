@@ -123,16 +123,18 @@ class Kardex extends Page implements HasTable
 
     /**
      * Cuántos productos activos tienen stock infinito: en todas las bodegas
-     * (Productos y precios) o en la del encargado (Productos y existencias;
-     * administración: en cualquiera).
+     * (Productos y precios) o en la del encargado (Productos y existencias,
+     * de los que se venden en ella; administración: en cualquiera).
      */
     public function productosConStockInfinito(): int
     {
         $usuario = Acceso::usuario();
+        $bodega = ($usuario?->veTodasLasBodegas() ?? false) ? null : ($usuario->bodega_id ?? 0);
 
         return Producto::query()
             ->activos()
-            ->sinLimiteEn(($usuario?->veTodasLasBodegas() ?? false) ? null : ($usuario->bodega_id ?? 0))
+            ->seVendeEn($bodega)
+            ->sinLimiteEn($bodega)
             ->count();
     }
 
