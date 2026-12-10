@@ -48,19 +48,29 @@ use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Filament\Support\RawJs;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\HtmlString;
 
 /**
  * Liquidar un manifiesto completo (o una carga de antes) cuando el camión
  * regresa, con un solo cuadre. Al abrirla se pone al día lo que entra
  * (LiquidacionDelManifiesto::sincronizar).
  *
+ * En tres pasos (2026-12-10, diseño aprobado: canvas "Modal Validar
+ * pedidos", artboard "Liquidar: propuesta más fácil"): a la izquierda
+ * ① las facturas; a la derecha, juntos, ② lo que trajo y ③ el cuadre con
+ * el botón Liquidar.
+ *
  *  - Cada factura viene como entregada; se cambian solo las que no se
  *    entregaron (la factura se anula y lo que llevaba regresa a la bodega)
  *    y se escoge por qué (MotivoNoEntrega, obligatorio desde el
- *    2026-12-10; "Otro" con la explicación).
+ *    2026-12-10; "Otro" con la explicación). La que no se entregó sale
+ *    tachada y su Devolución se apaga; la que tiene devolución (se entregó
+ *    una parte) no se puede marcar «No se entregó». Arriba, cuántas van
+ *    entregadas, cuántas no y cuántas con devolución.
  *  - Cada orden de cambio que iba viene como entregada; la que no se
  *    entregó pasa al manifiesto siguiente (en una carga de antes, regresa a
  *    la bodega).
@@ -68,7 +78,8 @@ use Illuminate\Support\Facades\Gate;
  *    uno, solo cuánto fue cada uno (2026-12-07, pedido del cliente; antes
  *    también de qué factura, el banco y el número o la referencia, que
  *    LiquidarCarga sigue aceptando).
- *    «Lo justo» llena el efectivo con lo que le toca traer.
+ *    «Lo justo» llena el efectivo con lo que le toca traer. Los montos
+ *    llevan separador de miles mientras se escriben (50,342.86).
  *  - Al lado, el cuadre en vivo (CuentaCarga): debía traer, trajo y la
  *    diferencia. Si es de centavos (menos de L 1.00), cuadra con redondeo:
  *    se liquida en número cerrado, sin motivo. Si falta o sobra L 1.00 o
@@ -162,11 +173,13 @@ class Liquidacion extends Page
             ->columns(['default' => 1, 'xl' => 3])
             ->components([
                 Group::make([
-                    Section::make('Cada factura')
-                        ->description('Todas vienen como entregadas: cambie solo las que no se entregaron y escoja por qué (la factura se anula, lo que llevaba regresa a la bodega y el original se guarda con las copias, marcado ANULADA). Si un cliente devolvió algo o le faltó producto, regístrelo con el botón de devolución de su fila: lo de crédito se descuenta del cuadre.')
-                        ->icon(Heroicon::OutlinedDocumentText)
+                    Section::make(self::paso(1, 'Marque las que no se entregaron'))
+                        ->description('Todas vienen como entregadas. La que no se entregó se anula: escoja por qué (lo que llevaba regresa a la bodega y el original se guarda con las copias, marcado ANULADA). Si devolvió una parte o le faltó producto, use Devolución: lo de crédito se descuenta del cuadre.')
                         ->compact()
                         ->schema([
+                            // Cuántas van entregadas, cuántas no y cuántas con devolución.
+                            View::make('filament.cargas.resumen-facturas')
+                                ->viewData(fn (): array => $this->conteoFacturas()),
                             Repeater::make('facturas')
                                 ->hiddenLabel()
                                 ->addable(false)
@@ -181,8 +194,17 @@ class Liquidacion extends Page
                                         ->button()
                                         ->outlined()
                                         ->visible(fn (): bool => Acceso::usuario()?->can('create', Devolucion::class) ?? false)
+                                        // La que no se entregó se anula: no lleva devolución.
+                                        ->disabled(fn (array $arguments, Repeater $component): bool => self::noSeEntrego($component->getRawItemState((string) ($arguments['item'] ?? ''))))
+                                        ->tooltip(fn (array $arguments, Repeater $component): ?string => self::noSeEntrego($component->getRawItemState((string) ($arguments['item'] ?? ''))) ? 'No se entregó: la factura se anula, no lleva devolución.' : null)
                                         ->action(function (array $arguments, Repeater $component): void {
                                             $fila = $component->getRawItemState((string) ($arguments['item'] ?? ''));
+
+                                            if (self::noSeEntrego($fila)) {
+                                                Notification::make()->title('Esa factura está marcada como «No se entregó»: se anula y no lleva devolución.')->warning()->send();
+
+                                                return;
+                                            }
 
                                             $this->replaceMountedAction('devolucion', ['factura' => is_numeric($fila['id'] ?? null) ? (int) $fila['id'] : 0]);
                                         }),
@@ -213,6 +235,8 @@ class Liquidacion extends Page
                                         ->hiddenLabel()
                                         // Sin partirse en dos líneas ("L." arriba y el monto abajo).
                                         ->state(fn (Get $get): string => str_replace(' ', "\u{00A0}", lempiras((float) $get('monto'))))
+                                        // La que no se entregó, tachada: no se cobra.
+                                        ->extraAttributes(fn (Get $get): array => $get('entrega') === CuentaCarga::ANULAR ? ['style' => 'text-decoration: line-through; opacity: 0.55;'] : [])
                                         ->alignEnd(),
                                     // Qué pasó y, si no se entregó, por qué (obligatorio; "Otro" con la explicación).
                                     Group::make([
@@ -227,6 +251,9 @@ class Liquidacion extends Page
                                                 CuentaCarga::ANULAR    => 'danger',
                                             ])
                                             ->grouped()
+                                            // Con devolución se entregó una parte: no se anula (AnularNoEntregado tampoco lo deja).
+                                            ->disableOptionWhen(fn (string $value, Get $get): bool => $value === CuentaCarga::ANULAR && filled($get('devuelto')))
+                                            ->helperText(fn (Get $get): ?string => filled($get('devuelto')) ? 'Tiene devolución: se entregó una parte, no se anula.' : null)
                                             ->required()
                                             ->live(),
                                         Select::make('motivo_no_entrega')
@@ -296,16 +323,20 @@ class Liquidacion extends Page
                                         ->required(),
                                 ]),
                         ]),
+                ])->columnSpan(['default' => 1, 'xl' => 2]),
 
-                    Section::make('Lo que trajo')
-                        ->description('El efectivo contado y, uno por uno, los cheques y las transferencias.')
-                        ->icon(Heroicon::OutlinedBanknotes)
+                Group::make([
+                    // Al lado de las facturas, todo lo del dinero (2026-12-10): ya no hay que bajar al final de la lista.
+                    Section::make(self::paso(2, 'Lo que trajo'))
                         ->compact()
-                        ->columns(['default' => 1, 'md' => 3])
+                        ->columns(['default' => 1, 'sm' => 2])
                         ->schema([
                             TextInput::make('efectivo')
                                 ->label('Efectivo')
                                 ->prefix('L')
+                                // Con separador de miles mientras escribe (50,342.86).
+                                ->mask(RawJs::make('$money($input)'))
+                                ->stripCharacters(',')
                                 ->numeric()
                                 ->minValue(0)
                                 ->placeholder('0.00')
@@ -319,25 +350,24 @@ class Liquidacion extends Page
                                         ->tooltip('Pone lo que le toca traer en efectivo: lo que debía traer menos los cheques y las transferencias.')
                                         ->visible(fn (): bool => $this->loJusto() > 0)
                                         ->action(function (Set $set): void {
-                                            $set('efectivo', number_format($this->loJusto(), 2, '.', ''));
+                                            $set('efectivo', number_format($this->loJusto(), 2));
                                         }),
                                 )
+                                ->columnSpanFull()
                                 ->live(debounce: 600),
-                            // Al lado del efectivo: solo cuánto fue cada cheque y cada transferencia.
+                            // Debajo del efectivo: solo cuánto fue cada cheque y cada transferencia.
                             $this->pagos('cheques', 'Cheques', 'Agregar cheque'),
                             $this->pagos('transferencias', 'Transferencias', 'Agregar transferencia'),
                         ]),
-                ])->columnSpan(['default' => 1, 'xl' => 2]),
 
-                Group::make([
-                    Section::make('Cuadre')
-                        ->icon(Heroicon::OutlinedScale)
+                    Section::make(self::paso(3, 'Cuadre y liquidar'))
                         ->compact()
                         ->schema([
                             View::make('filament.cargas.cuadre')
                                 ->viewData(fn (): array => [
                                     'c'            => $this->cuenta(),
                                     'devoluciones' => $this->devoluciones(),
+                                    'noEntregadas' => $this->conteoFacturas()['no'],
                                 ]),
                             // Falta o sobra L 1.00 o más: por qué (queda en la liquidación y en la bitácora).
                             Radio::make('motivo')
@@ -352,7 +382,7 @@ class Liquidacion extends Page
                                 ]),
                             Textarea::make('nota')
                                 ->label(fn (): string => $this->pideMotivo() ? 'Explíquelo' : 'Nota')
-                                ->rows(3)
+                                ->rows(2)
                                 ->placeholder(fn (): string => $this->pideMotivo() ? 'Qué cliente, cuánto, cuándo lo paga…' : 'Opcional')
                                 ->helperText(fn (): ?string => $this->pideMotivo() ? 'Queda en la liquidación y en la bitácora del manifiesto, con su nombre y la hora.' : null)
                                 ->required(fn (): bool => $this->pideMotivo())
@@ -361,8 +391,9 @@ class Liquidacion extends Page
                             Actions::make([$this->accionLiquidar()])->fullWidth(),
                         ]),
                 ])
-                    // En pantalla ancha el cuadre acompaña mientras se baja por las facturas.
-                    ->extraAttributes(['style' => 'position: sticky; top: 5rem;'])
+                    // En pantalla ancha lo que trajo y el cuadre acompañan mientras se baja por las facturas
+                    // (si no caben en la pantalla, se bajan aparte).
+                    ->extraAttributes(['style' => 'position: sticky; top: 5rem; max-height: calc(100vh - 6rem); overflow-y: auto;'])
                     ->columnSpan(['default' => 1, 'xl' => 1]),
             ]);
     }
@@ -374,6 +405,8 @@ class Liquidacion extends Page
     public function devolucionAction(): Action
     {
         return DevolucionAction::deLaCarga($this->carga())
+            // La que se marcó «No se entregó» se anula: no lleva devolución.
+            ->disabled(fn (array $arguments): bool => $this->marcadaNoSeEntrego($arguments['factura'] ?? null))
             ->after(function (): void {
                 $this->cuenta = null;
                 $devueltas = $this->devueltas();
@@ -474,7 +507,74 @@ class Liquidacion extends Page
      */
     private function conEfectivo(): bool
     {
-        return is_numeric($this->data['efectivo'] ?? null);
+        return self::monto($this->data['efectivo'] ?? null) !== null;
+    }
+
+    /**
+     * Un monto del formulario, con o sin separador de miles ("50,342.86"); null si no es un número.
+     */
+    private static function monto(mixed $valor): ?float
+    {
+        if (is_string($valor)) {
+            $valor = str_replace(',', '', trim($valor));
+        }
+
+        return is_numeric($valor) ? (float) $valor : null;
+    }
+
+    /**
+     * Si la fila de la factura está marcada «No se entregó».
+     *
+     * @param array<mixed> $fila
+     */
+    private static function noSeEntrego(array $fila): bool
+    {
+        return ($fila['entrega'] ?? null) === CuentaCarga::ANULAR;
+    }
+
+    /**
+     * Si esa factura está marcada «No se entregó» en el formulario.
+     */
+    private function marcadaNoSeEntrego(mixed $facturaId): bool
+    {
+        foreach (is_array($this->data['facturas'] ?? null) ? $this->data['facturas'] : [] as $fila) {
+            if (is_array($fila) && is_numeric($fila['id'] ?? null) && is_numeric($facturaId) && (int) $fila['id'] === (int) $facturaId) {
+                return self::noSeEntrego($fila);
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Cuántas facturas van entregadas, cuántas no y cuántas tienen devolución.
+     *
+     * @return array{entregadas: int, no: int, conDevolucion: int}
+     */
+    private function conteoFacturas(): array
+    {
+        $conteo = ['entregadas' => 0, 'no' => 0, 'conDevolucion' => 0];
+
+        foreach (is_array($this->data['facturas'] ?? null) ? $this->data['facturas'] : [] as $fila) {
+            if (! is_array($fila)) {
+                continue;
+            }
+
+            $conteo[self::noSeEntrego($fila) ? 'no' : 'entregadas']++;
+            $conteo['conDevolucion'] += filled($fila['devuelto'] ?? null) ? 1 : 0;
+        }
+
+        return $conteo;
+    }
+
+    /**
+     * El título de cada paso, con su número en un círculo: «① Lo que trajo».
+     */
+    private static function paso(int $numero, string $titulo): Htmlable
+    {
+        return new HtmlString(
+            '<span aria-hidden="true" style="display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; margin-inline-end: 0.5rem; border-radius: 9999px; background: var(--primary-600); color: #fff; font-size: 0.85rem; font-weight: 700; vertical-align: middle;">'.$numero.'</span>'.e($titulo),
+        );
     }
 
     /**
@@ -548,7 +648,7 @@ class Liquidacion extends Page
             'entregas'       => $entregas,
             'no_entregas'    => self::noEntregas($this->data['facturas'] ?? []),
             'cambios'        => self::decisiones($this->data['cambios'] ?? []),
-            'efectivo'       => is_numeric($efectivo) ? (float) $efectivo : 0.0,
+            'efectivo'       => self::monto($efectivo) ?? 0.0,
             'cheques'        => self::listaDePagos($this->data['cheques'] ?? []),
             'transferencias' => self::listaDePagos($this->data['transferencias'] ?? []),
             'motivo'         => is_string($motivo) ? $motivo : null,
@@ -613,7 +713,9 @@ class Liquidacion extends Page
         $pagos = [];
 
         foreach (is_array($filas) ? $filas : [] as $fila) {
-            if (! is_array($fila) || ! is_numeric($fila['monto'] ?? null)) {
+            $monto = is_array($fila) ? self::monto($fila['monto'] ?? null) : null;
+
+            if (! is_array($fila) || $monto === null) {
                 continue;
             }
 
@@ -621,7 +723,7 @@ class Liquidacion extends Page
                 'factura_id' => is_numeric($fila['factura_id'] ?? null) ? (int) $fila['factura_id'] : null,
                 'banco'      => is_string($fila['banco'] ?? null) ? $fila['banco'] : null,
                 'referencia' => is_string($fila['referencia'] ?? null) ? $fila['referencia'] : null,
-                'monto'      => (float) $fila['monto'],
+                'monto'      => $monto,
             ];
         }
 
@@ -702,6 +804,8 @@ class Liquidacion extends Page
                 TextInput::make('monto')
                     ->hiddenLabel()
                     ->prefix('L')
+                    ->mask(RawJs::make('$money($input)'))
+                    ->stripCharacters(',')
                     ->numeric()
                     ->minValue(0.01)
                     ->required()

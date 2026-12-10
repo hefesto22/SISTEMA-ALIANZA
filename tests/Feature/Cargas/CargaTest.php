@@ -45,6 +45,7 @@ use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 use Maatwebsite\Excel\Facades\Excel;
@@ -471,11 +472,14 @@ test('al liquidar, los centavos se redondean sin motivo; si falta o sobra L 1.00
 });
 
 test('«No se entregó» pide por qué (y la explicación si es Otro); queda en la factura anulada, en la hoja de liquidación y en el reporte de no entregadas', function (): void {
-    $uno = pedidoParaCarga($this, 10);
+    $uno = pedidoParaCarga($this, 90);
     $dos = pedidoParaCarga($this, 4);
+    // Al primero le devolvieron 2: se entregó una parte, así que esa no se puede marcar «No se entregó».
+    $devolucion = app(RegistrarDevolucion::class)->ejecutar($uno, TipoDevolucion::Credito, [$uno->items()->sole()->id => ['buenas' => 2]], $this->encargado);
     $carga = app(LiquidacionDelManifiesto::class)->preparar(manifiestoDe($uno), $this->encargado);
     $facturaUno = facturaDe($uno);
     $facturaDos = facturaDe($dos);
+    $debe = round($facturaUno->total - $devolucion->total, 2);
     $this->actingAs($this->encargado);
 
     $pantalla = Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()]);
@@ -483,10 +487,18 @@ test('«No se entregó» pide por qué (y la explicación si es Otro); queda en 
     $filas = $pantalla->get('data.facturas');
     $clave = (string) collect($filas)->search(fn (array $fila): bool => $fila['id'] === $facturaDos->id);
 
-    // Sin el motivo no se liquida; con "Otro", tampoco sin la explicación.
-    $pantalla->set("data.facturas.{$clave}.entrega", CuentaCarga::ANULAR)
-        ->set('data.efectivo', $facturaUno->total)
-        ->assertSee(['Cliente cerrado', 'No tenía dinero', 'No quiso el producto', 'No lo pidió (error del vendedor)', 'No se encontró la dirección'])
+    expect($debe)->toBeGreaterThan(1000.0);
+
+    // Sin el motivo no se liquida; con "Otro", tampoco sin la explicación. La que no se entregó no lleva
+    // devolución y la que tiene devolución no se marca «No se entregó». El efectivo va con separador de miles.
+    $pantalla->assertSee(['2 entregadas', '1 con devolución', 'Tiene devolución: se entregó una parte, no se anula.'])
+        ->assertActionEnabled(TestAction::make('devolucion')->arguments(['factura' => $facturaDos->id]))
+        ->set("data.facturas.{$clave}.entrega", CuentaCarga::ANULAR)
+        ->assertSee(['1 entregada', '1 no se entregó', 'Cliente cerrado', 'No tenía dinero', 'No quiso el producto', 'No lo pidió (error del vendedor)', 'No se encontró la dirección'])
+        ->assertActionDisabled(TestAction::make('devolucion')->arguments(['factura' => $facturaDos->id]))
+        ->assertActionEnabled(TestAction::make('devolucion')->arguments(['factura' => $facturaUno->id]))
+        ->set('data.efectivo', number_format($debe, 2))
+        ->assertSee('Lo justo: '.lempiras($debe))
         ->call('liquidar')
         ->assertHasFormErrors(["facturas.{$clave}.motivo_no_entrega"])
         ->set("data.facturas.{$clave}.motivo_no_entrega", MotivoNoEntrega::Otro->value)

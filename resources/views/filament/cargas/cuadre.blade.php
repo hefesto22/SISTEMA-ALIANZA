@@ -4,11 +4,13 @@
     centavos, "Falta L. …" o "Sobra L. …"); debajo, de dónde sale lo que
     debía traer y lo que trajo. Si cuadra (o es de centavos), recuerda que
     los centavos se liquidan en número cerrado, sin motivo.
-    Datos: $c = App\Domain\Cargas\CuentaCarga::de(); $devoluciones (las de crédito, en texto).
+    Datos: $c = App\Domain\Cargas\CuentaCarga::de(); $devoluciones (las de crédito, en texto);
+    $noEntregadas (cuántas se marcaron «No se entregó»).
 --}}
 @php
     /** @var array<string, int|float> $c */
     $devoluciones ??= [];
+    $noEntregadas ??= 0;
     $diferencia = (float) $c['diferencia'];
     $tipo = \App\Domain\Cargas\CuentaCarga::tipo($diferencia);
     $tono = match ($tipo) {
@@ -58,11 +60,11 @@
         <p class="cq-titulo">Lo que debía traer</p>
         <ul class="cq-lista">
             <li><span>Salió con</span><b>{{ lempiras((float) $c['salio']) }}</b></li>
-            <li><span>No se entregó</span><b>{{ (float) $c['no_entregado'] > 0 ? '− '.lempiras((float) $c['no_entregado']) : lempiras(0) }}</b></li>
+            <li><span>No se entregó{{ $noEntregadas > 0 ? ' ('.$noEntregadas.')' : '' }}</span><b>{{ (float) $c['no_entregado'] > 0 ? '− '.lempiras((float) $c['no_entregado']) : lempiras(0) }}</b></li>
             @if ((float) ($c['credito'] ?? 0) > 0)
                 <li><span>A crédito (no se cobra)</span><b>− {{ lempiras((float) $c['credito']) }}</b></li>
             @endif
-            <li><span>Devoluciones con crédito</span><b>{{ (float) $c['devuelto'] > 0 ? '− '.lempiras((float) $c['devuelto']) : lempiras(0) }}</b></li>
+            <li><span>Devoluciones con crédito{{ $devoluciones !== [] ? ' ('.count($devoluciones).')' : '' }}</span><b>{{ (float) $c['devuelto'] > 0 ? '− '.lempiras((float) $c['devuelto']) : lempiras(0) }}</b></li>
             <li class="suma"><span>Debía traer</span><b>{{ lempiras((float) $c['debe_traer']) }}</b></li>
         </ul>
     </div>
@@ -71,8 +73,12 @@
         <p class="cq-titulo">Lo que trajo</p>
         <ul class="cq-lista">
             <li><span>Efectivo</span><b>{{ lempiras((float) $c['efectivo']) }}</b></li>
-            <li><span>Cheques</span><b>{{ lempiras((float) $c['cheques']) }}</b></li>
-            <li><span>Transferencias</span><b>{{ lempiras((float) $c['transferencias']) }}</b></li>
+            @if ((float) $c['cheques'] > 0)
+                <li><span>Cheques</span><b>{{ lempiras((float) $c['cheques']) }}</b></li>
+            @endif
+            @if ((float) $c['transferencias'] > 0)
+                <li><span>Transferencias</span><b>{{ lempiras((float) $c['transferencias']) }}</b></li>
+            @endif
             <li class="suma"><span>Trajo</span><b>{{ lempiras((float) $c['trajo']) }}</b></li>
         </ul>
     </div>
@@ -81,9 +87,9 @@
         <p class="cq-nota">Devoluciones que se descuentan: {{ implode('; ', $devoluciones) }}.</p>
     @endif
 
-    @unless (\App\Domain\Cargas\CuentaCarga::pideMotivo($diferencia))
+    @if ($tipo === \App\Domain\Cargas\CuentaCarga::REDONDEADA)
         <p class="cq-nota">Si la diferencia es de centavos (menos de {{ lempiras(\App\Domain\Cargas\CuentaCarga::REDONDEO) }}), se liquida en número cerrado, sin motivo: queda anotada como redondeo.</p>
-    @endunless
+    @endif
 
     @if ((float) $c['anuladas'] > 0)
         <p class="cq-nota">Las facturas anuladas al corregir el pedido no se cobran: va la que las sustituye.</p>
