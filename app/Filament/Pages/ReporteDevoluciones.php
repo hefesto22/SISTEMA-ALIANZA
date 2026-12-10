@@ -36,6 +36,10 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * "Acta de baja": lo dañado del periodo para darlo de baja del inventario
  * con las firmas (una hoja por bodega; ImprimirReporteController::actaDeBaja).
  *
+ * Ver "No entregadas" (2026-12-10): las facturas que no se entregaron y se
+ * anularon al liquidar, por motivo y por vendedor. Una factura no es de un
+ * proveedor ni de un motivo de devolución: ahí no se piden esos filtros.
+ *
  * Lo ven quienes ven las devoluciones (administración, de todas las bodegas
  * o de una; el encargado, de la suya). Las cuentas:
  * App\Domain\Reportes\DevolucionesDelPeriodo.
@@ -123,13 +127,15 @@ class ReporteDevoluciones extends Page
                         ->options(fn (): array => Proveedor::query()->orderBy('nombre')->get()->mapWithKeys(fn (Proveedor $p): array => [$p->id => $p->etiqueta()])->all())
                         ->searchable()
                         ->live()
+                        ->visible(fn (Get $get): bool => $get('ver') !== 'no_entregadas')
                         ->helperText(fn (Get $get): ?string => filled($get('proveedor_id')) ? null : 'Escoja uno para sacar lo dañado que se le reclama.'),
                     Select::make('motivo_id')
                         ->label('Motivo')
                         ->placeholder('Todos los motivos')
                         ->options(fn (): array => MotivoDevolucion::todos())
                         ->searchable()
-                        ->live(),
+                        ->live()
+                        ->visible(fn (Get $get): bool => $get('ver') !== 'no_entregadas'),
                     Select::make('bodega_id')
                         ->label('Bodega')
                         ->placeholder('Todas las bodegas')
@@ -174,12 +180,14 @@ class ReporteDevoluciones extends Page
     public function reporte(): DevolucionesDelPeriodo
     {
         $usuario = Acceso::usuario() ?? abort(403);
+        // Las no entregadas no van por proveedor ni por motivo de devolución.
+        $porProducto = $this->ver() !== 'no_entregadas';
 
         return new DevolucionesDelPeriodo(
             Periodo::de(DevolucionesDelPeriodo::periodo($this->filtros['periodo'] ?? null), $this->filtros['desde'] ?? null, $this->filtros['hasta'] ?? null),
             AlcanceReporte::bodega($usuario, $this->filtros['bodega_id'] ?? null),
-            AlcanceReporte::proveedor($this->filtros['proveedor_id'] ?? null),
-            MotivoDevolucion::deId($this->filtros['motivo_id'] ?? null),
+            $porProducto ? AlcanceReporte::proveedor($this->filtros['proveedor_id'] ?? null) : null,
+            $porProducto ? MotivoDevolucion::deId($this->filtros['motivo_id'] ?? null) : null,
         );
     }
 

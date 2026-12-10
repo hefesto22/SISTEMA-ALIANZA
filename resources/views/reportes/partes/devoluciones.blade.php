@@ -3,6 +3,8 @@
     (App\Filament\Pages\ReporteDevoluciones) y en la hoja de imprimir
     (ImprimirReporteController::devoluciones).
     Datos: $d = App\Domain\Reportes\DevolucionesDelPeriodo::datos().
+    Las facturas que no se entregaron van al final (o solas, en Ver: No
+    entregadas): reportes.partes.no-entregadas.
 --}}
 @php
     /** @var array<string, mixed> $d */
@@ -19,6 +21,7 @@
 </style>
 
 <div class="rp">
+    @if ($d['ver'] !== 'no_entregadas')
     @if ($t['devoluciones'] === 0)
         <div class="rp-vacio">No hay devoluciones{{ $conProveedor ? ' de productos de '.$d['proveedor'] : '' }} del {{ $d['periodo'] }} en {{ $d['todas'] ? 'ninguna bodega' : $d['bodega'] }}.</div>
     @else
@@ -225,5 +228,14 @@
                 <div class="rp-nota">Regresó a bodega y pérdida van a costo; el crédito es lo que se le devolvió al cliente (con ISV).</div>
             </section>
         @endif
+    @endif
+    @endif
+
+    @if ($d['no_entregadas'] !== null)
+        @include('reportes.partes.no-entregadas', [
+            'n'      => $d['no_entregadas'],
+            'sola'   => $d['ver'] === 'no_entregadas',
+            'donde'  => $d['periodo'].' en '.($d['todas'] ? 'ninguna bodega' : $d['bodega']),
+        ])
     @endif
 </div>

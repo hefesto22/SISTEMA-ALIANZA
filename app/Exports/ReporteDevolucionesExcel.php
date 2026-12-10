@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace App\Exports;
 
 use App\Domain\Reportes\DevolucionesDelPeriodo;
+use App\Domain\Reportes\NoEntregadasDelPeriodo;
 use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 
 /**
  * El reporte de devoluciones y pérdidas en Excel: una hoja por parte
- * (resumen, pérdidas por proveedor, pérdidas por producto, cambio por cambio
- * y cada devolución), según lo que se escogió.
+ * (resumen, pérdidas por proveedor, pérdidas por producto, cambio por cambio,
+ * cada devolución y las facturas que no se entregaron), según lo que se
+ * escogió.
  */
 final class ReporteDevolucionesExcel implements Export, WithMultipleSheets
 {
@@ -48,12 +50,19 @@ final class ReporteDevolucionesExcel implements Export, WithMultipleSheets
             $hojas[] = $this->devoluciones();
         }
 
+        $noEntregadas = $this->reporte->noEntregadas($ver);
+
+        if ($noEntregadas !== null) {
+            $hojas[] = $this->noEntregadas($noEntregadas);
+        }
+
         return $hojas;
     }
 
     private function resumen(): HojaReporte
     {
         $t = $this->reporte->totales();
+        $n = $this->reporte->noEntregadas('todo')?->totales();
 
         $filas = [
             ['Devoluciones', $t['devoluciones']],
@@ -66,10 +75,18 @@ final class ReporteDevolucionesExcel implements Export, WithMultipleSheets
             ['Devuelto en crédito (con ISV)', $t['credito']],
         ];
 
+        $tipos = array_fill(0, 4, HojaReporte::ENTERO);
+
+        if ($n !== null) {
+            $tipos[count($filas)] = HojaReporte::ENTERO;
+            $filas[] = ['Facturas que no se entregaron (anuladas al liquidar)', $n['facturas']];
+            $filas[] = ['No se entregó (con ISV)', $n['total']];
+        }
+
         return new HojaReporte('Resumen', $this->encabezado(), [
             'Concepto' => HojaReporte::TEXTO,
             'Monto'    => HojaReporte::DINERO,
-        ], $filas, tipoPorFila: array_fill(0, 4, HojaReporte::ENTERO));
+        ], $filas, tipoPorFila: $tipos);
     }
 
     private function perdidasPorProveedor(): HojaReporte
@@ -198,6 +215,42 @@ final class ReporteDevolucionesExcel implements Export, WithMultipleSheets
     }
 
     /**
+     * Las facturas que no se entregaron (anuladas al liquidar), una por una, con por qué.
+     */
+    private function noEntregadas(NoEntregadasDelPeriodo $reporte): HojaReporte
+    {
+        $columnas = [
+            'Liquidado'   => HojaReporte::TEXTO,
+            'Manifiesto'  => HojaReporte::TEXTO,
+            'Factura'     => HojaReporte::TEXTO,
+            'Pedido'      => HojaReporte::TEXTO,
+            'Cliente'     => HojaReporte::TEXTO,
+            'Municipio'   => HojaReporte::TEXTO,
+            'Vendedor'    => HojaReporte::TEXTO,
+            'Ruta'        => HojaReporte::TEXTO,
+            'Por qué'     => HojaReporte::TEXTO,
+            'Explicación' => HojaReporte::TEXTO,
+            'Total'       => HojaReporte::DINERO,
+        ];
+
+        $filas = array_map(fn (array $f): array => [
+            $f['fecha'],
+            $f['manifiesto'],
+            $f['factura'],
+            $f['pedido'],
+            $f['cliente'],
+            $f['municipio'],
+            $f['vendedor'],
+            $f['ruta'],
+            $f['motivo'],
+            $f['nota'],
+            $f['total'],
+        ], $reporte->facturas());
+
+        return new HojaReporte('No entregadas', $this->encabezado(), $columnas, $filas, ['Total', '', '', '', '', '', '', '', '', '', $reporte->totales()['total']]);
+    }
+
+    /**
      * @return list<string>
      */
     private function encabezado(): array
@@ -205,7 +258,7 @@ final class ReporteDevolucionesExcel implements Export, WithMultipleSheets
         return [
             $this->reporte->titulo(DevolucionesDelPeriodo::ver($this->ver)),
             'Periodo: '.$this->reporte->periodo->texto().' · '.$this->reporte->alcance(),
-            'Pérdidas, lo que regresó a bodega y lo repuesto van a costo; el crédito, con ISV. Por la fecha de la devolución. Sacado el '.now()->format('d/m/Y H:i').'.',
+            'Pérdidas, lo que regresó a bodega y lo repuesto van a costo; el crédito y lo que no se entregó, con ISV. Por la fecha de la devolución; lo que no se entregó, por la de la liquidación. Sacado el '.now()->format('d/m/Y H:i').'.',
         ];
     }
 }

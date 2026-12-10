@@ -332,7 +332,7 @@ final class HojaDeCarga
 
         return match (true) {
             $renglon->estado === EntregaFactura::OtraCarga          => 'No se entregó: quedó para otra carga',
-            self::noSeEntrego($renglon)                             => 'No se entregó: se anuló',
+            self::noSeEntrego($renglon)                             => 'No se entregó: se anuló'.($renglon->porQueNoSeEntrego() === null ? '' : ' · '.$renglon->porQueNoSeEntrego()),
             $factura->estaAnulada() && $factura->reemplazo !== null => 'Anulada al corregir el pedido: la sustituye '.self::corto($factura->reemplazo->numero),
             $factura->estaAnulada()                                 => 'Anulada',
             default                                                 => null,

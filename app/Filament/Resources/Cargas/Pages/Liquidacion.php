@@ -15,6 +15,7 @@ use App\Domain\Facturacion\ResumenDelDia;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoFactura;
 use App\Enums\MotivoDiferencia;
+use App\Enums\MotivoNoEntrega;
 use App\Enums\TipoDevolucion;
 use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
@@ -28,6 +29,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Repeater\TableColumn;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
@@ -56,7 +58,9 @@ use Illuminate\Support\Facades\Gate;
  * (LiquidacionDelManifiesto::sincronizar).
  *
  *  - Cada factura viene como entregada; se cambian solo las que no se
- *    entregaron (la factura se anula y lo que llevaba regresa a la bodega).
+ *    entregaron (la factura se anula y lo que llevaba regresa a la bodega)
+ *    y se escoge por qué (MotivoNoEntrega, obligatorio desde el
+ *    2026-12-10; "Otro" con la explicación).
  *  - Cada orden de cambio que iba viene como entregada; la que no se
  *    entregó pasa al manifiesto siguiente (en una carga de antes, regresa a
  *    la bodega).
@@ -159,7 +163,7 @@ class Liquidacion extends Page
             ->components([
                 Group::make([
                     Section::make('Cada factura')
-                        ->description('Todas vienen como entregadas: cambie solo las que no se entregaron (la factura se anula y lo que llevaba regresa a la bodega). Si un cliente devolvió algo o le faltó producto, regístrelo con el botón de devolución de su fila: lo de crédito se descuenta del cuadre.')
+                        ->description('Todas vienen como entregadas: cambie solo las que no se entregaron y escoja por qué (la factura se anula, lo que llevaba regresa a la bodega y el original se guarda con las copias, marcado ANULADA). Si un cliente devolvió algo o le faltó producto, regístrelo con el botón de devolución de su fila: lo de crédito se descuenta del cuadre.')
                         ->icon(Heroicon::OutlinedDocumentText)
                         ->compact()
                         ->schema([
@@ -209,19 +213,39 @@ class Liquidacion extends Page
                                         // Sin partirse en dos líneas ("L." arriba y el monto abajo).
                                         ->state(fn (Get $get): string => str_replace(' ', "\u{00A0}", lempiras((float) $get('monto'))))
                                         ->alignEnd(),
-                                    ToggleButtons::make('entrega')
-                                        ->hiddenLabel()
-                                        ->options([
-                                            CuentaCarga::ENTREGADA => 'Entregada',
-                                            CuentaCarga::ANULAR    => 'No se entregó',
-                                        ])
-                                        ->colors([
-                                            CuentaCarga::ENTREGADA => 'success',
-                                            CuentaCarga::ANULAR    => 'danger',
-                                        ])
-                                        ->grouped()
-                                        ->required()
-                                        ->live(),
+                                    // Qué pasó y, si no se entregó, por qué (obligatorio; "Otro" con la explicación).
+                                    Group::make([
+                                        ToggleButtons::make('entrega')
+                                            ->hiddenLabel()
+                                            ->options([
+                                                CuentaCarga::ENTREGADA => 'Entregada',
+                                                CuentaCarga::ANULAR    => 'No se entregó',
+                                            ])
+                                            ->colors([
+                                                CuentaCarga::ENTREGADA => 'success',
+                                                CuentaCarga::ANULAR    => 'danger',
+                                            ])
+                                            ->grouped()
+                                            ->required()
+                                            ->live(),
+                                        Select::make('motivo_no_entrega')
+                                            ->label('¿Por qué no se entregó?')
+                                            ->hiddenLabel()
+                                            ->placeholder('¿Por qué no se entregó?')
+                                            ->options(MotivoNoEntrega::opciones())
+                                            ->visible(fn (Get $get): bool => $get('entrega') === CuentaCarga::ANULAR)
+                                            ->required(fn (Get $get): bool => $get('entrega') === CuentaCarga::ANULAR)
+                                            ->validationMessages(['required' => 'Escoja por qué no se entregó.'])
+                                            ->live(),
+                                        TextInput::make('nota_no_entrega')
+                                            ->label('Explicación')
+                                            ->hiddenLabel()
+                                            ->placeholder('Explique por qué no se entregó')
+                                            ->maxLength(150)
+                                            ->visible(fn (Get $get): bool => self::pideExplicacion($get))
+                                            ->required(fn (Get $get): bool => self::pideExplicacion($get))
+                                            ->validationMessages(['required' => 'Explique por qué no se entregó.']),
+                                    ]),
                                 ]),
                             // Lo que se dio del camión en cambios tiene que haberle faltado a otro cliente.
                             View::make('filament.cargas.cambios-del-camion')
@@ -509,7 +533,7 @@ class Liquidacion extends Page
     /**
      * Lo del formulario, como lo pide LiquidarCarga.
      *
-     * @return array{entregas: array<int, string>, cambios: array<int, string>, efectivo: float, cheques: list<array{factura_id: int|null, banco: string|null, referencia: string|null, monto: float}>, transferencias: list<array{factura_id: int|null, banco: string|null, referencia: string|null, monto: float}>, motivo: string|null, nota: string|null}
+     * @return array{entregas: array<int, string>, no_entregas: array<int, array{motivo: string|null, nota: string|null}>, cambios: array<int, string>, efectivo: float, cheques: list<array{factura_id: int|null, banco: string|null, referencia: string|null, monto: float}>, transferencias: list<array{factura_id: int|null, banco: string|null, referencia: string|null, monto: float}>, motivo: string|null, nota: string|null}
      */
     private function datos(): array
     {
@@ -521,6 +545,7 @@ class Liquidacion extends Page
 
         return [
             'entregas'       => $entregas,
+            'no_entregas'    => self::noEntregas($this->data['facturas'] ?? []),
             'cambios'        => self::decisiones($this->data['cambios'] ?? []),
             'efectivo'       => is_numeric($efectivo) ? (float) $efectivo : 0.0,
             'cheques'        => self::listaDePagos($this->data['cheques'] ?? []),
@@ -546,6 +571,35 @@ class Liquidacion extends Page
         }
 
         return $decisiones;
+    }
+
+    /**
+     * Por qué no se entregó cada factura que se marcó así: [id => motivo y explicación].
+     *
+     * @return array<int, array{motivo: string|null, nota: string|null}>
+     */
+    private static function noEntregas(mixed $filas): array
+    {
+        $porQue = [];
+
+        foreach (is_array($filas) ? $filas : [] as $fila) {
+            if (is_array($fila) && is_numeric($fila['id'] ?? null) && ($fila['entrega'] ?? null) === CuentaCarga::ANULAR) {
+                $porQue[(int) $fila['id']] = [
+                    'motivo' => is_string($fila['motivo_no_entrega'] ?? null) ? $fila['motivo_no_entrega'] : null,
+                    'nota'   => is_string($fila['nota_no_entrega'] ?? null) ? $fila['nota_no_entrega'] : null,
+                ];
+            }
+        }
+
+        return $porQue;
+    }
+
+    /**
+     * La fila no se entregó por "Otro": hay que explicarlo.
+     */
+    private static function pideExplicacion(Get $get): bool
+    {
+        return $get('entrega') === CuentaCarga::ANULAR && $get('motivo_no_entrega') === MotivoNoEntrega::Otro->value;
     }
 
     /**
@@ -593,6 +647,7 @@ class Liquidacion extends Page
 
         if ($anular > 0) {
             $partes[] = ($anular === 1 ? '1 factura no se entregó y se anula' : "{$anular} facturas no se entregaron y se anulan").' (lo que llevaban regresa a la bodega).';
+            $partes[] = 'Guarde el original y las copias '.($anular === 1 ? 'de esa factura' : 'de esas facturas').', marcados ANULADA.';
         }
 
         $cambios = array_count_values($this->datos()['cambios']);
@@ -683,13 +738,15 @@ class Liquidacion extends Page
             $ruta = $factura->pedido->ruta?->codigo();
 
             $filas[] = [
-                'id'       => $factura->id,
-                'corto'    => HojaDeCarga::corto($factura->numero),
-                'cliente'  => $factura->cliente_nombre,
-                'detalle'  => ($factura->a_credito ? 'A CRÉDITO (no se cobra) · ' : '').($ruta !== null ? $ruta.' · ' : '').($municipio !== null ? $municipio.' · ' : '').'vendió '.$factura->pedido->vendedor->name,
-                'devuelto' => $devueltas[$factura->id] ?? '',
-                'monto'    => $factura->total,
-                'entrega'  => CuentaCarga::ENTREGADA,
+                'id'                => $factura->id,
+                'corto'             => HojaDeCarga::corto($factura->numero),
+                'cliente'           => $factura->cliente_nombre,
+                'detalle'           => ($factura->a_credito ? 'A CRÉDITO (no se cobra) · ' : '').($ruta !== null ? $ruta.' · ' : '').($municipio !== null ? $municipio.' · ' : '').'vendió '.$factura->pedido->vendedor->name,
+                'devuelto'          => $devueltas[$factura->id] ?? '',
+                'monto'             => $factura->total,
+                'entrega'           => CuentaCarga::ENTREGADA,
+                'motivo_no_entrega' => null,
+                'nota_no_entrega'   => null,
             ];
         }
 

@@ -34,6 +34,12 @@ use stdClass;
  * Lo dañado se da de baja del inventario con el acta de baja del periodo
  * (acta()): una por bodega, renglón por renglón, con las firmas.
  *
+ * "No entregadas" (2026-12-10): las facturas que no se entregaron y se
+ * anularon al liquidar, por motivo, por vendedor y una por una
+ * (NoEntregadasDelPeriodo, por el día en que se liquidó). Van solas o en
+ * "Todo" sin proveedor ni motivo escogido: una factura no es de un
+ * proveedor ni tiene un motivo de devolución.
+ *
  * @phpstan-type ActaRenglon array{fecha: string, devolucion: string, tipo: string, factura: string|null, cliente: string, motivo: string|null, codigo: string, producto: string, proveedor: string, presentacion: string, cantidad: int, costo: float, perdida: float}
  * @phpstan-type Acta array{bodega: string, direccion: string|null, renglones: list<ActaRenglon>, proveedores: list<array{proveedor: string, productos: int, perdida: float}>, total: float}
  */
@@ -41,10 +47,11 @@ final class DevolucionesDelPeriodo
 {
     /** Lo que se puede sacar: todo junto o cada parte por separado. */
     public const VER = [
-        'todo'         => 'Todo',
-        'perdidas'     => 'Pérdidas',
-        'cambios'      => 'Cambio por cambio',
-        'devoluciones' => 'Cada devolución',
+        'todo'          => 'Todo',
+        'perdidas'      => 'Pérdidas',
+        'cambios'       => 'Cambio por cambio',
+        'devoluciones'  => 'Cada devolución',
+        'no_entregadas' => 'No entregadas',
     ];
 
     private const PROVEEDOR = "COALESCE(NULLIF(pv.nombre_corto, ''), pv.nombre)";
@@ -53,6 +60,8 @@ final class DevolucionesDelPeriodo
 
     /** @var array{devoluciones: int, cambios: int, creditos: int, perdida: float, productos_perdidos: int, regreso: float, repuesto: float, credito: float}|null */
     private ?array $totales = null;
+
+    private ?NoEntregadasDelPeriodo $deNoEntregadas = null;
 
     public function __construct(
         public readonly Periodo $periodo,
@@ -356,6 +365,21 @@ final class DevolucionesDelPeriodo
     }
 
     /**
+     * Las facturas que no se entregaron, si van en lo que se escogió: solas
+     * ("No entregadas") o en "Todo" sin proveedor ni motivo escogido.
+     */
+    public function noEntregadas(string $ver): ?NoEntregadasDelPeriodo
+    {
+        $ver = self::ver($ver);
+
+        if ($ver !== 'no_entregadas' && ($ver !== 'todo' || $this->proveedor !== null || $this->motivo !== null)) {
+            return null;
+        }
+
+        return $this->deNoEntregadas ??= new NoEntregadasDelPeriodo($this->periodo, $this->bodega);
+    }
+
+    /**
      * Lo que va en pantalla y en el PDF según lo que se escogió en "Ver".
      *
      * @return array<string, mixed>
@@ -368,19 +392,20 @@ final class DevolucionesDelPeriodo
         $devoluciones = self::incluye($ver, 'devoluciones') ? $this->devoluciones() : null;
 
         return [
-            'ver'          => $ver,
-            'titulo'       => $this->titulo($ver),
-            'periodo'      => $this->periodo->texto(),
-            'bodega'       => $this->nombreBodega(),
-            'alcance'      => $this->alcance(),
-            'proveedor'    => $this->proveedor?->etiqueta(),
-            'todas'        => $this->bodega === null,
-            'totales'      => $this->totales(),
-            'proveedores'  => $perdidas !== null && $this->proveedor === null ? $this->perdidasPorProveedor() : [],
-            'perdidas'     => $perdidas === null ? null : self::recortar($perdidas, $limite),
-            'cambios'      => $cambios === null ? null : self::recortar($cambios, $limite),
-            'devoluciones' => $devoluciones === null ? null : self::recortar($devoluciones, $limite),
-            'cuantos'      => [
+            'ver'           => $ver,
+            'titulo'        => $this->titulo($ver),
+            'periodo'       => $this->periodo->texto(),
+            'bodega'        => $this->nombreBodega(),
+            'alcance'       => $this->alcance(),
+            'proveedor'     => $this->proveedor?->etiqueta(),
+            'todas'         => $this->bodega === null,
+            'totales'       => $this->totales(),
+            'proveedores'   => $perdidas !== null && $this->proveedor === null ? $this->perdidasPorProveedor() : [],
+            'perdidas'      => $perdidas === null ? null : self::recortar($perdidas, $limite),
+            'cambios'       => $cambios === null ? null : self::recortar($cambios, $limite),
+            'devoluciones'  => $devoluciones === null ? null : self::recortar($devoluciones, $limite),
+            'no_entregadas' => $this->noEntregadas($ver)?->datos($limite),
+            'cuantos'       => [
                 'perdidas'     => $perdidas === null ? 0 : count($perdidas),
                 'cambios'      => $cambios === null ? 0 : count($cambios),
                 'devoluciones' => $devoluciones === null ? 0 : count($devoluciones),

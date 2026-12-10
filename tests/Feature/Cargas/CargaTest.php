@@ -14,14 +14,20 @@ use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Pedidos\CorregirPedido;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
+use App\Domain\Reportes\NoEntregadasDelPeriodo;
+use App\Domain\Reportes\Periodo;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoCarga;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
 use App\Enums\MotivoDiferencia;
+use App\Enums\MotivoNoEntrega;
 use App\Enums\Rol;
 use App\Enums\TipoDevolucion;
+use App\Exports\HojaReporte;
+use App\Exports\ReporteDevolucionesExcel;
+use App\Filament\Pages\ReporteDevoluciones;
 use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Cargas\Pages\Liquidacion;
 use App\Filament\Resources\Cargas\Pages\ListCargas;
@@ -41,6 +47,7 @@ use App\Models\Producto;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
+use Maatwebsite\Excel\Facades\Excel;
 
 /**
  * Liquidar el manifiesto (2026-11-30: ya no se carga el camión en el
@@ -190,6 +197,7 @@ test('liquidar: lo entregado menos lo devuelto; la que no se entregó se anula y
     expect($devolucion->fresh()?->carga_id)->toBe($carga->id);
 
     $entregas = [facturaDe($tres)->id => CuentaCarga::ANULAR];
+    $porQue = [facturaDe($tres)->id => ['motivo' => MotivoNoEntrega::ClienteCerrado]];
     $debe = round(facturaDe($uno)->total + facturaDe($dos)->total - $devolucion->total, 2);
     $cuenta = CuentaCarga::de($carga, $entregas, 0.0, [], []);
 
@@ -199,9 +207,14 @@ test('liquidar: lo entregado menos lo devuelto; la que no se entregó se anula y
 
     $liquidar = app(LiquidarCarga::class);
 
-    expect(fn () => $liquidar->ejecutar($carga, ['entregas' => $entregas, 'efectivo' => $debe - 10, 'cheques' => [], 'transferencias' => []], $this->encargado))
+    // La que no se entregó lleva por qué; "Otro", con la explicación.
+    expect(fn () => $liquidar->ejecutar($carga, ['entregas' => $entregas, 'efectivo' => $debe, 'cheques' => [], 'transferencias' => []], $this->encargado))
+        ->toThrow(ReglaNegocioException::class, 'Factura '.HojaDeCarga::corto(facturaDe($tres)->numero).' ('.facturaDe($tres)->cliente_nombre.'): escoja por qué no se entregó.')
+        ->and(fn () => $liquidar->ejecutar($carga, ['entregas' => $entregas, 'no_entregas' => [facturaDe($tres)->id => ['motivo' => 'otro', 'nota' => ' ']], 'efectivo' => $debe, 'cheques' => [], 'transferencias' => []], $this->encargado))
+        ->toThrow(ReglaNegocioException::class, 'explique por qué no se entregó')
+        ->and(fn () => $liquidar->ejecutar($carga, ['entregas' => $entregas, 'no_entregas' => $porQue, 'efectivo' => $debe - 10, 'cheques' => [], 'transferencias' => []], $this->encargado))
         ->toThrow(ReglaNegocioException::class, 'escoja por qué falta')
-        ->and(fn () => $liquidar->ejecutar($carga, ['entregas' => $entregas, 'efectivo' => $debe - 10, 'cheques' => [], 'transferencias' => [], 'motivo' => MotivoDiferencia::ClienteDebe], $this->encargado))
+        ->and(fn () => $liquidar->ejecutar($carga, ['entregas' => $entregas, 'no_entregas' => $porQue, 'efectivo' => $debe - 10, 'cheques' => [], 'transferencias' => [], 'motivo' => MotivoDiferencia::ClienteDebe], $this->encargado))
         ->toThrow(ReglaNegocioException::class, 'explique en la nota');
 
     $antes = Existencia::de($this->bodega->id, $this->un->id);
@@ -209,6 +222,7 @@ test('liquidar: lo entregado menos lo devuelto; la que no se entregó se anula y
 
     $carga = $liquidar->ejecutar($carga, [
         'entregas'       => $entregas,
+        'no_entregas'    => $porQue,
         'efectivo'       => $debe - 50,
         'cheques'        => [['factura_id' => facturaDe($dos)->id, 'banco' => 'bac', 'referencia' => '000123', 'monto' => 30.0]],
         'transferencias' => [['banco' => 'atlántida', 'referencia' => 'tr-9', 'monto' => 20.0]],
@@ -219,6 +233,8 @@ test('liquidar: lo entregado menos lo devuelto; la que no se entregó se anula y
         ->and($carga->renglones()->pluck('estado')->all())->toBe([EntregaFactura::Entregada, EntregaFactura::Entregada, EntregaFactura::Anulada])
         ->and($tres->fresh()?->estado)->toBe(EstadoPedido::Anulado)
         ->and($facturaTres->fresh()?->estado)->toBe(EstadoFactura::Anulada)
+        ->and($facturaTres->fresh()?->motivo_anulacion)->toBe('NO SE ENTREGÓ: CLIENTE CERRADO · MANIFIESTO MAN-COP-00001')
+        ->and($carga->renglones()->where('factura_id', $facturaTres->id)->sole()->porQueNoSeEntrego())->toBe('Cliente cerrado')
         ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe($antes + 4)
         ->and($carga->pagos()->pluck('banco')->all())->toBe(['BAC', 'ATLÁNTIDA'])
         ->and(manifiestoDe($uno)->estaLiquidado())->toBeTrue()
@@ -452,4 +468,82 @@ test('al liquidar, los centavos se redondean sin motivo; si falta o sobra L 1.00
         ->filterTable('diferencia', CuentaCarga::CUADRA)
         ->assertCanSeeTableRecords([$otra])
         ->assertCanNotSeeTableRecords([$carga]);
+});
+
+test('«No se entregó» pide por qué (y la explicación si es Otro); queda en la factura anulada, en la hoja de liquidación y en el reporte de no entregadas', function (): void {
+    $uno = pedidoParaCarga($this, 10);
+    $dos = pedidoParaCarga($this, 4);
+    $carga = app(LiquidacionDelManifiesto::class)->preparar(manifiestoDe($uno), $this->encargado);
+    $facturaUno = facturaDe($uno);
+    $facturaDos = facturaDe($dos);
+    $this->actingAs($this->encargado);
+
+    $pantalla = Livewire::test(Liquidacion::class, ['record' => $carga->getRouteKey()]);
+    /** @var array<string, array<string, mixed>> $filas */
+    $filas = $pantalla->get('data.facturas');
+    $clave = (string) collect($filas)->search(fn (array $fila): bool => $fila['id'] === $facturaDos->id);
+
+    // Sin el motivo no se liquida; con "Otro", tampoco sin la explicación.
+    $pantalla->set("data.facturas.{$clave}.entrega", CuentaCarga::ANULAR)
+        ->set('data.efectivo', $facturaUno->total)
+        ->assertSee(['Cliente cerrado', 'No tenía dinero', 'No quiso el producto', 'No lo pidió (error del vendedor)', 'No se encontró la dirección'])
+        ->call('liquidar')
+        ->assertHasFormErrors(["facturas.{$clave}.motivo_no_entrega"])
+        ->set("data.facturas.{$clave}.motivo_no_entrega", MotivoNoEntrega::Otro->value)
+        ->call('liquidar')
+        ->assertHasFormErrors(["facturas.{$clave}.nota_no_entrega"])
+        ->set("data.facturas.{$clave}.nota_no_entrega", 'el dueño estaba de viaje')
+        ->call('liquidar')
+        ->assertHasNoFormErrors()
+        ->assertNotified('MAN-COP-00001 liquidado: cuadra');
+
+    $renglon = $carga->renglones()->where('factura_id', $facturaDos->id)->sole();
+
+    expect([$renglon->estado, $renglon->motivo_no_entrega, $renglon->nota_no_entrega, $renglon->porQueNoSeEntrego()])
+        ->toBe([EntregaFactura::Anulada, MotivoNoEntrega::Otro, 'EL DUEÑO ESTABA DE VIAJE', 'Otro: EL DUEÑO ESTABA DE VIAJE'])
+        ->and($facturaDos->fresh()?->motivo_anulacion)->toBe('NO SE ENTREGÓ: EL DUEÑO ESTABA DE VIAJE · MANIFIESTO MAN-COP-00001')
+        ->and($dos->fresh()?->estado)->toBe(EstadoPedido::Anulado);
+
+    $this->get(route('cargas.imprimir', ['carga' => $carga, 'hoja' => 'liquidacion']))
+        ->assertOk()
+        ->assertSee('No se entregó: se anuló · Otro: EL DUEÑO ESTABA DE VIAJE');
+
+    // El reporte: por motivo (primero los que tienen), por vendedor y una por una; lo que salió, para compararlo.
+    $reporte = new NoEntregadasDelPeriodo(Periodo::de('mes'), $this->bodega);
+
+    expect($reporte->totales())->toBe([
+        'facturas'    => 1,
+        'total'       => round($facturaDos->total, 2),
+        'salio'       => round($carga->fresh()?->total_carga ?? 0.0, 2),
+        'manifiestos' => 1,
+        'porcentaje'  => round($facturaDos->total / ($carga->fresh()?->total_carga ?? 1.0) * 100, 1),
+    ])
+        ->and(array_map(fn (array $f): array => [$f['manifiesto'], $f['factura'], $f['cliente'], $f['vendedor'], $f['motivo'], $f['nota']], $reporte->facturas()))->toBe([
+            ['MAN-COP-00001', HojaDeCarga::corto($facturaDos->numero), $facturaDos->cliente_nombre, $this->vendedor->name, 'Otro', 'EL DUEÑO ESTABA DE VIAJE'],
+        ])
+        ->and($reporte->porMotivo()[0])->toBe(['motivo' => 'Otro', 'facturas' => 1, 'total' => round($facturaDos->total, 2)])
+        ->and(array_column($reporte->porMotivo(), 'motivo'))->toBe(['Otro', 'Cliente cerrado', 'No tenía dinero', 'No quiso el producto', 'No lo pidió (error del vendedor)', 'No se encontró la dirección'])
+        ->and($reporte->porVendedor())->toBe([['vendedor' => $this->vendedor->name, 'rutas' => '', 'facturas' => 1, 'total' => round($facturaDos->total, 2)]])
+        ->and((new NoEntregadasDelPeriodo(Periodo::de('otro', now()->addWeek()->toDateString(), now()->addWeeks(2)->toDateString()), $this->bodega))->facturas())->toBe([]);
+
+    // En Reportes → Devoluciones y pérdidas → Ver: No entregadas (sin proveedor ni motivo de devolución), y en Excel.
+    Excel::fake();
+
+    Livewire::test(ReporteDevoluciones::class)
+        ->assertSee('No se entregaron')
+        ->fillForm(['ver' => 'no_entregadas'])
+        ->assertFormFieldHidden('proveedor_id')
+        ->assertFormFieldHidden('motivo_id')
+        ->assertSee(['EL DUEÑO ESTABA DE VIAJE', 'Vendedor con más', 'De lo que salió'])
+        ->assertDontSee('Pérdidas por proveedor')
+        ->callAction('excel');
+
+    Excel::assertDownloaded('devoluciones-no-entregadas-cop-'.Periodo::de('mes')->enArchivo().'.xlsx', function (ReporteDevolucionesExcel $excel): bool {
+        return array_map(fn (HojaReporte $hoja): string => $hoja->title(), $excel->sheets()) === ['No entregadas'];
+    });
+
+    $this->get(route('reportes.devoluciones.imprimir', ['desde' => now()->startOfMonth()->toDateString(), 'hasta' => now()->toDateString(), 'ver' => 'no_entregadas']))
+        ->assertOk()
+        ->assertSee('Devoluciones y pérdidas · No entregadas')
+        ->assertSee('EL DUEÑO ESTABA DE VIAJE');
 });

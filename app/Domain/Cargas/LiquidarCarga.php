@@ -11,6 +11,7 @@ use App\Enums\AccionBitacora;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoCarga;
 use App\Enums\MotivoDiferencia;
+use App\Enums\MotivoNoEntrega;
 use App\Models\Bitacora;
 use App\Models\Carga;
 use App\Models\CargaFactura;
@@ -25,7 +26,10 @@ use Illuminate\Support\Facades\DB;
  *
  *  - Cada factura: entregada (lo normal) o no se entregó y se anula
  *    (AnularNoEntregado: la factura se anula y lo que salió regresa a la
- *    bodega). Las que se anularon al corregir el pedido quedan anuladas.
+ *    bodega). La que no se entregó lleva por qué (MotivoNoEntrega,
+ *    obligatorio desde el 2026-12-10; "Otro" con la explicación): queda en
+ *    su renglón, en el motivo de la factura anulada y en la bitácora. Las
+ *    que se anularon al corregir el pedido quedan anuladas.
  *  - Cada orden de cambio que iba: entregada (lo normal) o no se entregó:
  *    pasa al manifiesto abierto de hoy (en una carga de antes, regresa a la
  *    bodega; Reposiciones).
@@ -53,6 +57,7 @@ final class LiquidarCarga
      *
      * @param array{
      *     entregas: array<int, string>,
+     *     no_entregas?: array<int, array{motivo?: MotivoNoEntrega|string|null, nota?: string|null}>,
      *     cambios?: array<int, string>,
      *     efectivo: float,
      *     cheques: list<array{factura_id?: int|null, banco?: string|null, referencia?: string|null, monto: float}>,
@@ -82,6 +87,9 @@ final class LiquidarCarga
                 }
             }
 
+            // Cada factura que no se entregó, con por qué (antes de anular nada).
+            $anuladas = self::noSeEntregaron($carga, $datos['entregas'], $datos['no_entregas'] ?? []);
+
             $cuenta = CuentaCarga::de(
                 $carga,
                 $datos['entregas'],
@@ -93,12 +101,7 @@ final class LiquidarCarga
             $nota = trim((string) ($datos['nota'] ?? ''));
             $motivo = self::motivo($datos['motivo'] ?? null, $cuenta['diferencia'], $nota);
 
-            // Para la bitácora: de las vigentes, las que no se entregaron.
-            $noSeEntregaron = $carga->renglones
-                ->filter(fn (CargaFactura $renglon): bool => ! $renglon->factura->estaAnulada() && ($datos['entregas'][$renglon->factura_id] ?? CuentaCarga::ENTREGADA) === CuentaCarga::ANULAR)
-                ->count();
-
-            $this->entregas($carga, $datos['entregas'], $usuario);
+            $this->entregas($carga, $datos['entregas'], $anuladas, $usuario);
             $pasan = $this->cambios($carga, $datos['cambios'] ?? [], $usuario);
             $this->pagos($carga, CargaPago::CHEQUE, $datos['cheques']);
             $this->pagos($carga, CargaPago::TRANSFERENCIA, $datos['transferencias']);
@@ -131,7 +134,7 @@ final class LiquidarCarga
             Bitacora::anotar(
                 $carga->manifiesto_id,
                 AccionBitacora::Liquido,
-                "Entregadas {$cuenta['entregadas']} de ".($cuenta['entregadas'] + $noSeEntregaron).' · debía traer '.lempiras($cuenta['debe_traer']).' · trajo '.lempiras($cuenta['trajo']).' · '.CuentaCarga::texto($cuenta['diferencia'])
+                "Entregadas {$cuenta['entregadas']} de ".($cuenta['entregadas'] + count($anuladas)).' · debía traer '.lempiras($cuenta['debe_traer']).' · trajo '.lempiras($cuenta['trajo']).' · '.CuentaCarga::texto($cuenta['diferencia'])
                     .($motivo === null ? '' : ' · '.$motivo->getLabel())
                     .($carga->nota === null ? '' : ' · '.$carga->nota),
                 $usuario,
@@ -166,9 +169,51 @@ final class LiquidarCarga
     }
 
     /**
+     * Las facturas vigentes que no se entregaron, cada una con por qué: es
+     * obligatorio, y "Otro" lleva la explicación.
+     *
      * @param array<int, string> $entregas
+     * @param array<int, array{motivo?: MotivoNoEntrega|string|null, nota?: string|null}> $porQue
+     *
+     * @return array<int, array{motivo: MotivoNoEntrega, nota: string|null}>
      */
-    private function entregas(Carga $carga, array $entregas, User $usuario): void
+    private static function noSeEntregaron(Carga $carga, array $entregas, array $porQue): array
+    {
+        $anuladas = [];
+
+        /** @var CargaFactura $renglon */
+        foreach ($carga->renglones as $renglon) {
+            $factura = $renglon->factura;
+
+            if ($factura->estaAnulada() || ($entregas[$factura->id] ?? CuentaCarga::ENTREGADA) !== CuentaCarga::ANULAR) {
+                continue;
+            }
+
+            $dato = $porQue[$factura->id] ?? [];
+            $motivo = $dato['motivo'] ?? null;
+            $motivo = $motivo instanceof MotivoNoEntrega ? $motivo : (is_string($motivo) ? MotivoNoEntrega::tryFrom($motivo) : null);
+            $nota = mb_strtoupper(trim((string) ($dato['nota'] ?? '')));
+            $cual = 'Factura '.HojaDeCarga::corto($factura->numero).' ('.$factura->cliente_nombre.')';
+
+            if ($motivo === null) {
+                throw new ReglaNegocioException("{$cual}: escoja por qué no se entregó.");
+            }
+
+            if ($motivo->pideNota() && $nota === '') {
+                throw new ReglaNegocioException("{$cual}: explique por qué no se entregó.");
+            }
+
+            $anuladas[$factura->id] = ['motivo' => $motivo, 'nota' => $motivo->pideNota() ? mb_substr($nota, 0, 150) : null];
+        }
+
+        return $anuladas;
+    }
+
+    /**
+     * @param array<int, string> $entregas
+     * @param array<int, array{motivo: MotivoNoEntrega, nota: string|null}> $anuladas las que no se entregaron, con por qué
+     */
+    private function entregas(Carga $carga, array $entregas, array $anuladas, User $usuario): void
     {
         $carga->load('renglones.factura.pedido');
 
@@ -184,7 +229,16 @@ final class LiquidarCarga
             };
 
             if (! $factura->estaAnulada() && $decision === CuentaCarga::ANULAR) {
-                $this->anular->ejecutar($factura->pedido, $usuario, $carga->manifiesto_id === null ? "CARGA {$carga->numero()}" : "MANIFIESTO {$carga->nombre()}");
+                ['motivo' => $motivo, 'nota' => $nota] = $anuladas[$factura->id];
+
+                // "NO SE ENTREGÓ: CLIENTE CERRADO · MANIFIESTO MAN-SB-00002" (en "Otro", la explicación).
+                $this->anular->ejecutar(
+                    $factura->pedido,
+                    $usuario,
+                    mb_strtoupper($motivo->pideNota() ? (string) $nota : $motivo->getLabel()).' · '.($carga->manifiesto_id === null ? "CARGA {$carga->numero()}" : "MANIFIESTO {$carga->nombre()}"),
+                );
+
+                $renglon->forceFill(['motivo_no_entrega' => $motivo, 'nota_no_entrega' => $nota]);
             }
 
             $renglon->forceFill(['estado' => $estado])->save();
