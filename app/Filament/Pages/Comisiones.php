@@ -11,6 +11,7 @@ use App\Domain\Comisiones\ReabrirPeriodoComision;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Reportes\AlcanceReporte;
 use App\Enums\FrecuenciaComision;
+use App\Enums\Rol;
 use App\Exports\ComisionesExcel;
 use App\Filament\Resources\ComisionGrupos\ComisionGrupoResource;
 use App\Filament\Support\Acceso;
@@ -19,6 +20,7 @@ use App\Models\Bodega;
 use App\Models\ComisionGrupo;
 use App\Models\ComisionPeriodo;
 use App\Models\Configuracion;
+use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
@@ -29,9 +31,11 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Size;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -48,6 +52,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * por vendedor, con sus facturas y las firmas) para pagar.
  *
  * Administración ve todas las bodegas o una; el encargado, sus vendedores.
+ * El filtro de vendedor deja solo el suyo (pantalla, Excel y PDF).
  * Las cuentas: App\Domain\Comisiones\ComisionesDelPeriodo.
  *
  * @property Schema $form
@@ -88,8 +93,9 @@ class Comisiones extends Page
     public function mount(): void
     {
         $this->form->fill([
-            'periodo'   => PeriodoComision::actual()->clave(),
-            'bodega_id' => null,
+            'periodo'     => PeriodoComision::actual()->clave(),
+            'bodega_id'   => null,
+            'vendedor_id' => null,
         ]);
     }
 
@@ -98,7 +104,7 @@ class Comisiones extends Page
         return $schema
             ->statePath('filtros')
             ->components([
-                Grid::make(['default' => 1, 'md' => 2])->schema([
+                Grid::make(['default' => 1, 'md' => Acceso::veTodo() ? 3 : 2])->schema([
                     Select::make('periodo')
                         ->label('Periodo')
                         ->options(fn (): array => self::periodos())
@@ -109,7 +115,16 @@ class Comisiones extends Page
                         ->placeholder('Todas las bodegas')
                         ->options(fn (): array => Bodega::query()->orderBy('nombre')->pluck('nombre', 'id')->all())
                         ->live()
+                        ->afterStateUpdated(function (Set $set): void {
+                            $set('vendedor_id', null);
+                        })
                         ->visible(fn (): bool => Acceso::veTodo()),
+                    Select::make('vendedor_id')
+                        ->label('Vendedor')
+                        ->placeholder('Todos los vendedores')
+                        ->options(fn (): array => $this->opcionesVendedor())
+                        ->searchable()
+                        ->live(),
                 ]),
             ]);
     }
@@ -243,9 +258,56 @@ class Comisiones extends Page
      */
     public function calculo(): ComisionesDelPeriodo
     {
-        $usuario = Acceso::usuario() ?? abort(403);
+        return new ComisionesDelPeriodo($this->periodo(), $this->bodega()?->id, $this->vendedorId());
+    }
 
-        return new ComisionesDelPeriodo($this->periodo(), AlcanceReporte::bodega($usuario, $this->filtros['bodega_id'] ?? null)?->id);
+    /**
+     * La bodega escogida (administración; null = todas) o la del encargado.
+     */
+    public function bodega(): ?Bodega
+    {
+        return AlcanceReporte::bodega(Acceso::usuario() ?? abort(403), $this->filtros['bodega_id'] ?? null);
+    }
+
+    /**
+     * El vendedor escogido en el filtro, si es de la bodega de la pantalla
+     * (null = todos).
+     */
+    public function vendedorId(): ?int
+    {
+        $id = $this->filtros['vendedor_id'] ?? null;
+
+        if (! is_numeric($id)) {
+            return null;
+        }
+
+        $bodega = $this->bodega();
+        $esDelAlcance = User::query()
+            ->whereKey((int) $id)
+            ->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega?->id))
+            ->exists();
+
+        return $esDelAlcance ? (int) $id : null;
+    }
+
+    /**
+     * Los vendedores de la bodega de la pantalla, para el filtro (también
+     * los inactivos: puede que se les deba el periodo).
+     *
+     * @return array<int, string>
+     */
+    public function opcionesVendedor(): array
+    {
+        $bodega = $this->bodega();
+
+        return User::query()
+            ->whereHas('roles', fn (Builder $r): Builder => $r->where('name', Rol::Vendedor->value))
+            ->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega?->id))
+            ->orderBy('codigo')
+            ->orderBy('name')
+            ->get()
+            ->mapWithKeys(fn (User $u): array => [$u->id => (filled($u->codigo) ? "{$u->codigo} · {$u->name}" : $u->name).($u->is_active ? '' : ' (inactivo)')])
+            ->all();
     }
 
     /**
@@ -264,25 +326,33 @@ class Comisiones extends Page
     }
 
     /**
-     * Periodo y bodega de la pantalla, para la hoja en PDF.
+     * Periodo, bodega y vendedor de la pantalla, para la hoja en PDF.
      *
      * @return array<string, int|string>
      */
     public function parametrosPdf(): array
     {
-        $usuario = Acceso::usuario() ?? abort(403);
-
         return array_filter([
-            'periodo' => $this->periodo()->clave(),
-            'bodega'  => AlcanceReporte::bodega($usuario, $this->filtros['bodega_id'] ?? null)?->id,
+            'periodo'  => $this->periodo()->clave(),
+            'bodega'   => $this->bodega()?->id,
+            'vendedor' => $this->vendedorId(),
         ], fn (int|string|null $valor): bool => $valor !== null);
     }
 
+    /**
+     * "SANTA ROSA DE COPÁN" o "SANTA ROSA DE COPÁN · HO01 · ALVARO VIDAL".
+     */
     public function nombreAlcance(): string
     {
-        $usuario = Acceso::usuario() ?? abort(403);
+        $nombre = $this->bodega()->nombre ?? 'Todas las bodegas';
+        $vendedorId = $this->vendedorId();
+        $vendedor = $vendedorId === null ? null : User::query()->find($vendedorId);
 
-        return AlcanceReporte::bodega($usuario, $this->filtros['bodega_id'] ?? null)->nombre ?? 'Todas las bodegas';
+        if (! $vendedor instanceof User) {
+            return $nombre;
+        }
+
+        return $nombre.' · '.(filled($vendedor->codigo) ? $vendedor->codigo.' · ' : '').$vendedor->name;
     }
 
     /**

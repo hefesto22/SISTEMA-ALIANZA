@@ -636,12 +636,25 @@ test('PDF: una hoja por vendedor para pagarle (facturas, devoluciones y firmas);
         ->mountAction('pdfVendedor', ['vendedor' => $this->ana->id])
         ->assertMountedActionModalSeeHtml(['reportes/comisiones/imprimir', 'vendedor='.$this->ana->id]);
 
+    // El filtro de vendedor deja solo el suyo: en pantalla, en el Excel y en el PDF de arriba.
+    $soloAna = Livewire::test(Comisiones::class)
+        ->fillForm(['periodo' => $noviembre->clave(), 'vendedor_id' => $this->ana->id])
+        ->assertSee('V01 · ANA')
+        ->mountAction('pdf')
+        ->assertMountedActionModalSeeHtml(['reportes/comisiones/imprimir', 'vendedor='.$this->ana->id]);
+
+    expect(array_map(fn (ResumenVendedor $v): string => $v->nombre, $soloAna->instance()->datos()['vendedores']))->toBe(['ANA'])
+        ->and($soloAna->instance()->nombreAlcance())->toBe('Todas las bodegas · V01 · ANA');
+
     $this->actingAs($this->encargado);
     $this->get(route('reportes.comisiones.imprimir', [...$hoja, 'bodega' => $this->ocote->id]))
         ->assertOk()
         ->assertSee('V01 · ANA')
         ->assertDontSee('CARLA');
     $this->get(route('reportes.comisiones.imprimir', [...$hoja, 'vendedor' => $this->carla->id]))->assertNotFound();
+    // Un vendedor de otra bodega en el filtro no cuenta: salen los suyos.
+    expect(Livewire::test(Comisiones::class)->fillForm(['periodo' => $noviembre->clave(), 'vendedor_id' => $this->carla->id])->instance()->vendedorId())->toBeNull()
+        ->and(Livewire::test(Comisiones::class)->instance()->opcionesVendedor())->toBe([$this->ana->id => 'V01 · ANA', $this->beto->id => 'V02 · BETO']);
 
     $this->actingAs($this->ana);
     $this->get(route('reportes.comisiones.imprimir', $hoja))->assertForbidden();
