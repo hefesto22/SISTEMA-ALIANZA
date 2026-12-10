@@ -693,3 +693,24 @@ test('PDF: una hoja por vendedor para pagarle (facturas, devoluciones y firmas);
         ->assertSee(['Cerrado el 03/12/2026', $factura->numero, 'L. 1,300.00', 'L. 300.00', 'L. 9.00'])
         ->assertDontSee('Todavía no se cierra');
 });
+
+test('con 4 grupos o más, una fila por vendedor que se abre para ver cada grupo; con menos, una columna por grupo', function (): void {
+    facturaDeComision($this, $this->ana, [[$this->jabon, 10]]);
+    $this->actingAs($this->admin);
+
+    Livewire::test(Comisiones::class)
+        ->assertSee(['LIMPIEZA', 'L. 20.00'])
+        ->assertDontSee('Abrir todos');
+
+    foreach (['Hogar', 'Bebidas', 'Dulces'] as $nombre) {
+        app(GuardarGrupoComision::class)->ejecutar(null, [
+            'nombre'     => $nombre,
+            'escalones'  => [['desde' => 0, 'porcentaje' => 1]],
+            'categorias' => [Categoria::factory()->create()->id],
+        ]);
+    }
+
+    // ANA vendió 1,000 de LIMPIEZA: llegó a la meta (2 % desde 1,000).
+    Livewire::test(Comisiones::class)
+        ->assertSee(['Abrir todos', 'V01 · ANA', '1 de 4 con venta', 'LIMPIEZA: meta cumplida', 'Sin venta en el periodo: BEBIDAS, DULCES, HOGAR', 'L. 20.00']);
+});

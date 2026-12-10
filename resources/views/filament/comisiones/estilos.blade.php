@@ -114,4 +114,29 @@
     .cm-tabla .cm-paga strong { font-size: 0.95rem; color: var(--rp-acento); }
     .cm-tabla .cm-paga strong.neg { color: var(--rp-mal); }
     .cm-tabla .cm-acc { width: 1%; white-space: nowrap; text-align: right; }
+
+    /* Con 4 grupos o más: el vendedor se abre para ver cada grupo. */
+    .cm-boton { height: 1.75rem; padding: 0 0.65rem; border: 1px solid var(--rp-borde); border-radius: 0.45rem; background: transparent; color: var(--rp-texto); font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+    .cm-boton:hover { background: var(--rp-suave); }
+    .cm-abrir { display: flex; align-items: flex-start; gap: 0.45rem; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+    .cm-abrir svg { flex: none; width: 1.1rem; height: 1.1rem; margin-top: 0.05rem; color: var(--rp-tenue); transition: transform 0.15s; }
+    .cm-abrir.abierto svg { transform: rotate(90deg); color: var(--rp-acento); }
+    .cm-abrir small { display: block; font-size: 0.75rem; color: var(--rp-tenue); }
+    .cm-tabla tbody.cm-abierto > tr > td { background: color-mix(in oklab, var(--rp-acento) 7%, transparent); }
+    .rp .cm-tabla tr.cm-detalle > td { padding: 0.15rem 0.9rem 0.85rem 2.4rem; }
+    .cm-tabla tr.cm-detalle table { min-width: 0; border: 1px solid var(--rp-borde); border-radius: 0.6rem; border-collapse: separate; border-spacing: 0; overflow: hidden; background: var(--rp-tarjeta); font-size: 0.8rem; }
+    .rp .cm-tabla tr.cm-detalle th, .rp .cm-tabla tr.cm-detalle td { padding: 0.4rem 0.65rem; background: none; }
+    .rp .cm-tabla tr.cm-detalle thead th { background: var(--rp-suave); }
+    .rp .cm-tabla tr.cm-detalle tfoot td { background: var(--rp-suave); }
+    .cm-tabla tr.cm-detalle td.nombre small { font-size: 0.7rem; }
+    .cm-avance-linea { display: flex; align-items: center; gap: 0.6rem; }
+    .cm-avance-linea .cm-barra { flex: 0 0 8.5rem; height: 0.32rem; }
+    .cm-avance-linea .cm-barra > b { top: -0.15rem; bottom: -0.15rem; }
+    .cm-avance-linea small { font-size: 0.72rem; color: var(--rp-tenue); white-space: nowrap; }
+    .cm-avance-linea small.llego { color: var(--cm-bien); font-weight: 600; }
+    .cm-sin-venta { font-size: 0.72rem; font-weight: 400; color: var(--rp-tenue); }
+    .cm-resumen strong { display: block; font-weight: 600; white-space: nowrap; }
+    .cm-resumen small { display: block; font-size: 0.75rem; color: var(--rp-tenue); white-space: nowrap; }
+    .cm-resumen small.subio { color: var(--cm-bien); font-weight: 600; }
+    .cm-pct.subio { color: var(--cm-bien); border-color: color-mix(in oklab, var(--cm-bien) 50%, transparent); background: color-mix(in oklab, var(--cm-bien) 12%, transparent); }
 </style>
