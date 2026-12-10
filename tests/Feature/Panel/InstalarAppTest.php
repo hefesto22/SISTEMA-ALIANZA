@@ -56,3 +56,11 @@ test('el nombre que se ve sale de APP_BRAND_NAME, aparte de APP_NAME (que arma l
         ->assertSee('Alianza Hozana')
         ->assertDontSee('PRUEBAS');
 });
+
+test('con "Distribuidora" adelante, el ícono va por el nombre que sigue: A para Alianza, H para Hosana', function (): void {
+    foreach (['Distribuidora Alianza' => '/pwa/a/', 'Distribuidora Hosana' => '/pwa/h/', 'Alianza Hozana' => '/pwa/a/'] as $nombre => $carpeta) {
+        config(['app.brand_name' => $nombre]);
+
+        expect($this->get('/manifest.webmanifest')->assertOk()->json('icons.0.src'))->toStartWith($carpeta);
+    }
+});

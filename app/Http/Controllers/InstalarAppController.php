@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Str;
 
 /**
  * Instalar el sistema como app en el celular (Android o iPhone). Sirve igual
@@ -16,6 +17,9 @@ use Illuminate\Http\JsonResponse;
  */
 class InstalarAppController extends Controller
 {
+    /** Palabras del nombre que no dicen de quién es ("Distribuidora Alianza" → la A). */
+    private const GENERICAS = ['distribuidora', 'distribuciones', 'comercial', 'inversiones', 'grupo'];
+
     /**
      * La página del link: en Android, el botón de instalar de Chrome; en
      * iPhone, los pasos de Safari (Apple no deja que una página instale sola).
@@ -63,13 +67,18 @@ class InstalarAppController extends Controller
     }
 
     /**
-     * Íconos de este dominio, por la primera letra del nombre ("Alianza…" →
-     * /pwa/a con una A, "Hosana" → /pwa/h con una H), para que en el celular
-     * no se confundan. Si no hay íconos de esa letra, los de la H.
+     * Íconos de este dominio, por la primera letra del nombre sin
+     * "Distribuidora" ("Distribuidora Alianza" → /pwa/a con una A,
+     * "Distribuidora Hosana" → /pwa/h con una H), para que en el celular no
+     * se confundan. Si no hay íconos de esa letra, los de la H.
      */
     public static function carpetaIconos(): string
     {
-        $letra = mb_strtolower(mb_substr(self::nombre(), 0, 1));
+        $palabras = array_values(array_filter(
+            preg_split('/\s+/u', mb_strtolower(self::nombre())) ?: [],
+            fn (string $palabra): bool => $palabra !== '' && ! in_array($palabra, self::GENERICAS, true),
+        ));
+        $letra = mb_substr(Str::ascii($palabras[0] ?? ''), 0, 1);
 
         return preg_match('/^[a-z]$/', $letra) === 1 && is_dir(public_path('pwa/'.$letra)) ? '/pwa/'.$letra : '/pwa/h';
     }
