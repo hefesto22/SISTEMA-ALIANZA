@@ -39,11 +39,14 @@ beforeEach(function (): void {
 
 /**
  * La plantilla de conteo de la bodega, como se descarga, con [ID del
- * producto => unidades] escritas en «Unidades». Devuelve dónde quedó.
+ * producto => unidades] escritas en «Unidades» y [ID => cajas] en «Cajas».
+ * $fuera: un renglón al final sin ID ni código, con ese nombre y 4
+ * unidades (un producto que no está en el sistema). Devuelve dónde quedó.
  *
  * @param array<int, int> $unidades
+ * @param array<int, int> $cajas
  */
-function conteoSinStock(Bodega $bodega, User $usuario, array $unidades): string
+function conteoSinStock(Bodega $bodega, User $usuario, array $unidades, array $cajas = [], ?string $fuera = null): string
 {
     $ruta = tempnam(sys_get_temp_dir(), 'sinstock').'.xlsx';
     file_put_contents($ruta, Excel::raw(Kardex::hojaDePlantilla($bodega, $usuario), 'Xlsx'));
@@ -54,14 +57,22 @@ function conteoSinStock(Bodega $bodega, User $usuario, array $unidades): string
     // Título => letra de la columna (los títulos van en la fila 6).
     $columna = array_flip(array_map(fn (mixed $titulo): string => is_scalar($titulo) ? (string) $titulo : '', $celdas[6]));
 
-    foreach ($unidades as $productoId => $valor) {
-        foreach ($celdas as $fila => $celda) {
-            if ($fila > 6 && is_numeric($celda['A']) && (int) $celda['A'] === $productoId) {
-                $hoja->setCellValue($columna['Unidades'].$fila, $valor);
+    foreach (['Unidades' => $unidades, 'Cajas' => $cajas] as $titulo => $valores) {
+        foreach ($valores as $productoId => $valor) {
+            foreach ($celdas as $fila => $celda) {
+                if ($fila > 6 && is_numeric($celda['A']) && (int) $celda['A'] === $productoId) {
+                    $hoja->setCellValue($columna[$titulo].$fila, $valor);
 
-                break;
+                    break;
+                }
             }
         }
+    }
+
+    if ($fuera !== null) {
+        $fila = $hoja->getHighestRow() + 1;
+        $hoja->setCellValue($columna['Producto'].$fila, $fuera);
+        $hoja->setCellValue($columna['Unidades'].$fila, 4);
     }
 
     IOFactory::createWriter($libro, 'Xlsx')->save($ruta);
@@ -70,13 +81,16 @@ function conteoSinStock(Bodega $bodega, User $usuario, array $unidades): string
 }
 
 test('con el conteo de la bodega, los que no traen stock dejan de venderse ahí; lo demás no se toca', function (): void {
-    $ruta = conteoSinStock($this->cop, $this->admin, [$this->jabon->id => 30, $this->aceite->id => 0]);
+    // El jabón no viene en caja y lo contaron en «Cajas» (como los sacos de 8.5 KG de hosana): igual trae stock.
+    // Al final, uno que no está en el sistema (como el Raptor Tornado de alianza).
+    $ruta = conteoSinStock($this->cop, $this->admin, [$this->aceite->id => 0], [$this->jabon->id => 3], 'RAPTOR TORNADO');
     // Después del conteo entró galleta a Copán.
     Existencia::query()->create(['bodega_id' => $this->cop->id, 'producto_id' => $this->galleta->id, 'presentacion_id' => presentacion($this->galleta)->id, 'cantidad' => 5]);
 
     $this->artisan('inventario:sin-stock-no-se-venden', ['bodega' => 'cop', 'archivo' => $ruta])
         ->expectsOutputToContain('El archivo trae 6 productos: 1 con stock (se siguen vendiendo) y 5 sin stock.')
         ->expectsOutputToContain('1 de los que no traen stock ya no se vendían aquí.')
+        ->expectsOutputToContain('No están en el sistema (sin ID ni código), no se tocan: RAPTOR TORNADO (fila')
         ->expectsOutputToContain('hoy tienen existencia en COP: GALLETA QUE ENTRO DESPUES.')
         ->expectsOutputToContain('(stock infinito) en COP: REFRESCO SIN LIMITE.')
         ->expectsOutputToContain('Dejan de venderse en COP 2 productos:')

@@ -8,7 +8,6 @@ use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Precios\PreciosDeBodega;
 use App\Models\Bodega;
 use App\Models\Existencia;
-use App\Models\Presentacion;
 use App\Models\Producto;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -21,15 +20,21 @@ use Throwable;
  * vienen vacíos o en 0 (2026-12-10, pedido del cliente con los conteos de
  * Santa Rosa de Copán de alianza y de hosana). No toca cantidades ni precios.
  *
+ * Para saber si trae stock basta cualquier número de más de 0 en «Cajas» o
+ * «Unidades», aunque esté en la columna que no es (un saco de 8.5 KG que no
+ * viene en caja, contado en «Cajas»): aquí no se sube lo contado.
+ *
  * No se tocan, y se dice cuáles son:
  *  - los que hoy tienen existencia en la bodega (entró algo después del conteo);
- *  - los que se venden sin límite ahí (stock infinito del producto, o de él en esa bodega).
+ *  - los que se venden sin límite ahí (stock infinito del producto, o de él en esa bodega);
+ *  - los renglones sin ID ni código (un producto que no está en el sistema).
  * Los que no vienen en el archivo tampoco se tocan. Cada uno se vuelve a
  * vender en Productos y precios («Se vende», con la bodega escogida).
  *
  * Lo corre `inventario:sin-stock-no-se-venden`.
  *
- * @phpstan-type RevisionSinStock array{archivo: int, conStock: int, sinStock: int, yaNoSeVendian: int, conExistencia: list<string>, sinLimite: list<string>, dejan: list<int>, nombres: list<string>}
+ * @phpstan-type RevisionSinStock array{archivo: int, conStock: int, sinStock: int, yaNoSeVendian: int, conExistencia: list<string>, sinLimite: list<string>, fuera: list<string>, dejan: list<int>, nombres: list<string>}
+ * @phpstan-type RenglonSinStock array{id: int|null, codigo: string, fila: int, stock: bool}
  */
 final class SinStockNoSeVenden
 {
@@ -42,12 +47,8 @@ final class SinStockNoSeVenden
      */
     public static function revisar(string $ruta, Bodega $bodega): array
     {
-        // Revisa que sea de esta bodega y lee lo contado, como al subir el conteo.
-        $filas = ConteoDeInventario::leerTodo($ruta, $bodega)['filas'];
-        $enArchivo = self::productosDeLaHoja($ruta);
+        ['productos' => $enArchivo, 'conStock' => $conStock, 'fuera' => $fuera] = self::leer($ruta, $bodega);
 
-        $contadas = array_column(array_filter($filas, fn (array $fila): bool => $fila['contado'] > 0), 'presentacionId');
-        $conStock = $contadas === [] ? [] : array_map(intval(...), Presentacion::query()->whereKey($contadas)->pluck('producto_id')->all());
         $sinStock = array_values(array_diff($enArchivo, $conStock));
         $yaNo = PreciosDeBodega::noSeVenden($bodega->id, $sinStock);
         $quedan = array_values(array_diff($sinStock, $yaNo));
@@ -65,11 +66,12 @@ final class SinStockNoSeVenden
 
         return [
             'archivo'       => count($enArchivo),
-            'conStock'      => count(array_unique($conStock)),
+            'conStock'      => count($conStock),
             'sinStock'      => count($sinStock),
             'yaNoSeVendian' => count($yaNo),
             'conExistencia' => self::nombres($conExistencia),
             'sinLimite'     => self::nombres($sinLimite),
+            'fuera'         => $fuera,
             'dejan'         => array_values(array_map(fn (Producto $p): int => $p->id, $dejan->all())),
             'nombres'       => array_values(array_map(fn (Producto $p): string => $p->descripcion, $dejan->all())),
         ];
@@ -86,15 +88,16 @@ final class SinStockNoSeVenden
     }
 
     /**
-     * Los productos del archivo: por ID (y su código tiene que ser el de
-     * aquí) o, si el renglón no trae ID, por código. Un archivo de otro
-     * sistema (alianza y hosana tienen otros ID) no pasa.
+     * Los productos del archivo y cuáles traen stock. Cada renglón es un
+     * producto por su ID (y su código tiene que ser el de aquí) o, si no
+     * trae ID, por su código: un archivo de otro sistema (alianza y hosana
+     * tienen otros ID) no pasa. Los renglones sin ID ni código van en «fuera».
      *
-     * @return list<int>
+     * @return array{productos: list<int>, conStock: list<int>, fuera: list<string>}
      *
      * @throws ReglaNegocioException
      */
-    private static function productosDeLaHoja(string $ruta): array
+    private static function leer(string $ruta, Bodega $bodega): array
     {
         try {
             $hoja = array_values(array_map(array_values(...), IOFactory::load($ruta)->getActiveSheet()->toArray(null, true, false, false)));
@@ -104,58 +107,91 @@ final class SinStockNoSeVenden
 
         $colId = null;
         $colCodigo = null;
+        $colNombre = null;
+        $colCuenta = [];
         $desde = null;
 
         foreach ($hoja as $i => $fila) {
             $titulos = array_map(self::texto(...), $fila);
+
+            foreach ($titulos as $titulo) {
+                if (preg_match('/^bodega:\s*([^\s·]+)/u', $titulo, $deLaBodega) === 1 && mb_strtoupper($deLaBodega[1]) !== mb_strtoupper(self::texto($bodega->codigo))) {
+                    throw new ReglaNegocioException('Este archivo es del conteo de la bodega '.mb_strtoupper($deLaBodega[1]).", no de {$bodega->codigo} · {$bodega->nombre}.");
+                }
+            }
+
             $codigo = array_search('codigo', $titulos, true);
 
-            if ($codigo !== false) {
-                $id = array_search('id', $titulos, true);
-                $colId = $id === false ? null : (int) $id;
-                $colCodigo = (int) $codigo;
-                $desde = $i + 1;
-
-                break;
+            if ($codigo === false) {
+                continue;
             }
+
+            $id = array_search('id', $titulos, true);
+            $nombre = array_search('producto', $titulos, true);
+            $colId = $id === false ? null : (int) $id;
+            $colCodigo = (int) $codigo;
+            $colNombre = $nombre === false ? null : (int) $nombre;
+            $colCuenta = array_keys(array_filter($titulos, fn (string $t): bool => $t === 'unidades' || $t === 'contado' || preg_match('/^cajas( \d+)?$/', $t) === 1));
+            $desde = $i + 1;
+
+            break;
         }
 
-        if ($desde === null || $colCodigo === null) {
-            throw new ReglaNegocioException('El archivo no trae la columna «Código».');
+        if ($desde === null || $colCodigo === null || $colCuenta === []) {
+            throw new ReglaNegocioException('El archivo no trae las columnas del conteo («Código», y «Cajas» o «Unidades»): use la plantilla.');
         }
 
-        /** @var list<array{id: int, codigo: string, fila: int}> $porId */
-        $porId = [];
-        /** @var list<array{codigo: string, fila: int}> $porCodigo */
-        $porCodigo = [];
+        /** @var list<RenglonSinStock> $renglones */
+        $renglones = [];
+        $fuera = [];
         $errores = [];
 
         foreach (array_slice($hoja, $desde) as $n => $fila) {
             $numero = $desde + $n + 1;
             $id = $colId === null ? null : ($fila[$colId] ?? null);
             $codigo = self::codigo($fila[$colCodigo] ?? null);
+            $stock = false;
 
-            if ($id === null || $id === '') {
-                if ($codigo !== '') {
-                    $porCodigo[] = ['codigo' => $codigo, 'fila' => $numero];
+            foreach ($colCuenta as $col) {
+                $valor = $fila[$col] ?? null;
+
+                if ($valor === null || (is_string($valor) && trim($valor) === '')) {
+                    continue;
+                }
+
+                if (! is_numeric($valor)) {
+                    $errores[] = "Fila {$numero}: «".(is_scalar($valor) ? (string) $valor : '?').'» no es un número.';
+
+                    continue;
+                }
+
+                $stock = $stock || (float) $valor > 0;
+            }
+
+            if (($id === null || $id === '') && $codigo === '') {
+                $nombre = $colNombre === null ? null : ($fila[$colNombre] ?? null);
+
+                if (is_scalar($nombre) && trim((string) $nombre) !== '') {
+                    $fuera[] = trim((string) $nombre)." (fila {$numero})";
                 }
 
                 continue;
             }
 
-            if (! is_numeric($id)) {
+            if ($id !== null && $id !== '' && ! is_numeric($id)) {
                 $errores[] = "Fila {$numero}: el ID no es un número.";
 
                 continue;
             }
 
-            $porId[] = ['id' => (int) $id, 'codigo' => $codigo, 'fila' => $numero];
+            $renglones[] = ['id' => $id === null || $id === '' ? null : (int) $id, 'codigo' => $codigo, 'fila' => $numero, 'stock' => $stock];
         }
 
+        $porId = array_values(array_filter($renglones, fn (array $r): bool => $r['id'] !== null));
         $aqui = Producto::query()->whereKey(array_column($porId, 'id'))->pluck('codigo', 'id')->all();
 
         foreach ($porId as $renglon) {
-            $codigoAqui = $aqui[$renglon['id']] ?? null;
+            $codigoAqui = $aqui[(int) $renglon['id']] ?? null;
 
             if (! is_string($codigoAqui)) {
                 $errores[] = "Fila {$renglon['fila']}: el ID {$renglon['id']} no existe aquí.";
@@ -164,11 +200,11 @@ final class SinStockNoSeVenden
             }
         }
 
-        $codigos = array_values(array_unique(array_column($porCodigo, 'codigo')));
+        $porCodigo = array_values(array_filter($renglones, fn (array $r): bool => $r['id'] === null));
         /** @var array<string, int> $deCodigo */
         $deCodigo = [];
 
-        foreach (Producto::query()->whereIn('codigo', $codigos)->get(['id', 'codigo']) as $producto) {
+        foreach (Producto::query()->whereIn('codigo', array_values(array_unique(array_column($porCodigo, 'codigo'))))->get(['id', 'codigo']) as $producto) {
             $deCodigo[(string) $producto->codigo] = $producto->id;
         }
 
@@ -179,10 +215,22 @@ final class SinStockNoSeVenden
         }
 
         if ($errores !== []) {
-            throw new ReglaNegocioException('El archivo no es de este sistema o trae productos que no están aquí. '.implode(' ', array_slice($errores, 0, 5)).(count($errores) > 5 ? ' Y '.(count($errores) - 5).' más.' : ''));
+            throw new ReglaNegocioException('El archivo no es de este sistema o trae algo que no se entiende. '.implode(' ', array_slice($errores, 0, 5)).(count($errores) > 5 ? ' Y '.(count($errores) - 5).' más.' : ''));
         }
 
-        return array_values(array_unique([...array_column($porId, 'id'), ...array_values($deCodigo)]));
+        $productos = [];
+        $conStock = [];
+
+        foreach ($renglones as $renglon) {
+            $id = $renglon['id'] ?? $deCodigo[$renglon['codigo']];
+            $productos[$id] = $id;
+
+            if ($renglon['stock']) {
+                $conStock[$id] = $id;
+            }
+        }
+
+        return ['productos' => array_values($productos), 'conStock' => array_values($conStock), 'fuera' => $fuera];
     }
 
     /**

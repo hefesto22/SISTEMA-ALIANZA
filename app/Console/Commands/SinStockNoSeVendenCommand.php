@@ -66,6 +66,10 @@ class SinStockNoSeVendenCommand extends Command
             $this->warn('No se tocan, porque hoy tienen existencia en '.$bodega->codigo.': '.implode(', ', $r['conExistencia']).'.');
         }
 
+        if ($r['fuera'] !== []) {
+            $this->warn('No están en el sistema (sin ID ni código), no se tocan: '.implode(', ', $r['fuera']).'.');
+        }
+
         if ($r['sinLimite'] !== []) {
             $this->warn('No se tocan, porque se venden sin límite (stock infinito) en '.$bodega->codigo.': '.implode(', ', $r['sinLimite']).'.');
         }
