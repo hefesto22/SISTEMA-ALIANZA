@@ -330,8 +330,8 @@ test('el de todas las bodegas solo se explica; con el de la bodega entera el enc
         ->and(Existencia::de($this->bodega->id, $cafe->id))->toBe(5)
         ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(3);
 
-    // Marcando varios también: el jabón vuelve a descontar.
-    $this->bodega->update(['stock_infinito' => true]);
+    // Marcando varios también: el jabón vuelve a descontar. (refresh: en memoria seguía en true y no se guardaba.)
+    $this->bodega->refresh()->update(['stock_infinito' => true]);
 
     Livewire::test(Existencias::class)
         ->callTableBulkAction('quitarStockInfinito', [$this->jabon])
