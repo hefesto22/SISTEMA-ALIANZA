@@ -122,8 +122,6 @@
         .detalle tr { break-inside: avoid; }
         .detalle .nota { display: block; font-size: var(--nota); }
         .regalo .nota { font-weight: 700; }
-        .tachado td { text-decoration: line-through; }
-        .tachado td .nota { text-decoration: none; }
         .fin { display: flex; align-items: center; gap: 8px; margin: 3px 0.6in 0; font-size: var(--chica); }
         .fin::before, .fin::after { content: ""; flex: 1; border-top: 1px dashed #000; }
 
@@ -321,7 +319,7 @@
             </thead>
             <tbody>
             @foreach ($renglones as $renglon)
-                <tr @class(['regalo' => $renglon->esRegalo(), 'tachado' => $renglon->noSale()])>
+                <tr @class(['regalo' => $renglon->esRegalo()])>
                     <td class="cant">{{ $renglon->bulto() }}</td>
                     <td class="cant">{{ $renglon->suelto() }}</td>
                     <td class="codigo">{{ $renglon->producto()->codigo }}</td>

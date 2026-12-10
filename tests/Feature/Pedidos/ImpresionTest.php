@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\DiaDeFacturacion;
 use App\Domain\Facturacion\DiasDeFacturacion;
+use App\Domain\Facturacion\FacturaMatricial;
+use App\Domain\Facturacion\RenglonFactura;
 use App\Domain\Pedidos\CorregirPedido;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
@@ -20,9 +22,11 @@ use App\Filament\Resources\Pedidos\Actions\ReimprimirAction;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Filament\Resources\Pedidos\Pages\ViewPedido;
 use App\Filament\Resources\Pedidos\PedidoResource;
+use App\Http\Controllers\ImprimirPedidoController;
 use App\Models\Bodega;
 use App\Models\Cai;
 use App\Models\Cliente;
+use App\Models\DatosFiscales;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
@@ -755,4 +759,31 @@ test('Reimprimir: del cuadro de Impreso o de "Uno por uno" se escogen las factur
         ->assertActionHidden('reimprimirManifiesto')
         ->set('vista', 'lista')
         ->assertActionHidden('reimprimirTodos');
+});
+
+test('la factura lleva solo lo que sale: sin «No va completo» ni lo que no salió (el pedido sí lo dice)', function (): void {
+    $pedido = pedidoParaImprimir($this->bodega, $this->vendedor, $this->gravado, $this->exento);
+    $lineas = $pedido->items()->orderBy('id')->pluck('id')->all();
+
+    // Del gravado sale 1 de 2; del exento, nada.
+    $validado = app(ValidarDespacho::class)->ejecutar($pedido, [$lineas[0] => 1, $lineas[1] => 0], $this->encargado);
+    imprimir($validado, $this->encargado);
+    $validado = $validado->fresh(ImprimirPedidoController::RELACIONES) ?? $validado;
+
+    $renglones = RenglonFactura::delPedido($validado, validado: true);
+    $texto = implode("\n", (new FacturaMatricial(DatosFiscales::actual()))->paginas($validado)[0]);
+
+    expect(array_map(fn (RenglonFactura $renglon): array => [$renglon->producto()->id, $renglon->suelto(), $renglon->notas()], $renglones))
+        ->toBe([[$this->gravado->id, '1 UN', []]])
+        ->and($texto)->not->toContain('No va completo')
+        ->and($texto)->not->toContain('No sale')
+        ->and($texto)->toContain('1 UN');
+
+    $this->actingAs($this->encargado)
+        ->get(route('pedidos.imprimir', ['pedido' => $validado, 'hoja' => 'carta']))
+        ->assertOk()
+        ->assertDontSee('No va completo');
+
+    // En el pedido sí se ve lo que no salió completo.
+    expect($validado->items()->orderBy('id')->first()?->faltaEnPalabras())->toBe('No va completo: falta 1 unidad (pidió 2)');
 });

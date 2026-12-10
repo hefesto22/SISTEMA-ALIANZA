@@ -20,8 +20,13 @@ use LogicException;
  * Abajo de la tabla, la leyenda de las medidas que salen (leyenda()).
  *
  * Aparte, en su propio renglón: el regalo de una promoción (bonificación,
- * sin cobro), debajo de lo que lo ganó, y lo que bodega no despachó
- * (tachado en la hoja).
+ * sin cobro), debajo de lo que lo ganó.
+ *
+ * Ya validado, la factura lleva solo lo que sale (2026-12-10, pedido del
+ * cliente: el detalle es el que pide el SAR): lo que bodega no despachó no
+ * aparece, lo que va incompleto o de más sale con lo que de verdad va, sin
+ * notas ("No va completo…", "Va de más…"), y una medida que quedó en cero
+ * no sale ("0 CJ"). Eso se ve en el pedido, no en la factura.
  */
 final class RenglonFactura
 {
@@ -82,7 +87,8 @@ final class RenglonFactura
             $todos[] = $regalo;
         }
 
-        return $todos;
+        // En la factura va solo lo que sale: lo que bodega no despachó no aparece.
+        return $validado ? array_values(array_filter($todos, fn (self $renglon): bool => ! $renglon->noSale())) : $todos;
     }
 
     /**
@@ -123,7 +129,12 @@ final class RenglonFactura
     {
         $item = $this->caja ?? ($this->sueltaVaEnBulto() ? $this->suelta : null);
 
-        return $item === null ? null : Medidas::conMedida($this->cantidad($item), $item->presentacion->unidadMedida);
+        // Ya validado, la caja que no salió no se escribe ("0 CJ").
+        if ($item === null || ($this->validado && $this->cantidad($item) === 0)) {
+            return null;
+        }
+
+        return Medidas::conMedida($this->cantidad($item), $item->presentacion->unidadMedida);
     }
 
     /**
@@ -134,7 +145,7 @@ final class RenglonFactura
     {
         $suelta = $this->suelta;
 
-        if ($suelta === null || $this->sueltaVaEnBulto()) {
+        if ($suelta === null || $this->sueltaVaEnBulto() || ($this->validado && $this->cantidad($suelta) === 0)) {
             return null;
         }
 
@@ -151,6 +162,10 @@ final class RenglonFactura
         $medidas = [];
 
         foreach ($this->items() as $item) {
+            if ($this->validado && $this->cantidad($item) === 0) {
+                continue;
+            }
+
             $unidad = $item->presentacion->unidadMedida;
             $medidas[$unidad->codigo] = $unidad->nombre;
         }
@@ -226,30 +241,32 @@ final class RenglonFactura
     }
 
     /**
-     * Bodega validó y no sale nada de esa línea.
+     * Bodega validó y no sale nada del renglón (ni en caja ni suelto).
      */
     public function noSale(): bool
     {
-        return $this->validado && $this->cantidad($this->item()) === 0;
+        if (! $this->validado) {
+            return false;
+        }
+
+        foreach ($this->items() as $item) {
+            if ($this->cantidad($item) > 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
-     * Lo que va debajo de la descripción: la promoción y, ya validado, lo
-     * que no va completo o va de más.
+     * Lo que va debajo de la descripción: la promoción. Lo que no va
+     * completo o va de más ya no (2026-12-10): la factura lleva lo que sale.
      *
      * @return list<string>
      */
     public function notas(): array
     {
         $notas = [];
-
-        foreach ($this->items() as $item) {
-            $diferencia = $this->validado ? ($item->faltaEnPalabras() ?? $item->deMasEnPalabras()) : null;
-
-            if ($diferencia !== null) {
-                $notas[] = $diferencia;
-            }
-        }
 
         $promocion = $this->item()->promocion;
 
