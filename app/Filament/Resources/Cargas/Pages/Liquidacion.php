@@ -191,7 +191,8 @@ class Liquidacion extends Page
                                     TableColumn::make('Factura')->width('5rem'),
                                     TableColumn::make('Cliente'),
                                     TableColumn::make('Total')->alignment(Alignment::End)->width('9rem'),
-                                    TableColumn::make('Qué pasó'),
+                                    // Ancho fijo: los botones van en un Group (con el porqué debajo); sin ancho, la columna se encoge y se montan sobre Devolución.
+                                    TableColumn::make('Qué pasó')->width('17rem'),
                                 ])
                                 ->schema([
                                     Hidden::make('id'),
