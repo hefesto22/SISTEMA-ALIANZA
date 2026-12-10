@@ -7,6 +7,7 @@ use App\Domain\Inventario\AjustarExistencia;
 use App\Domain\Inventario\EntradaOBaja;
 use App\Domain\Inventario\ModoInventario;
 use App\Domain\Inventario\StockInfinitoEnBodega;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\Rol;
 use App\Enums\TipoMovimiento;
 use App\Exports\HojaReporte;
@@ -361,4 +362,26 @@ test('el Excel trae lo que se ve, con el nombre del sistema y de la bodega', fun
             && $filas[5][3] === '3 CJ12'
             && $filas[5][4] === 36;
     });
+});
+
+test('en una bodega solo salen los productos que se venden ahí (y los que no se venden pero todavía tienen existencia)', function (): void {
+    // Santa Bárbara: 200 en el catálogo pero solo se venden los de su lista; salían todos.
+    $sal = Producto::factory()->precio(5.0, 6.0)->create(['codigo' => 'S1', 'descripcion' => 'SAL FINA']);
+    PreciosDeBodega::marcar($this->bodega->id, [$this->jabon->id, $sal->id], false);
+    $this->actingAs($this->encargado);
+
+    $pagina = Livewire::test(Existencias::class);
+    /** @var Existencias $existencias */
+    $existencias = $pagina->instance();
+
+    // El jabón ya no se vende en Copán, pero tiene 3 CJ12: sigue saliendo. La sal no.
+    expect($existencias->resumen())->toBe(['productos' => 2, 'con' => 1, 'sin' => 1, 'negativa' => 0, 'infinito' => 0]);
+
+    $pagina->assertCanSeeTableRecords([$this->jabon, $this->cafe])
+        ->assertCanNotSeeTableRecords([$sal]);
+
+    // Administración, sin escoger bodega: todos.
+    $this->actingAs($this->admin);
+
+    Livewire::test(Existencias::class)->assertCanSeeTableRecords([$this->jabon, $this->cafe, $sal]);
 });

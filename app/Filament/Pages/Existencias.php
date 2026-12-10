@@ -180,7 +180,7 @@ class Existencias extends Page implements HasTable
      */
     public function resumen(): array
     {
-        $activos = fn (): Builder => Producto::query()->activos();
+        $activos = fn (): Builder => $this->soloDeLaBodega(Producto::query()->activos());
         $infinito = $this->bodegaEntera() ? $activos()->count() : $this->porExistencia($activos(), 'infinito')->count();
 
         return [
@@ -446,6 +446,8 @@ class Existencias extends Page implements HasTable
             return $consulta;
         }
 
+        $consulta = $this->soloDeLaBodega($consulta);
+
         $enLaBodega = fn (string $columna): Builder => ProductoBodega::query()
             ->select("producto_bodega.{$columna}")
             ->whereColumn('producto_bodega.producto_id', 'productos.id')
@@ -465,6 +467,28 @@ class Existencias extends Page implements HasTable
                 ->where('sq.stock_infinito', true)
                 ->limit(1),
         ]);
+    }
+
+    /**
+     * Con una bodega, solo los productos que se venden ahí (Productos y
+     * precios → "Se vende aquí") y los que ya no se venden pero todavía
+     * tienen existencia ahí, para que no se escondan. Sin bodega, todos.
+     *
+     * @param Builder<Producto> $query
+     *
+     * @return Builder<Producto>
+     */
+    private function soloDeLaBodega(Builder $query): Builder
+    {
+        $bodega = $this->bodega();
+
+        if ($bodega === null) {
+            return $query;
+        }
+
+        return $query->where(fn (Builder $q): Builder => $q
+            ->whereIn('productos.id', Producto::query()->select('productos.id')->seVendeEn($bodega))
+            ->orWhereIn('productos.id', Existencia::query()->select('producto_id')->where('bodega_id', $bodega)->where('cantidad', '!=', 0)));
     }
 
     /**
