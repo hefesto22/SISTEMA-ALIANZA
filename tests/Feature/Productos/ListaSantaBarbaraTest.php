@@ -18,7 +18,7 @@ use Database\Seeders\SantaBarbaraAlianzaSeeder;
 use Database\Seeders\SantaBarbaraHosanaSeeder;
 
 /**
- * El precio con ISV (si es gravado) de la presentación que trae $contenido en la bodega.
+ * El precio con ISV (si es gravado) de la presentación que trae $contenido en la bodega, a centavos.
  */
 function precioEnLaBodega(string $codigo, int $contenido, int $bodegaId): float
 {
@@ -26,7 +26,7 @@ function precioEnLaBodega(string $codigo, int $contenido, int $bodegaId): float
     $presentacion = Presentacion::query()->where('producto_id', $producto->id)->where('contenido', $contenido)->sole();
     $precio = PrecioBodega::query()->where('bodega_id', $bodegaId)->where('presentacion_id', $presentacion->id)->value('precio');
 
-    return CalculadoraPrecio::conIsv((float) $precio, $producto->gravado);
+    return round(CalculadoraPrecio::conIsv((float) $precio, $producto->gravado), 2);
 }
 
 test('Santa Bárbara de hosana: solo se vende su lista, con sus precios; los nuevos se crean solo para ahí y correrlo otra vez no repite nada', function (): void {
@@ -60,7 +60,7 @@ test('Santa Bárbara de hosana: solo se vende su lista, con sus precios; los nue
         // Ya existía: ZUKO MANZANA a 480 la CJ8 y 60 la UN en SB; en el catálogo sigue a 478.23.
         ->and(precioEnLaBodega('7802800723782', 8, $sb))->toBe(480.0)
         ->and(precioEnLaBodega('7802800723782', 1, $sb))->toBe(60.0)
-        ->and(CalculadoraPrecio::conIsv($zukoCaja->precio, true))->toBe(478.23)
+        ->and(round(CalculadoraPrecio::conIsv($zukoCaja->precio, true), 2))->toBe(478.23)
         // KNORR: la lista dice CJ12, pero el precio es el de su caja de 144.
         ->and(precioEnLaBodega('576003', 144, $sb))->toBe(1534.6)
         // INTENSA 9KG solo se vende por unidad.
