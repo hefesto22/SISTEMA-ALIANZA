@@ -168,3 +168,21 @@ test('administración cambia los precios de la bodega que escoge en «Precios de
         ->and(enBodega($this->un, $this->copan)->precio)->toBe(10.0)
         ->and($this->un->fresh()?->precio)->toBe(10.0);
 });
+
+test('en Productos y precios salen primero los que se venden en la bodega y después los apagados', function (): void {
+    // El aceite va antes por nombre, pero no se vende en Copán: baja al final.
+    $aceite = Producto::factory()->precio(30.0, 40.0)->create(['codigo' => 'A1', 'descripcion' => 'ACEITE CLOVER']);
+    $zanahoria = Producto::factory()->precio(3.0, 4.0)->create(['codigo' => 'Z1', 'descripcion' => 'ZANAHORIA']);
+    PreciosDeBodega::marcar($this->copan->id, [$aceite->id], false);
+
+    $this->actingAs($this->encargado);
+
+    Livewire::test(ListProductos::class)
+        ->assertCanSeeTableRecords([$this->jabon, $zanahoria, $aceite], inOrder: true);
+
+    // Administración con la base del catálogo: por nombre.
+    $this->actingAs($this->admin);
+
+    Livewire::test(ListProductos::class)
+        ->assertCanSeeTableRecords([$aceite, $this->jabon, $zanahoria], inOrder: true);
+});

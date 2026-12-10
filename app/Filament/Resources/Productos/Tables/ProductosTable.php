@@ -167,7 +167,8 @@ class ProductosTable
                     ->color('gray')
                     ->toggleable(),
             ])
-            ->defaultSort('descripcion')
+            // Con la bodega de los precios (la del encargado o la escogida): primero los que se venden ahí; luego por nombre.
+            ->defaultSort(fn (Builder $query, mixed $livewire): Builder => self::primeroLosQueSeVenden($query, ProductoResource::bodegaDePrecios($livewire))->orderBy('productos.descripcion'))
             ->striped()
             ->extraAttributes(['class' => 'pp-tabla'])
             ->paginated([25, 50, 100])
@@ -281,6 +282,23 @@ class ProductosTable
             ($data['venta'] ?? null) === 'no' => $query->whereKey(PreciosDeBodega::noSeVendenEn($bodega)),
             default                           => $query,
         };
+    }
+
+    /**
+     * Con una bodega, primero los productos que se venden en ella y después
+     * los que no (los apagados en «Se vende»). Sin bodega, como venía.
+     *
+     * @param Builder<Producto> $query
+     *
+     * @return Builder<Producto>
+     */
+    private static function primeroLosQueSeVenden(Builder $query, ?int $bodega): Builder
+    {
+        if ($bodega === null) {
+            return $query;
+        }
+
+        return $query->orderByRaw('EXISTS (SELECT 1 FROM producto_bodega pb WHERE pb.producto_id = productos.id AND pb.bodega_id = ? AND pb.se_vende = false)', [$bodega]);
     }
 
     /**
