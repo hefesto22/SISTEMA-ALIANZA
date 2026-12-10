@@ -653,8 +653,15 @@ test('PDF: una hoja por vendedor para pagarle (facturas, devoluciones y firmas);
         ->assertDontSee('CARLA');
     $this->get(route('reportes.comisiones.imprimir', [...$hoja, 'vendedor' => $this->carla->id]))->assertNotFound();
     // Un vendedor de otra bodega en el filtro no cuenta: salen los suyos.
-    expect(Livewire::test(Comisiones::class)->fillForm(['periodo' => $noviembre->clave(), 'vendedor_id' => $this->carla->id])->instance()->vendedorId())->toBeNull()
-        ->and(Livewire::test(Comisiones::class)->instance()->opcionesVendedor())->toBe([$this->ana->id => 'V01 · ANA', $this->beto->id => 'V02 · BETO']);
+    /** @var Comisiones $pagina */
+    $pagina = Livewire::test(Comisiones::class)
+        ->fillForm(['periodo' => $noviembre->clave(), 'vendedor_id' => $this->carla->id])
+        ->instance();
+    $vendedorId = $pagina->vendedorId();
+    $opciones = $pagina->opcionesVendedor();
+
+    expect($vendedorId)->toBeNull()
+        ->and($opciones)->toBe([$this->ana->id => 'V01 · ANA', $this->beto->id => 'V02 · BETO']);
 
     $this->actingAs($this->ana);
     $this->get(route('reportes.comisiones.imprimir', $hoja))->assertForbidden();
