@@ -334,9 +334,13 @@ class Pedido extends Model
     /**
      * Quién ve qué (lista, ver, editar, hoja):
      *  - Super admin y administración: todos los pedidos, de todas las bodegas.
-     *  - Vendedor: los que él levantó MIENTRAS están pendientes, para
+     *  - Vendedor: los que él levantó HOY, MIENTRAS están pendientes, para
      *    editarlos o anularlos. En cuanto bodega los valida dejan de salirle;
-     *    de ahí en adelante solo bodega los corrige.
+     *    de ahí en adelante solo bodega los corrige. Los que levantó otro
+     *    día tampoco le salen (2026-12-17, pedido del cliente: "solo las
+     *    preventas que hizo en el día, ya que las otras ya se estarán
+     *    validando"). Cuenta el día en que lo levantó (created_at), no la
+     *    fecha del pedido: si le pone otra fecha, igual le sigue saliendo hoy.
      *  - Encargado de bodega: los de su bodega (la del pedido, que es la del
      *    vendedor cuando lo levantó). Si después mueven al vendedor a otra
      *    bodega, su historial no se va con él.
@@ -349,7 +353,8 @@ class Pedido extends Model
     {
         if (! $user->veTodasLasBodegas() && $user->esVendedor()) {
             return $query->where('pedidos.vendedor_id', $user->id)
-                ->where('pedidos.estado', EstadoPedido::Pendiente);
+                ->where('pedidos.estado', EstadoPedido::Pendiente)
+                ->whereDate('pedidos.created_at', today());
         }
 
         return $this->scopeDelAlcanceDe($query, $user);
@@ -388,7 +393,7 @@ class Pedido extends Model
         }
 
         if ($user->esVendedor()) {
-            return $this->vendedor_id === $user->id && $this->estaPendiente();
+            return $this->vendedor_id === $user->id && $this->estaPendiente() && $this->created_at?->isToday() === true;
         }
 
         return $user->bodega_id !== null && $this->bodega_id === $user->bodega_id;

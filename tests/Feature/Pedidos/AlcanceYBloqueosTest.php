@@ -205,9 +205,17 @@ test('el vendedor ve sus pedidos solo mientras están pendientes; ya validados s
     expect($pendiente->fresh()?->estado)->toBe(EstadoPedido::Anulado)
         ->and(Pedido::query()->visiblePara($this->vendedor)->count())->toBe(0);
 
+    // El pendiente que levantó ayer ya no le sale (2026-12-17: solo los del día; bodega los está validando).
+    $deAyer = pedidoDeAlcance($this->bodega, $this->vendedor, $this->producto);
+    $deAyer->forceFill(['created_at' => now()->subDay()])->saveQuietly();
+
+    expect(Pedido::query()->visiblePara($this->vendedor)->count())->toBe(0)
+        ->and($this->vendedor->can('update', $deAyer))->toBeFalse()
+        ->and($this->encargado->can('view', $deAyer))->toBeTrue();
+
     // Sin pedidos: qué es esta lista y cómo tomar uno.
     Livewire::test(ListPedidos::class)
-        ->assertSee('No tiene pedidos por validar')
+        ->assertSee('No tiene pedidos de hoy por validar')
         ->assertSee('Nueva preventa')
         ->assertSee('Ir a Clientes');
 });

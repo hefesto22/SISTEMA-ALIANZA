@@ -108,9 +108,9 @@ class PedidosTable
                 ->extraAttributes(['class' => 'pf-filtros'.($table->getActiveFiltersCount() === 0 ? ' pf-sin-filtros' : '')]))
             ->filtersFormWidth($esVendedor ? null : Width::FourExtraLarge)
             ->emptyStateIcon($esVendedor ? Heroicon::OutlinedClipboardDocumentCheck : null)
-            ->emptyStateHeading($esVendedor ? 'No tiene pedidos por validar' : null)
+            ->emptyStateHeading($esVendedor ? 'No tiene pedidos de hoy por validar' : null)
             ->emptyStateDescription($esVendedor
-                ? 'Aquí salen los pedidos que usted toma, hasta que bodega los valida. Para tomar uno toque "Nueva preventa", o en Clientes toque "Tomar pedido".'
+                ? 'Aquí salen los pedidos que usted toma hoy, hasta que bodega los valida. Para tomar uno toque "Nueva preventa", o en Clientes toque "Tomar pedido".'
                 : null)
             ->emptyStateActions($esVendedor ? [
                 Action::make('nuevaPreventa')
