@@ -23,6 +23,8 @@ use JsonException;
  *    bodega; la que ya existe se reconoce por su código o, si no, por su
  *    nombre (y conserva su código y su contraseña);
  *  - la que no existe se crea con el código de la lista y la contraseña inicial;
+ *    si ese código ya es de otra persona (HO52 era de BODEGA SANTA BÁRBARA),
+ *    con el siguiente libre, y se avisa;
  *  - los usuarios de esa bodega que no vienen en la lista se borran (quedan
  *    en el historial: sus pedidos siguen con su nombre) y salen de sus rutas.
  *    Administración y el super admin no son de una bodega: no se tocan.
@@ -35,7 +37,7 @@ use JsonException;
  * Lo corre `usuarios:de-bodega`.
  *
  * @phpstan-type PersonaDeLista array{nombre: string, codigo: string, cargo: string, telefono: string|null, promociones: bool}
- * @phpstan-type PlanUsuarios array{bodega: Bodega, crear: list<PersonaDeLista>, actualizar: list<array{usuario: User, persona: PersonaDeLista}>, borrar: list<User>}
+ * @phpstan-type PlanUsuarios array{bodega: Bodega, crear: list<PersonaDeLista>, actualizar: list<array{usuario: User, persona: PersonaDeLista}>, borrar: list<User>, avisos: list<string>}
  */
 final class UsuariosDeBodega
 {
@@ -57,19 +59,27 @@ final class UsuariosDeBodega
         $actualizar = [];
         $usados = [];
         $errores = [];
+        $avisos = [];
+        $ocupados = self::codigosOcupados(array_column($personas, 'codigo'));
 
         foreach ($personas as $persona) {
             $usuario = User::withTrashed()->where('codigo', $persona['codigo'])->first();
+            $deOtro = $usuario !== null && ! self::mismaPersona($usuario->name, $persona['nombre']) ? $usuario : null;
 
-            if ($usuario !== null && ! self::mismaPersona($usuario->name, $persona['nombre'])) {
-                $errores[] = "El código {$persona['codigo']} ya es de {$usuario->name}, no de ".Texto::mayusculas($persona['nombre']).': cambie el código en la lista.';
-
-                continue;
+            if ($deOtro !== null) {
+                $usuario = null;
             }
 
             $usuario ??= User::query()->get()->first(fn (User $u): bool => Texto::clave($u->name) === Texto::clave($persona['nombre']));
 
             if ($usuario === null) {
+                if ($deOtro !== null) {
+                    $libre = self::codigoLibre($persona['codigo'], $ocupados);
+                    $ocupados[$libre] = true;
+                    $avisos[] = "El código {$persona['codigo']} ya es de {$deOtro->name}: ".Texto::mayusculas($persona['nombre'])." queda con {$libre}.";
+                    $persona['codigo'] = $libre;
+                }
+
                 $crear[] = $persona;
 
                 continue;
@@ -98,7 +108,7 @@ final class UsuariosDeBodega
             ->values()
             ->all();
 
-        return ['bodega' => $bodega, 'crear' => $crear, 'actualizar' => $actualizar, 'borrar' => array_values($borrar)];
+        return ['bodega' => $bodega, 'crear' => $crear, 'actualizar' => $actualizar, 'borrar' => array_values($borrar), 'avisos' => $avisos];
     }
 
     /**
@@ -255,8 +265,53 @@ final class UsuariosDeBodega
     }
 
     /**
-     * Un texto del JSON (vacío si no viene o no es texto).
+     * Los códigos que ya tienen dueño (también los borrados y los correos
+     * hoNN@…) y los de la lista: [código => true].
+     *
+     * @param list<string> $deLaLista
+     *
+     * @return array<string, true>
      */
+    private static function codigosOcupados(array $deLaLista): array
+    {
+        $ocupados = [];
+
+        foreach (User::withTrashed()->get(['codigo', 'email']) as $usuario) {
+            if (is_string($usuario->codigo) && $usuario->codigo !== '') {
+                $ocupados[mb_strtoupper($usuario->codigo)] = true;
+            }
+
+            $ocupados[mb_strtoupper(Str::before($usuario->email, '@'))] = true;
+        }
+
+        foreach ($deLaLista as $codigo) {
+            $ocupados[$codigo] = true;
+        }
+
+        return $ocupados;
+    }
+
+    /**
+     * El siguiente código libre después de $codigo (HO52 → HO58 si de HO52 a
+     * HO57 ya tienen dueño o vienen en la lista).
+     *
+     * @param array<string, true> $ocupados
+     */
+    private static function codigoLibre(string $codigo, array $ocupados): string
+    {
+        $prefijo = preg_match('/^([A-Z]+)(\d+)$/', $codigo, $partes) === 1 ? $partes[1] : 'HO';
+        $n = isset($partes[2]) ? (int) $partes[2] : 1;
+
+        do {
+            $n++;
+            $libre = $prefijo.str_pad((string) $n, 2, '0', STR_PAD_LEFT);
+        } while (isset($ocupados[$libre]));
+
+        return $libre;
+    }
+
+    /**
+     * Un texto del JSON (vacío si no viene o no es texto).
     private static function campo(mixed $datos, string $clave): string
     {
         $valor = is_array($datos) ? ($datos[$clave] ?? null) : null;

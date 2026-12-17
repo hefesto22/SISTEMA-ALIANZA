@@ -40,6 +40,10 @@ class UsuariosDeBodegaCommand extends Command
         $bodega = $plan['bodega'];
         $this->line("Bodega {$bodega->codigo} · {$bodega->nombre}.");
 
+        foreach ($plan['avisos'] as $aviso) {
+            $this->warn($aviso);
+        }
+
         if ($plan['crear'] !== []) {
             $this->line('Se crean:');
 

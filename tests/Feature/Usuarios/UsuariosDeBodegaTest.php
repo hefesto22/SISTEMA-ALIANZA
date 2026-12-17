@@ -105,14 +105,20 @@ test('la lista de la bodega: crea a los nuevos, pone al día a los que ya están
         ->and($this->admin->fresh()?->trashed())->toBeFalse();
 });
 
-test('un código que ya es de otra persona no pasa y no cambia nada; si dice que no, tampoco', function (): void {
+test('si el código de la lista ya es de otra persona, el nuevo queda con el siguiente libre; si dice que no, no cambia nada', function (): void {
     $ruta = listaDeUsuarios([
+        ['codigo' => 'HO04', 'nombre' => 'Jesus Humberto Martinez', 'cargo' => 'vendedor'],
         ['codigo' => 'HO05', 'nombre' => 'Pedro Nuevo', 'cargo' => 'vendedor'],
+        ['codigo' => 'HO06', 'nombre' => 'Juan Antonio Torres', 'cargo' => 'vendedor'],
     ]);
 
-    $this->artisan('usuarios:de-bodega', ['archivo' => $ruta, '--force' => true])
-        ->expectsOutputToContain('El código HO05 ya es de JOSUE MARIA CORDOVA RAMIREZ')
-        ->assertFailed();
+    // HO05 es de Josué (Ocotepeque); HO06 ya está y HO07 está libre.
+    $this->artisan('usuarios:de-bodega', ['archivo' => $ruta])
+        ->expectsOutputToContain('El código HO05 ya es de JOSUE MARIA CORDOVA RAMIREZ: PEDRO NUEVO queda con HO07.')
+        ->expectsOutputToContain('HO07 PEDRO NUEVO — Vendedor')
+        ->expectsConfirmation('¿Dejar así los usuarios de COP?', 'no')
+        ->expectsOutputToContain('No se cambió nada.')
+        ->assertSuccessful();
 
     $ruta = listaDeUsuarios([
         ['codigo' => 'HO04', 'nombre' => 'Jesus Humberto Martinez', 'cargo' => 'vendedor'],
