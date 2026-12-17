@@ -1,0 +1,9 @@
+{
+    "bodega": "SB",
+    "parcial": true,
+    "origen": "Fotos y mensajes del cliente (2026-12-17): los vendedores de Santa Bárbara, en los dos sistemas. Lista parcial: todavía faltan los de bodega, así que no se borra a nadie de SB. Códigos nuevos desde HO61 (si está ocupado, el siguiente libre).",
+    "usuarios": [
+        {"codigo": "HO61", "nombre": "Jose Angel Hernandez Pineda", "cargo": "vendedor", "telefono": "9945-1915"},
+        {"codigo": "HO62", "nombre": "Jose Humberto Portillo", "cargo": "vendedor", "telefono": "9854-4956"}
+    ]
+}

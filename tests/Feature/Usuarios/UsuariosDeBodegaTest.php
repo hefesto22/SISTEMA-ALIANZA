@@ -165,3 +165,30 @@ test('con --contrasena, los que ya existen también quedan con la contraseña de
         // Los de otra bodega conservan la suya.
         ->and(Hash::check('12345678', (string) $this->jesus->fresh()?->password))->toBeFalse();
 });
+
+test('con "parcial": true no se borra a nadie de la bodega: solo se crean o se ponen al día los de la lista', function (): void {
+    $ruta = tempnam(sys_get_temp_dir(), 'usuarios').'.json';
+    file_put_contents($ruta, json_encode(['bodega' => 'COP', 'parcial' => true, 'usuarios' => [
+        ['codigo' => 'HO61', 'nombre' => 'Jose Angel Hernandez Pineda', 'cargo' => 'vendedor', 'telefono' => '9945-1915'],
+    ]], JSON_THROW_ON_ERROR));
+    putenv('PERSONAL_PASSWORD=12345678');
+
+    $this->artisan('usuarios:de-bodega', ['archivo' => $ruta, '--force' => true])
+        ->expectsOutputToContain('Lista parcial: no se borra a nadie de COP')
+        ->expectsOutputToContain('HO61 JOSE ANGEL HERNANDEZ PINEDA — Vendedor')
+        ->expectsOutputToContain('Listo: 1 creados, 0 al día y 0 borrados.')
+        ->assertSuccessful();
+
+    putenv('PERSONAL_PASSWORD');
+
+    $jose = User::query()->where('codigo', 'HO61')->sole();
+
+    expect($jose->bodega_id)->toBe($this->cop->id)
+        ->and($jose->esVendedor())->toBeTrue()
+        ->and($jose->phone)->toBe('99451915')
+        ->and(Hash::check('12345678', $jose->password))->toBeTrue()
+        // Los demás de Copán siguen.
+        ->and($this->mostrador->fresh()?->trashed())->toBeFalse()
+        ->and($this->ronald->fresh()?->trashed())->toBeFalse()
+        ->and($this->ruta->vendedores()->count())->toBe(1);
+});

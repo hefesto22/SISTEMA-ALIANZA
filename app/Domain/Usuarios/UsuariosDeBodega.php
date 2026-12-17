@@ -29,6 +29,9 @@ use JsonException;
  *  - los usuarios de esa bodega que no vienen en la lista se borran (quedan
  *    en el historial: sus pedidos siguen con su nombre) y salen de sus rutas.
  *    Administración y el super admin no son de una bodega: no se tocan.
+ *    Con "parcial": true en el archivo (2026-12-17: los vendedores de Santa
+ *    Bárbara llegaron antes que los de bodega), no se borra a nadie: solo se
+ *    crean o se ponen al día los de la lista.
  *
  * Cargos: administracion (todas las bodegas, sin bodega), bodega (encargado o
  * facturador), vendedor y promociones (solo pone las promociones de todas
@@ -54,7 +57,7 @@ final class UsuariosDeBodega
      */
     public static function revisar(string $ruta): array
     {
-        [$bodega, $personas] = self::leer($ruta);
+        [$bodega, $personas, $parcial] = self::leer($ruta);
 
         $crear = [];
         $actualizar = [];
@@ -100,7 +103,11 @@ final class UsuariosDeBodega
             throw new ReglaNegocioException(implode(' ', $errores));
         }
 
-        $borrar = User::query()
+        if ($parcial) {
+            $avisos[] = "Lista parcial: no se borra a nadie de {$bodega->codigo}, solo se crean o se ponen al día los de la lista.";
+        }
+
+        $borrar = $parcial ? [] : User::query()
             ->where('bodega_id', $bodega->id)
             ->whereNotIn('id', array_keys($usados))
             ->orderBy('codigo')
@@ -190,9 +197,10 @@ final class UsuariosDeBodega
     }
 
     /**
-     * La bodega y las personas del archivo, revisadas.
+     * La bodega y las personas del archivo, revisadas, y si la lista es
+     * parcial (no se borra a los que no vienen).
      *
-     * @return array{0: Bodega, 1: list<PersonaDeLista>}
+     * @return array{0: Bodega, 1: list<PersonaDeLista>, 2: bool}
      *
      * @throws ReglaNegocioException
      */
@@ -271,7 +279,7 @@ final class UsuariosDeBodega
             throw new ReglaNegocioException('La lista no trae usuarios.');
         }
 
-        return [$bodega, $personas];
+        return [$bodega, $personas, is_array($datos) && ($datos['parcial'] ?? false) === true];
     }
 
     /**
