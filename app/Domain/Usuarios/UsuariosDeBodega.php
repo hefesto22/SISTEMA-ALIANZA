@@ -312,6 +312,7 @@ final class UsuariosDeBodega
 
     /**
      * Un texto del JSON (vacío si no viene o no es texto).
+     */
     private static function campo(mixed $datos, string $clave): string
     {
         $valor = is_array($datos) ? ($datos[$clave] ?? null) : null;
