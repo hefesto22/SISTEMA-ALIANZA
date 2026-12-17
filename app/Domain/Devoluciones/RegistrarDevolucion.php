@@ -54,7 +54,7 @@ use Illuminate\Support\Facades\DB;
  *  - Crédito: se le abona lo que pagó por eso (precio neto de la línea, con
  *    su descuento, más ISV si es gravado; lo de un regalo vale 0). Con
  *    "Notas de crédito" encendido en Configuración se emite la nota con el
- *    CAI tipo 07 de la bodega y los datos de la factura; apagado, queda como
+ *    CAI tipo 06 de la bodega y los datos de la factura; apagado, queda como
  *    crédito interno.
  *
  * No se devuelve más de lo que salió menos lo ya devuelto (en unidades). Un
@@ -422,7 +422,7 @@ final class RegistrarDevolucion
     }
 
     /**
-     * Emite la nota de crédito con el CAI de notas de crédito (tipo 07) de la
+     * Emite la nota de crédito con el CAI de notas de crédito (tipo 06) de la
      * bodega: el número siguiente y los datos como se imprimen.
      */
     private function nota(Devolucion $devolucion, Pedido $pedido): void
@@ -430,7 +430,7 @@ final class RegistrarDevolucion
         $cai = Cai::paraBodega($pedido->bodega_id, bloquear: true, tipo: Cai::NOTA_CREDITO);
 
         if ($cai === null) {
-            throw new ReglaNegocioException('No hay CAI vigente de notas de crédito (tipo 07) para esta bodega: agréguelo en Administración > CAI, o apague las notas de crédito en Configuración para dejar el crédito interno.');
+            throw new ReglaNegocioException('No hay CAI vigente de notas de crédito (tipo 06) para esta bodega: agréguelo en Administración > CAI, o apague las notas de crédito en Configuración para dejar el crédito interno.');
         }
 
         $correlativo = $cai->siguiente;

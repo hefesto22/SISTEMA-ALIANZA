@@ -27,6 +27,7 @@ use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Unique;
 
 /**
  * CAI del SAR: rango de facturas autorizado, fecha límite y a qué bodegas
@@ -73,8 +74,15 @@ class CaiResource extends Resource
                     ->maxLength(37)
                     ->mutateStateForValidationUsing(fn (?string $state): ?string => filled($state) ? Texto::mayusculas($state) : $state)
                     ->regex(Cai::FORMATO)
-                    ->validationMessages(['regex' => 'El CAI va en 6 grupos separados por guion: XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX-XX (números y letras de la A a la F).'])
-                    ->unique(ignoreRecord: true)
+                    ->validationMessages([
+                        'regex'  => 'El CAI va en 6 grupos separados por guion: XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX-XX (números y letras de la A a la F).',
+                        'unique' => 'Ese CAI ya está cargado para ese establecimiento, punto de emisión y documento.',
+                    ])
+                    // El mismo CAI sirve para varios documentos y establecimientos: no se repite en el mismo.
+                    ->unique(ignoreRecord: true, modifyRuleUsing: fn (Unique $rule, Get $get): Unique => $rule
+                        ->where('establecimiento', (string) $get('establecimiento'))
+                        ->where('punto_emision', (string) $get('punto_emision'))
+                        ->where('tipo_documento', filled($get('tipo_documento')) ? (string) $get('tipo_documento') : Cai::FACTURA))
                     ->disabled($usado)
                     ->extraInputAttributes(['class' => 'font-mono'])
                     ->columnSpanFull(),
@@ -95,7 +103,7 @@ class CaiResource extends Resource
                     ->disabled($usado),
                 Select::make('tipo_documento')
                     ->label('Documento')
-                    ->options([Cai::FACTURA => '01 · Factura', Cai::NOTA_CREDITO => '07 · Nota de crédito'])
+                    ->options([Cai::FACTURA => '01 · Factura', Cai::NOTA_CREDITO => '06 · Nota de crédito'])
                     ->default(Cai::FACTURA)
                     ->selectablePlaceholder(false)
                     ->required()

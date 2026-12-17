@@ -114,7 +114,7 @@ test('crédito interno: se abona lo que pagó con su ISV; no se devuelve más de
         ->toThrow(ReglaNegocioException::class, 'al menos un producto');
 });
 
-test('con notas de crédito encendidas se emite con el CAI tipo 07 y los datos de la factura; sin ese CAI no se registra', function (): void {
+test('con notas de crédito encendidas se emite con el CAI tipo 06 y los datos de la factura; sin ese CAI no se registra', function (): void {
     Configuracion::actual()->update(['notas_credito' => true]);
 
     expect(fn () => app(RegistrarDevolucion::class)->ejecutar($this->pedido, TipoDevolucion::Credito, [$this->lineaUn->id => ['buenas' => 1]], $this->encargado))
@@ -134,7 +134,7 @@ test('con notas de crédito encendidas se emite con el CAI tipo 07 y los datos d
     $devolucion = app(RegistrarDevolucion::class)->ejecutar($this->pedido, TipoDevolucion::Credito, [$this->lineaUn->id => ['danadas' => 1]], $this->encargado);
     $cambio = app(RegistrarDevolucion::class)->ejecutar($this->pedido, TipoDevolucion::Cambio, [$this->lineaUn->id => ['danadas' => 1]], $this->encargado);
 
-    expect($devolucion->nota_numero)->toBe('001-001-07-00000001')
+    expect($devolucion->nota_numero)->toBe('001-001-06-00000001')
         ->and($devolucion->factura_id)->toBe($this->pedido->factura()->firstOrFail()->id)
         ->and($devolucion->cai)->toBe($notas->cai)
         ->and($notas->fresh()?->siguiente)->toBe(2)
@@ -319,7 +319,7 @@ test('la nota de crédito sale como la factura (CAI 07, la factura que modifica,
     $this->get(route('devoluciones.imprimir', $nota))
         ->assertOk()
         ->assertSee('NOTA DE CRÉDITO')
-        ->assertSee('001-001-07-00000001')
+        ->assertSee('001-001-06-00000001')
         ->assertSee('ABCDEF-123456-ABCDEF-123456-ABCDEF-07')
         ->assertSee('Factura que modifica')
         ->assertSee($factura->numero)

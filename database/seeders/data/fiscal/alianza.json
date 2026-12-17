@@ -1,0 +1,53 @@
+{
+    "origen": "SAR-927, solicitud de autorización de impresión por autoimpresor (CSV DVQS7S8MBJGPMXCA, fecha de solicitud 02/12/2026). El 001-001 es Santa Rosa de Copán; el 000 y el 002 (Ocotepeque y Santa Bárbara), pendientes (2026-12-17).",
+    "datos_fiscales": {
+        "razon_social": "DISTRIBUCIONES ALIANZA S. DE R.L.",
+        "nombre_comercial": "DISTRIBUCIONES ALIANZA S. DE R.L.",
+        "rtn": "04019015773411",
+        "direccion": "LAS BRISAS, CASA S/N, FRENTE A LA CASETA DE ESPERA, LUCERNA, OCOTEPEQUE",
+        "telefono": "9540-7976",
+        "correo": "distribucionesalianza@gmail.com"
+    },
+    "cai": "61B1CC-CA3946-FF6FE0-63BE03-0909CE-74",
+    "fecha_limite": "2027-12-02",
+    "establecimientos": [
+        {
+            "establecimiento": "000",
+            "punto_emision": "001",
+            "bodegas": null,
+            "documentos": {
+                "01": [655501, 670500],
+                "06": [51551, 53050]
+            },
+            "no_se_emiten": {
+                "07 nota de débito": [1, 1000],
+                "08 guía de remisión": [7501, 9000]
+            }
+        },
+        {
+            "establecimiento": "001",
+            "punto_emision": "001",
+            "bodegas": ["COP"],
+            "documentos": {
+                "01": [139001, 146000],
+                "06": [29001, 30000]
+            },
+            "no_se_emiten": {
+                "07 nota de débito": [1, 1000]
+            }
+        },
+        {
+            "establecimiento": "002",
+            "punto_emision": "001",
+            "bodegas": null,
+            "documentos": {
+                "01": [165001, 170000],
+                "06": [35001, 35500]
+            },
+            "no_se_emiten": {
+                "07 nota de débito": [1, 500],
+                "08 guía de remisión": [2001, 3000]
+            }
+        }
+    ]
+}

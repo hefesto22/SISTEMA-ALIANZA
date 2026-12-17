@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Cache;
  * - controlar_existencias: si está encendido, no se despacha más de lo que
  *   hay en la bodega. Se enciende cuando ya está cargado el inventario.
  * - notas_credito: encendido (de fábrica), una devolución con crédito emite
- *   su nota de crédito (CAI tipo 07); apagado, queda como crédito interno.
+ *   su nota de crédito (CAI tipo 06); apagado, queda como crédito interno.
  * - comision_frecuencia y comision_corte: cada cuánto se pagan las
  *   comisiones. Mensual (desde el 2026-12-10, del 1 al 5 del mes siguiente);
  *   quincenal queda en el dominio para los cierres de antes (la primera

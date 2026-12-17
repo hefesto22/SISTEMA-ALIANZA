@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
  * Devolución de un pedido ya entregado (App\Domain\Devoluciones\RegistrarDevolucion).
  * Lo bueno regresa a la bodega; lo dañado queda marcado (para los reportes
  * de producto dañado). En un cambio se le repone lo mismo al cliente; con
- * crédito se le abona lo que pagó: con nota de crédito (CAI tipo 07) si está
+ * crédito se le abona lo que pagó: con nota de crédito (CAI tipo 06) si está
  * encendida en Configuración, o interno si no (la nota se hace a mano).
  *
  * Montos sin ISV salvo `isv` y `total`; los de la nota (`nota_numero`, CAI,

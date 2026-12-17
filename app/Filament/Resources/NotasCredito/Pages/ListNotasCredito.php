@@ -16,6 +16,6 @@ class ListNotasCredito extends ListRecords
 
     public function getSubheading(): string
     {
-        return 'Cada devolución con «Su dinero» emite su nota de crédito con el CAI de notas (tipo 07). Aquí se consultan y se imprimen, con el detalle de la factura que modifican.';
+        return 'Cada devolución con «Su dinero» emite su nota de crédito con el CAI de notas (tipo 06). Aquí se consultan y se imprimen, con el detalle de la factura que modifican.';
     }
 }

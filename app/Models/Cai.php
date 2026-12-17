@@ -24,6 +24,10 @@ use Illuminate\Support\Carbon;
  * Número de factura: establecimiento-punto de emisión-tipo-correlativo,
  * p. ej. 000-001-01-00000123. `siguiente` es el próximo correlativo a usar.
  *
+ * El SAR da un solo CAI para varios documentos y establecimientos: cada
+ * documento de cada establecimiento es un renglón (lo único es el CAI con su
+ * establecimiento, punto de emisión y documento).
+ *
  * @property int $id
  * @property string $cai
  * @property string $establecimiento
@@ -50,8 +54,11 @@ class Cai extends Model
 
     public const FACTURA = '01';
 
-    /** Tipo de documento del SAR para las notas de crédito (devoluciones). */
-    public const NOTA_CREDITO = '07';
+    /**
+     * Tipo de documento del SAR para las notas de crédito (devoluciones). El
+     * 07 es la nota de débito y el 08 la guía de remisión (SAR-927).
+     */
+    public const NOTA_CREDITO = '06';
 
     public const CORRELATIVO_MAXIMO = 99999999;
 

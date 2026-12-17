@@ -30,7 +30,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
- * Las notas de crédito que emitió el sistema (CAI tipo 07), una por
+ * Las notas de crédito que emitió el sistema (CAI tipo 06), una por
  * renglón, como el módulo de Facturas (2026-12-03, pedido del cliente).
  * Cada una sale de una devolución con "Su dinero" (crédito); aquí solo se
  * consultan y se imprimen, con el diseño de la factura.

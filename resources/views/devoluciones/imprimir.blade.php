@@ -7,7 +7,7 @@
     481-2017:
     - Art. 25 (formato): datos del emisor (razón social, nombre comercial,
       RTN, casa matriz, establecimiento, teléfono y correo), "Nota de
-      Crédito", CAI, número (…-07-…), rango autorizado, fecha límite de
+      Crédito", CAI, número (…-06-…), rango autorizado, fecha límite de
       emisión y "Original: Cliente - Copia: Emisor".
     - Art. 26 (llenado): adquirente y su RTN (los mismos de la factura,
       App\Domain\Facturacion\Receptor), la factura que la origina (CAI,

@@ -1,0 +1,28 @@
+{
+    "origen": "SAR-927, solicitud de autorización de impresión por autoimpresor (CSV TMCL7688X46B59QA, fecha de solicitud 02/12/2026). El 000-001 es Santa Rosa de Copán; Ocotepeque y Santa Bárbara, pendientes (2026-12-17).",
+    "datos_fiscales": {
+        "razon_social": "DISTRIBUIDORA HOSANA S. DE R.L. DE C.V.",
+        "nombre_comercial": "DISTRIBUIDORA HOSANA S. DE R.L. DE C.V.",
+        "rtn": "04019015749280",
+        "direccion": "COLONIA VILLA BELEN INTERNACIONAL, CASA S/N, ENTRADA AL CUROC, SANTA ROSA DE COPÁN, COPÁN",
+        "telefono": "9540-7976",
+        "correo": "distribuidorahosana@gmail.com"
+    },
+    "cai": "61B0EF-EBC43A-F590E0-63BE03-090958-CD",
+    "fecha_limite": "2027-12-02",
+    "establecimientos": [
+        {
+            "establecimiento": "000",
+            "punto_emision": "001",
+            "bodegas": ["COP"],
+            "documentos": {
+                "01": [1555001, 1615000],
+                "06": [11001, 16000]
+            },
+            "no_se_emiten": {
+                "07 nota de débito": [1, 5000],
+                "08 guía de remisión": [3001, 6000]
+            }
+        }
+    ]
+}

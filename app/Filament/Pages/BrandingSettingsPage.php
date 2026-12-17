@@ -175,7 +175,7 @@ class BrandingSettingsPage extends Page
                     ->schema([
                         Toggle::make('notas_credito')
                             ->label('Emitir nota de crédito desde el sistema')
-                            ->helperText('Encendido: una devolución con crédito emite su nota de crédito con el CAI de notas de crédito (tipo 07) de la bodega (Administración > CAI). Apagado: queda como crédito interno y la nota se hace a mano.'),
+                            ->helperText('Encendido: una devolución con crédito emite su nota de crédito con el CAI de notas de crédito (tipo 06) de la bodega (Administración > CAI). Apagado: queda como crédito interno y la nota se hace a mano.'),
                     ]),
             ]);
     }

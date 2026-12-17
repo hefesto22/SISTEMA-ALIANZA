@@ -188,7 +188,7 @@ test('las notas de crédito del CAI de prueba se borran con su pedido y ese CAI 
     imprimir($pedido, $this->encargado);
     $devolucion = app(RegistrarDevolucion::class)->ejecutar($pedido, TipoDevolucion::Credito, [$pedido->items()->sole()->id => ['buenas' => 1]], $this->encargado);
 
-    expect($devolucion->nota_numero)->toBe('000-999-07-00000001')
+    expect($devolucion->nota_numero)->toBe('000-999-06-00000001')
         ->and($notas->fresh()?->siguiente)->toBe(2)
         ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(2);
 
