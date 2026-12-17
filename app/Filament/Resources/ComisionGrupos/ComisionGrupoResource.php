@@ -20,6 +20,7 @@ use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -108,6 +109,17 @@ class ComisionGrupoResource extends Resource
                 CampoEscalones::make()
                     ->label('Escala para todas las bodegas')
                     ->columnSpanFull(),
+                // Al cambiarlo, administración marca dónde se aplica la escala (sin ir bodega por bodega en «Por bodega»).
+                CheckboxList::make('bodegas')
+                    ->label('Se aplica en estas bodegas')
+                    ->options(fn (): array => Bodega::query()->where('activa', true)->orderBy('nombre')->pluck('nombre', 'id')->all())
+                    ->columns(3)
+                    ->bulkToggleable()
+                    ->required()
+                    ->validationMessages(['required' => 'Marque al menos una bodega.'])
+                    ->helperText('Las marcadas quedan con esta escala. Las demás se quedan como están: con sus montos de «Por bodega» o con la escala que tenían.')
+                    ->visible(fn (string $operation): bool => $operation === 'edit' && Acceso::veTodo())
+                    ->columnSpanFull(),
             ]);
     }
 
@@ -175,6 +187,7 @@ class ComisionGrupoResource extends Resource
                     ->mutateRecordDataUsing(fn (array $data, ComisionGrupo $record): array => [
                         ...$data,
                         'escalones' => $record->escala()->paraFormulario(),
+                        'bodegas'   => self::bodegasConLaEscala($record),
                     ])
                     ->using(fn (array $data, ComisionGrupo $record): ComisionGrupo => self::guardar($record, $data)),
                 DeleteAction::make()
@@ -198,12 +211,28 @@ class ComisionGrupoResource extends Resource
     public static function guardar(?ComisionGrupo $grupo, array $data): ComisionGrupo
     {
         try {
-            return app(GuardarGrupoComision::class)->ejecutar($grupo, $data);
+            return app(GuardarGrupoComision::class)->ejecutar($grupo, $data, Acceso::usuario());
         } catch (ReglaNegocioException $e) {
             Notification::make()->title($e->getMessage())->danger()->send();
 
             throw new Halt;
         }
+    }
+
+    /**
+     * Las bodegas activas que usan la escala del grupo (no pusieron sus
+     * montos en «Por bodega»): las que salen marcadas al editarlo.
+     *
+     * @return list<int>
+     */
+    public static function bodegasConLaEscala(ComisionGrupo $grupo): array
+    {
+        $propias = array_map(intval(...), $grupo->escalasBodega()->get()
+            ->reject(fn (ComisionEscalaBodega $e): bool => $e->escala()->vacia())
+            ->pluck('bodega_id')
+            ->all());
+
+        return array_values(array_map(intval(...), Bodega::query()->where('activa', true)->whereNotIn('id', $propias)->orderBy('nombre')->pluck('id')->all()));
     }
 
     /**
