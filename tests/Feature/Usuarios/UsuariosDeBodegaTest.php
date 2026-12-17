@@ -192,3 +192,22 @@ test('con "parcial": true no se borra a nadie de la bodega: solo se crean o se p
         ->and($this->ronald->fresh()?->trashed())->toBeFalse()
         ->and($this->ruta->vendedores()->count())->toBe(1);
 });
+
+test('si el código de la lista tiene otro nombre pero el mismo teléfono, es la misma persona: queda con el nombre de la lista', function (): void {
+    $this->jesus->forceFill(['phone' => '98544956'])->save();
+    $ruta = listaDeUsuarios([
+        ['codigo' => 'HO04', 'nombre' => 'Cesar Humberto Martinez', 'cargo' => 'vendedor', 'telefono' => '9854-4956'],
+        ['codigo' => 'HO06', 'nombre' => 'Juan Antonio Torres', 'cargo' => 'vendedor'],
+        ['codigo' => 'HO08', 'nombre' => 'Mostrador Santa Rosa', 'cargo' => 'vendedor'],
+        ['codigo' => 'HO97', 'nombre' => 'Ronald Gonzalez', 'cargo' => 'bodega'],
+    ]);
+
+    $this->artisan('usuarios:de-bodega', ['archivo' => $ruta, '--force' => true])
+        ->expectsOutputToContain('HO04 se llamaba JESUS HUMBERTO MARTINEZ (mismo teléfono): queda como CESAR HUMBERTO MARTINEZ.')
+        ->expectsOutputToContain('Listo: 0 creados, 4 al día y 0 borrados.')
+        ->assertSuccessful();
+
+    expect($this->jesus->fresh()?->name)->toBe('CESAR HUMBERTO MARTINEZ')
+        ->and($this->jesus->fresh()?->trashed())->toBeFalse()
+        ->and(User::query()->where('name', 'CESAR HUMBERTO MARTINEZ')->count())->toBe(1);
+});

@@ -25,7 +25,8 @@ use JsonException;
  *    con la contraseña inicial, como los nuevos);
  *  - la que no existe se crea con el código de la lista y la contraseña inicial;
  *    si ese código ya es de otra persona (HO52 era de BODEGA SANTA BÁRBARA),
- *    con el siguiente libre, y se avisa;
+ *    con el siguiente libre, y se avisa. Si el código tiene otro nombre pero
+ *    el mismo teléfono, es la misma persona: queda con el nombre de la lista;
  *  - los usuarios de esa bodega que no vienen en la lista se borran (quedan
  *    en el historial: sus pedidos siguen con su nombre) y salen de sus rutas.
  *    Administración y el super admin no son de una bodega: no se tocan.
@@ -68,7 +69,14 @@ final class UsuariosDeBodega
 
         foreach ($personas as $persona) {
             $usuario = User::withTrashed()->where('codigo', $persona['codigo'])->first();
-            $deOtro = $usuario !== null && ! self::mismaPersona($usuario->name, $persona['nombre']) ? $usuario : null;
+            $mismoTelefono = $usuario !== null && self::mismoTelefono($usuario->phone, $persona['telefono']);
+            $deOtro = $usuario !== null && ! self::mismaPersona($usuario->name, $persona['nombre']) && ! $mismoTelefono ? $usuario : null;
+
+            // Mismo código y mismo teléfono con otro nombre (2026-12-17: en hosana le
+            // cambiaron a HO62 JOSE por CESAR): es la misma persona; queda con el de la lista.
+            if ($usuario !== null && $deOtro === null && $mismoTelefono && ! self::mismaPersona($usuario->name, $persona['nombre'])) {
+                $avisos[] = "{$usuario->codigo} se llamaba {$usuario->name} (mismo teléfono): queda como ".Texto::mayusculas($persona['nombre']).'.';
+            }
 
             if ($deOtro !== null) {
                 $usuario = null;
@@ -369,6 +377,18 @@ final class UsuariosDeBodega
      * Si dos nombres son de la misma persona: las palabras de uno están todas
      * en el otro ("JUAN ANTONIO TORRES" y "Juan Antonio Torres Mateu").
      */
+    /**
+     * Los dos teléfonos son el mismo número (los últimos 8 dígitos; sin
+     * teléfono, nunca).
+     */
+    private static function mismoTelefono(?string $uno, ?string $otro): bool
+    {
+        $a = substr((string) preg_replace('/\D/', '', (string) $uno), -8);
+        $b = substr((string) preg_replace('/\D/', '', (string) $otro), -8);
+
+        return strlen($a) === 8 && $a === $b;
+    }
+
     private static function mismaPersona(string $uno, string $otro): bool
     {
         $a = array_filter(explode(' ', Texto::clave($uno)));
