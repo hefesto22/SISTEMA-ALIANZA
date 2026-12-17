@@ -78,32 +78,48 @@ class SinStockNoSeVendenCommand extends Command
             $this->warn("Ojo: la bodega {$bodega->codigo} entera tiene stock infinito.");
         }
 
-        if ($r['dejan'] === []) {
+        if ($r['dejan'] === [] && $r['vuelven'] === []) {
             $this->info('No hay nada que cambiar.');
 
             return self::SUCCESS;
         }
 
-        $this->line('Dejan de venderse en '.$bodega->codigo.' '.number_format(count($r['dejan'])).' productos:');
-
-        foreach (array_slice($r['nombres'], 0, self::MUESTRA) as $nombre) {
-            $this->line('  · '.$nombre);
+        if ($r['dejan'] !== []) {
+            $this->lista('Dejan de venderse en '.$bodega->codigo.' '.number_format(count($r['dejan'])).' productos:', $r['nombres']);
         }
 
-        if (count($r['nombres']) > self::MUESTRA) {
-            $this->line('  … y '.number_format(count($r['nombres']) - self::MUESTRA).' más.');
+        if ($r['vuelven'] !== []) {
+            $this->lista('Vuelven a venderse en '.$bodega->codigo.' (traen stock) '.number_format(count($r['vuelven'])).' productos:', $r['nombresVuelven']);
         }
 
-        if (! $this->option('force') && ! $this->confirm('¿Dejarlos como que no se venden en '.$bodega->codigo.'?', false)) {
+        if (! $this->option('force') && ! $this->confirm('¿Dejar así lo que se vende en '.$bodega->codigo.'?', false)) {
             $this->info('No se cambió nada.');
 
             return self::SUCCESS;
         }
 
-        $cambiaron = SinStockNoSeVenden::aplicar($bodega, $r['dejan']);
+        $hecho = SinStockNoSeVenden::aplicar($bodega, $r['dejan'], $r['vuelven']);
 
-        $this->info("Listo: {$cambiaron} productos ya no se venden en {$bodega->codigo}. Se vuelven a vender en Productos y precios («Se vende», con la bodega escogida).");
+        $this->info("Listo en {$bodega->codigo}: {$hecho['dejan']} productos ya no se venden y {$hecho['vuelven']} vuelven a venderse. Cada uno se cambia en Productos y precios («Se vende», con la bodega escogida).");
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Un título y los primeros nombres ("… y N más").
+     *
+     * @param list<string> $nombres
+     */
+    private function lista(string $titulo, array $nombres): void
+    {
+        $this->line($titulo);
+
+        foreach (array_slice($nombres, 0, self::MUESTRA) as $nombre) {
+            $this->line('  · '.$nombre);
+        }
+
+        if (count($nombres) > self::MUESTRA) {
+            $this->line('  … y '.number_format(count($nombres) - self::MUESTRA).' más.');
+        }
     }
 }

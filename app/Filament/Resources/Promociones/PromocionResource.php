@@ -164,7 +164,7 @@ class PromocionResource extends Resource
                     ->label('Activa')
                     ->onColor('success')
                     ->visible($puedeEditar)
-                    // El encargado no apaga las de varias bodegas ni las de todas.
+                    // Solo quien pone las promociones las apaga (administración y el rol Promociones).
                     ->disabled(fn (Promocion $record): bool => ! Gate::allows('update', $record))
                     ->afterStateUpdated(function (Promocion $record, bool $state): void {
                         Notification::make()
@@ -229,8 +229,8 @@ class PromocionResource extends Resource
         $texto = $promocion->plan !== null ? ' · '.$promocion->plan->nombre : '';
 
         if ($promocion->tieneTope()) {
-            // El encargado ve lo de su bodega (si el tope se repartió); administración, el total.
-            $bodega = Acceso::veTodo() ? null : Acceso::usuario()?->bodega_id;
+            // El encargado ve lo de su bodega (si el tope se repartió); quien pone las promociones, el total.
+            $bodega = Acceso::poneLasPromociones() ? null : Acceso::usuario()?->bodega_id;
             $tope = $promocion->topeEn($bodega);
             $quedan = UsoDePromociones::disponibles([$promocion], bodegaId: $bodega)[$promocion->id] ?? 0;
             $sigla = $promocion->beneficioPresentacion->sigla();

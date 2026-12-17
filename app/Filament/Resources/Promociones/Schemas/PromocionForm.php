@@ -160,7 +160,7 @@ class PromocionForm
                         ->placeholder('Todas las bodegas')
                         ->helperText('Sin escoger ninguna, vale en todas.')
                         ->live()
-                        ->visible(fn (): bool => Acceso::veTodo()),
+                        ->visible(fn (): bool => Acceso::poneLasPromociones()),
                     View::make('filament.promociones.vista-previa')
                         ->viewData(fn (Get $get, ?Promocion $record): array => self::vistaPrevia($get, $record)),
                     TextInput::make('descripcion')
@@ -194,13 +194,15 @@ class PromocionForm
     }
 
     /**
-     * La promoción del encargado queda en su bodega (él no la escoge).
+     * La promoción de quien no escoge bodegas queda en la suya. Desde el
+     * 2026-12-16 solo las ponen administración y el rol Promociones, que sí
+     * las escogen: queda por si acaso.
      */
     public static function enSuBodega(Promocion $promocion): void
     {
         $usuario = Acceso::usuario();
 
-        if ($usuario === null || $usuario->veTodasLasBodegas() || $usuario->bodega_id === null) {
+        if ($usuario === null || $usuario->poneLasPromociones() || $usuario->bodega_id === null) {
             return;
         }
 
@@ -293,7 +295,7 @@ class PromocionForm
     {
         $usuario = Acceso::usuario();
 
-        if ($usuario !== null && ! $usuario->veTodasLasBodegas()) {
+        if ($usuario !== null && ! $usuario->poneLasPromociones()) {
             return $usuario->bodega_id !== null ? [$usuario->bodega_id] : [];
         }
 

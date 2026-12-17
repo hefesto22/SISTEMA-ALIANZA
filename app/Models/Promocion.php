@@ -294,12 +294,12 @@ class Promocion extends Model
      */
     public function scopeVisiblesPara(Builder $query, User $user): Builder
     {
-        return $user->veTodasLasBodegas() ? $query : $this->scopeParaBodega($query, $user->bodega_id);
+        return $user->poneLasPromociones() ? $query : $this->scopeParaBodega($query, $user->bodega_id);
     }
 
     public function esVisiblePara(User $user): bool
     {
-        if ($user->veTodasLasBodegas() || $this->bodegas->isEmpty()) {
+        if ($user->poneLasPromociones() || $this->bodegas->isEmpty()) {
             return true;
         }
 
@@ -307,18 +307,12 @@ class Promocion extends Model
     }
 
     /**
-     * Administración cambia todas; el encargado, solo las que son únicamente
-     * de su bodega (las de varias bodegas o de todas son de administración).
+     * Las cambia quien pone las promociones (administración y el rol
+     * Promociones), todas. El encargado de bodega solo las ve (2026-12-16).
      */
     public function esEditablePor(User $user): bool
     {
-        if ($user->veTodasLasBodegas()) {
-            return true;
-        }
-
-        return $user->bodega_id !== null
-            && $this->bodegas->count() === 1
-            && $this->bodegas->first()?->id === $user->bodega_id;
+        return $user->poneLasPromociones();
     }
 
     /**

@@ -1,0 +1,12 @@
+{
+    "bodega": "COP",
+    "origen": "Usuarios_Alianza_-_Santa_Rosa_de_Copán.xlsx (2026-12-16). Sin la fila de ejemplo (Juan Carlos Pérez López). Facturador = bodega.",
+    "usuarios": [
+        {"codigo": "HO52", "nombre": "Mayra Liseth Torres Mateu", "cargo": "administracion", "telefono": "9895-5334"},
+        {"codigo": "HO53", "nombre": "Sophia Denisse Cardona Velasquez", "cargo": "bodega", "promociones": true, "telefono": "3314-5426"},
+        {"codigo": "HO04", "nombre": "Jesus Humberto Martinez", "cargo": "vendedor", "telefono": "9779-7186"},
+        {"codigo": "HO06", "nombre": "Juan Antonio Torres Mateu", "cargo": "vendedor", "telefono": "9976-5833"},
+        {"codigo": "HO54", "nombre": "Carlos Josue Erazo Santos", "cargo": "vendedor", "telefono": "9690-6692"},
+        {"codigo": "HO55", "nombre": "Facturador Copan", "cargo": "bodega", "telefono": "3314-5426"}
+    ]
+}

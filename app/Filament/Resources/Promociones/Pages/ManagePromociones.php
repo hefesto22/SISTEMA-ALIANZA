@@ -40,8 +40,8 @@ class ManagePromociones extends ManageRecords
             return 'Promociones de hoy de su bodega. En la preventa se agregan de un toque y se aplican solas cuando el cliente lleva los productos.';
         }
 
-        if (! Acceso::veTodo()) {
-            return 'Las de su bodega las crea y las cambia usted; las de varias bodegas o de todas las maneja administración.';
+        if (! Acceso::poneLasPromociones()) {
+            return 'Las promociones que valen en su bodega. Las ponen administración y quien tiene el rol Promociones.';
         }
 
         return 'Cada promoción tiene su código y vale en las bodegas que escoja (ninguna = todas). Actívela o desactívela con el interruptor: los vendedores solo ven las vigentes de su bodega.';

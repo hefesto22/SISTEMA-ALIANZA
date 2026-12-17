@@ -101,6 +101,7 @@ class User extends Authenticatable implements FilamentUser
             Rol::Administrador->value,
             Rol::Bodega->value,
             Rol::Vendedor->value,
+            Rol::Promociones->value,
         ]);
     }
 
@@ -234,6 +235,16 @@ class User extends Authenticatable implements FilamentUser
     public function veTodasLasBodegas(): bool
     {
         return $this->hasAnyRole([ShieldUtils::getSuperAdminName(), Rol::Administrador->value]);
+    }
+
+    /**
+     * Pone las promociones y los planes del proveedor, de todas las bodegas:
+     * super admin, administración y el rol Promociones (2026-12-16). El
+     * encargado de bodega y el vendedor solo las ven.
+     */
+    public function poneLasPromociones(): bool
+    {
+        return $this->veTodasLasBodegas() || $this->hasRole(Rol::Promociones->value);
     }
 
     /**

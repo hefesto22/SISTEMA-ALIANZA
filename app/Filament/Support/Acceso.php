@@ -25,6 +25,14 @@ final class Acceso
         return self::usuario()?->veTodasLasBodegas() ?? false;
     }
 
+    /**
+     * Si pone las promociones de todas las bodegas (User::poneLasPromociones).
+     */
+    public static function poneLasPromociones(): bool
+    {
+        return self::usuario()?->poneLasPromociones() ?? false;
+    }
+
     public static function esVendedor(): bool
     {
         return self::usuario()?->esVendedor() ?? false;

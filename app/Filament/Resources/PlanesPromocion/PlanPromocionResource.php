@@ -146,11 +146,11 @@ class PlanPromocionResource extends Resource
     }
 
     /**
-     * El encargado ve lo de su bodega; administración, todo (null).
+     * El encargado ve lo de su bodega; quien pone las promociones, todo (null).
      */
     private static function bodegaDelEncargado(): ?int
     {
-        return Acceso::veTodo() ? null : Acceso::usuario()?->bodega_id;
+        return Acceso::poneLasPromociones() ? null : Acceso::usuario()?->bodega_id;
     }
 
     public static function getPages(): array

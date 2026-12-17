@@ -181,9 +181,11 @@ test('gratis: al validar el regalo sale con lo que sale de lo que se cobra', fun
         ->and($despachado->total)->toBe(230.0);
 });
 
-test('administración cambia todas; el encargado crea y cambia solo las de su bodega; el vendedor solo las ve', function (): void {
+test('administración y el rol Promociones ponen y cambian todas; el encargado y el vendedor solo las ven', function (): void {
     $admin = User::factory()->create();
     $admin->assignRole(Rol::Administrador->value);
+    $promociones = User::factory()->create(['bodega_id' => $this->bodega->id]);
+    $promociones->assignRole(Rol::Promociones->value);
     $otra = Bodega::factory()->create();
 
     $deSuBodega = promoCajaExento($this->gravado, $this->exento);
@@ -196,9 +198,12 @@ test('administración cambia todas; el encargado crea y cambia solo las de su bo
 
     expect($admin->can('create', Promocion::class))->toBeTrue()
         ->and($admin->can('update', $deVarias))->toBeTrue()
-        ->and($this->encargado->can('create', Promocion::class))->toBeTrue()
-        ->and($this->encargado->can('update', $deSuBodega))->toBeTrue()
-        ->and($this->encargado->can('delete', $deSuBodega))->toBeTrue()
+        ->and($promociones->can('create', Promocion::class))->toBeTrue()
+        ->and($promociones->can('update', $deOtra))->toBeTrue()
+        ->and($promociones->can('delete', $deTodas))->toBeTrue()
+        ->and($this->encargado->can('create', Promocion::class))->toBeFalse()
+        ->and($this->encargado->can('update', $deSuBodega))->toBeFalse()
+        ->and($this->encargado->can('delete', $deSuBodega))->toBeFalse()
         ->and($this->encargado->can('update', $deVarias))->toBeFalse()
         ->and($this->encargado->can('update', $deTodas))->toBeFalse()
         ->and($this->encargado->can('view', $deTodas))->toBeTrue()
@@ -206,9 +211,10 @@ test('administración cambia todas; el encargado crea y cambia solo las de su bo
         ->and($this->vendedor->can('viewAny', Promocion::class))->toBeTrue()
         ->and($this->vendedor->can('update', $deSuBodega))->toBeFalse();
 
-    // Lo que ve cada uno: administración todas; los demás, las que valen en su bodega.
+    // Lo que ve cada uno: administración y el rol Promociones, todas; los demás, las que valen en su bodega.
     expect(Promocion::query()->visiblesPara($this->vendedor)->orderBy('id')->pluck('id')->all())->toBe([$deSuBodega->id, $deVarias->id, $deTodas->id])
-        ->and(Promocion::query()->visiblesPara($admin)->count())->toBe(4);
+        ->and(Promocion::query()->visiblesPara($admin)->count())->toBe(4)
+        ->and(Promocion::query()->visiblesPara($promociones)->count())->toBe(4);
 });
 
 test('cada bodega aplica solo sus promociones (y las de todas las bodegas)', function (): void {

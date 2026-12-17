@@ -84,6 +84,8 @@ test('con el conteo de la bodega, los que no traen stock dejan de venderse ahí;
     // El jabón no viene en caja y lo contaron en «Cajas» (como los sacos de 8.5 KG de hosana): igual trae stock.
     // Al final, uno que no está en el sistema (como el Raptor Tornado de alianza).
     $ruta = conteoSinStock($this->cop, $this->admin, [$this->aceite->id => 0], [$this->jabon->id => 3], 'RAPTOR TORNADO');
+    // El jabón trae stock pero estaba como que no se vende en Copán: vuelve a venderse.
+    PreciosDeBodega::marcar($this->cop->id, [$this->jabon->id], false);
     // Después del conteo entró galleta a Copán.
     Existencia::query()->create(['bodega_id' => $this->cop->id, 'producto_id' => $this->galleta->id, 'presentacion_id' => presentacion($this->galleta)->id, 'cantidad' => 5]);
 
@@ -94,8 +96,9 @@ test('con el conteo de la bodega, los que no traen stock dejan de venderse ahí;
         ->expectsOutputToContain('hoy tienen existencia en COP: GALLETA QUE ENTRO DESPUES.')
         ->expectsOutputToContain('(stock infinito) en COP: REFRESCO SIN LIMITE.')
         ->expectsOutputToContain('Dejan de venderse en COP 2 productos:')
-        ->expectsConfirmation('¿Dejarlos como que no se venden en COP?', 'yes')
-        ->expectsOutputToContain('Listo: 2 productos ya no se venden en COP.')
+        ->expectsOutputToContain('Vuelven a venderse en COP (traen stock) 1 productos:')
+        ->expectsConfirmation('¿Dejar así lo que se vende en COP?', 'yes')
+        ->expectsOutputToContain('Listo en COP: 2 productos ya no se venden y 1 vuelven a venderse.')
         ->assertSuccessful();
 
     expect(PreciosDeBodega::noSeVendenEn($this->cop->id))->toEqualCanonicalizing([$this->arroz->id, $this->aceite->id, $this->dulce->id])
@@ -113,7 +116,7 @@ test('si dice que no, no cambia nada; un archivo de otra bodega o de otro sistem
     $ruta = conteoSinStock($this->cop, $this->admin, [$this->jabon->id => 30]);
 
     $this->artisan('inventario:sin-stock-no-se-venden', ['bodega' => 'COP', 'archivo' => $ruta])
-        ->expectsConfirmation('¿Dejarlos como que no se venden en COP?', 'no')
+        ->expectsConfirmation('¿Dejar así lo que se vende en COP?', 'no')
         ->expectsOutputToContain('No se cambió nada.')
         ->assertSuccessful();
 

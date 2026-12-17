@@ -9,10 +9,10 @@ use App\Models\User;
 use Illuminate\Auth\Access\HandlesAuthorization;
 
 /**
- * Permisos Shield ("Accion:Promocion") + de quién es cada promoción:
- *  - administración arma y cambia las de todas las bodegas;
- *  - el encargado crea las de su bodega y solo cambia las que son
- *    únicamente de su bodega (las de varias o de todas, solo las ve);
+ * Permisos Shield ("Accion:Promocion") + quién pone las promociones:
+ *  - administración y el rol Promociones arman y cambian las de todas las
+ *    bodegas (2026-12-16: solo Sophia, administración y el super admin);
+ *  - el encargado ve las que valen en su bodega, sin cambiarlas;
  *  - el vendedor ve las que valen en su bodega.
  */
 class PromocionPolicy
@@ -29,12 +29,9 @@ class PromocionPolicy
         return $user->can('View:Promocion') && $promocion->esVisiblePara($user);
     }
 
-    /**
-     * El encargado necesita tener bodega: la promoción queda en la suya.
-     */
     public function create(User $user): bool
     {
-        return $user->can('Create:Promocion') && ($user->veTodasLasBodegas() || $user->bodega_id !== null);
+        return $user->can('Create:Promocion') && $user->poneLasPromociones();
     }
 
     public function update(User $user, Promocion $promocion): bool

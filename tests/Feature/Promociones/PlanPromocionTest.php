@@ -340,12 +340,17 @@ test('al cambiar el plan, la línea usada sigue con lo ya regalado y no se puede
         ->toThrow(ReglaNegocioException::class, 'ya se dio en pedidos');
 });
 
-test('solo administración arma y cambia los planes; el encargado los ve y el vendedor no', function (): void {
+test('solo administración y el rol Promociones arman y cambian los planes; el encargado los ve y el vendedor no', function (): void {
     $encargado = User::factory()->create(['bodega_id' => $this->bodega->id]);
     $encargado->assignRole(Rol::Bodega->value);
+    $promociones = User::factory()->create();
+    $promociones->assignRole(Rol::Promociones->value);
     $plan = planNectar($this, 5);
 
-    expect(fn () => planNectar($this, 5, $encargado))->toThrow(ReglaNegocioException::class, 'los arma administración')
+    expect(planNectar($this, 3, $promociones)->exists)->toBeTrue()
+        ->and($promociones->can('update', $plan))->toBeTrue()
+        ->and($promociones->can('viewAny', PlanPromocion::class))->toBeTrue()
+        ->and(fn () => planNectar($this, 5, $encargado))->toThrow(ReglaNegocioException::class, 'los arman administración y quien pone las promociones')
         ->and($encargado->can('create', PlanPromocion::class))->toBeFalse()
         ->and($encargado->can('update', $plan))->toBeFalse()
         ->and($encargado->can('delete', $plan))->toBeFalse()

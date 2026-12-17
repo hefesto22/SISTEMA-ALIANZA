@@ -53,8 +53,8 @@ final class GuardarPlanPromocion
      */
     public function ejecutar(?PlanPromocion $plan, array $datos, User $usuario): PlanPromocion
     {
-        if (! $usuario->veTodasLasBodegas()) {
-            throw new ReglaNegocioException('Los planes del proveedor los arma administración: el plan es uno solo y ahí se reparte el tope entre las bodegas.');
+        if (! $usuario->poneLasPromociones()) {
+            throw new ReglaNegocioException('Los planes del proveedor los arman administración y quien pone las promociones: el plan es uno solo y ahí se reparte el tope entre las bodegas.');
         }
 
         $desde = Carbon::parse($datos['vigente_desde'])->startOfDay();

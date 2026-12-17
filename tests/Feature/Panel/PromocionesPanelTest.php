@@ -73,19 +73,30 @@ test('administración crea un combo y se le genera el código', function (): voi
         ->and($promo->resumen())->toBe('Compra 2 cajas de 12 de BUTTER TOFFEE 12X100G + 1 caja de 24 de BABY NUTRINE 24X50G → 1 unidad de BABY CREMA 12X100ML a mitad de precio');
 });
 
-test('el encargado crea promociones solo para su bodega', function (): void {
+test('las promociones las ponen administración y el rol Promociones, en cualquier bodega; el encargado solo las ve', function (): void {
     $encargado = User::factory()->create(['bodega_id' => $this->bodega->id]);
     $encargado->assignRole(Rol::Bodega->value);
+    // Como Sophia en Alianza: encargada de su bodega y pone las promociones de todas.
+    $sophia = User::factory()->create(['bodega_id' => $this->bodega->id]);
+    $sophia->assignRole([Rol::Bodega->value, Rol::Promociones->value]);
+    $oco = Bodega::factory()->create(['codigo' => 'OCO']);
+
     $this->actingAs($encargado);
+
+    Livewire::test(ManagePromociones::class)
+        ->assertOk()
+        ->assertActionHidden('create');
+
+    $this->actingAs($sophia);
     $undoRepeaterFake = Repeater::fake();
 
     Livewire::test(ManagePromociones::class)
         ->mountAction('create')
-        ->assertFormFieldHidden('bodegas');
+        ->assertFormFieldVisible('bodegas');
 
     Livewire::test(ManagePromociones::class)
         ->callAction('create', data: [
-            'nombre'      => 'Toffee de la bodega',
+            'nombre'      => 'Toffee de Ocotepeque',
             'condiciones' => [
                 ['producto_id' => $this->toffee->id, 'cantidad' => 1, 'presentacion_id' => caja($this->toffee)->id],
             ],
@@ -94,6 +105,7 @@ test('el encargado crea promociones solo para su bodega', function (): void {
             'beneficio_presentacion_id' => presentacion($this->nutrine)->id,
             'tipo'                      => 'gratis',
             'activa'                    => true,
+            'bodegas'                   => [$oco->id],
         ])
         ->assertHasNoActionErrors();
 
@@ -101,8 +113,10 @@ test('el encargado crea promociones solo para su bodega', function (): void {
 
     $promo = Promocion::query()->latest('id')->firstOrFail();
 
-    expect($promo->bodegas->pluck('id')->all())->toBe([$this->bodega->id])
-        ->and($encargado->can('update', $promo))->toBeTrue();
+    expect($promo->bodegas->pluck('id')->all())->toBe([$oco->id])
+        ->and($sophia->can('update', $promo))->toBeTrue()
+        ->and($encargado->can('create', Promocion::class))->toBeFalse()
+        ->and($encargado->can('update', $promo))->toBeFalse();
 });
 
 test('se activa y desactiva con el interruptor', function (): void {

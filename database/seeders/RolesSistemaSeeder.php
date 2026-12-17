@@ -69,7 +69,8 @@ class RolesSistemaSeeder extends Seeder
                 ...$this->permisos('CambioPrecio', ['viewAny', 'view']),
                 ...$this->permisos('Cliente', ['viewAny', 'view', 'create', 'update']),
                 ...$this->permisos('Pedido', ['viewAny', 'view', 'create', 'update', 'delete', 'validar']),
-                ...$this->permisos('Promocion', ['viewAny', 'view', 'create', 'update', 'delete']),
+                // Ve las promociones de su bodega; las ponen administración y el rol Promociones (2026-12-16).
+                ...$this->permisos('Promocion', ['viewAny', 'view']),
                 ...$this->permisos('Ruta', ['viewAny', 'view', 'create', 'update', 'delete']),
                 ...$this->permisos('Factura', ['viewAny', 'view']),
                 ...$this->permisos('Devolucion', ['viewAny', 'view', 'create']),
@@ -78,6 +79,10 @@ class RolesSistemaSeeder extends Seeder
                 ...$this->permisos('ComisionGrupo', ['viewAny', 'view', 'escalaBodega']),
                 ...$this->permisos('ComisionMeta', ['viewAny', 'view', 'create', 'update', 'delete']),
                 'View:Comisiones',
+            ],
+            // Pone las promociones y los planes del proveedor de todas las bodegas (2026-12-16).
+            Rol::Promociones->value => [
+                ...$this->permisos('Promocion', ['viewAny', 'view', 'create', 'update', 'delete']),
             ],
             Rol::Vendedor->value => [
                 ...$this->permisos('Cliente', ['viewAny', 'view', 'create', 'update']),

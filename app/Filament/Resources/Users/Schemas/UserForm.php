@@ -208,7 +208,7 @@ class UserForm
             $query->where('name', '!=', Utils::getSuperAdminName());
         }
 
-        $orden = array_flip([Rol::Administrador->value, Rol::Bodega->value, Rol::Vendedor->value]);
+        $orden = array_flip([Rol::Administrador->value, Rol::Bodega->value, Rol::Vendedor->value, Rol::Promociones->value]);
         $roles = $query->get()->sortBy(fn (Role $rol): int => $orden[(string) $rol->getAttribute('name')] ?? 9);
         $opciones = [];
 

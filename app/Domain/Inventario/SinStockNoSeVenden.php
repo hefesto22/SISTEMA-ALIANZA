@@ -31,9 +31,12 @@ use Throwable;
  * Los que no vienen en el archivo tampoco se tocan. Cada uno se vuelve a
  * vender en Productos y precios («Se vende», con la bodega escogida).
  *
+ * Y al revés (2026-12-16, "los que tienen stock son los activos"): los que
+ * traen stock y estaban como que no se venden ahí, vuelven a venderse.
+ *
  * Lo corre `inventario:sin-stock-no-se-venden`.
  *
- * @phpstan-type RevisionSinStock array{archivo: int, conStock: int, sinStock: int, yaNoSeVendian: int, conExistencia: list<string>, sinLimite: list<string>, fuera: list<string>, dejan: list<int>, nombres: list<string>}
+ * @phpstan-type RevisionSinStock array{archivo: int, conStock: int, sinStock: int, yaNoSeVendian: int, conExistencia: list<string>, sinLimite: list<string>, fuera: list<string>, dejan: list<int>, nombres: list<string>, vuelven: list<int>, nombresVuelven: list<string>}
  * @phpstan-type RenglonSinStock array{id: int|null, codigo: string, fila: int, stock: bool}
  */
 final class SinStockNoSeVenden
@@ -63,28 +66,38 @@ final class SinStockNoSeVenden
         $productos = Producto::query()->whereKey(array_values(array_diff($quedan, $conExistencia)))->orderBy('descripcion')->get();
         $sinLimite = ModoInventario::sinLimite($productos, $bodega->id);
         $dejan = $productos->reject(fn (Producto $p): bool => in_array($p->id, $sinLimite, true))->values();
+        $vuelven = PreciosDeBodega::noSeVenden($bodega->id, $conStock);
 
         return [
-            'archivo'       => count($enArchivo),
-            'conStock'      => count($conStock),
-            'sinStock'      => count($sinStock),
-            'yaNoSeVendian' => count($yaNo),
-            'conExistencia' => self::nombres($conExistencia),
-            'sinLimite'     => self::nombres($sinLimite),
-            'fuera'         => $fuera,
-            'dejan'         => array_values(array_map(fn (Producto $p): int => $p->id, $dejan->all())),
-            'nombres'       => array_values(array_map(fn (Producto $p): string => $p->descripcion, $dejan->all())),
+            'archivo'        => count($enArchivo),
+            'conStock'       => count($conStock),
+            'sinStock'       => count($sinStock),
+            'yaNoSeVendian'  => count($yaNo),
+            'conExistencia'  => self::nombres($conExistencia),
+            'sinLimite'      => self::nombres($sinLimite),
+            'fuera'          => $fuera,
+            'dejan'          => array_values(array_map(fn (Producto $p): int => $p->id, $dejan->all())),
+            'nombres'        => array_values(array_map(fn (Producto $p): string => $p->descripcion, $dejan->all())),
+            'vuelven'        => $vuelven,
+            'nombresVuelven' => self::nombres($vuelven),
         ];
     }
 
     /**
-     * Deja esos productos como que no se venden en la bodega. Devuelve cuántos cambiaron.
+     * Deja $dejan como que no se venden en la bodega y $vuelven como que sí.
+     * Devuelve cuántos cambiaron de cada lado.
      *
-     * @param list<int> $productoIds
+     * @param list<int> $dejan
+     * @param list<int> $vuelven
+     *
+     * @return array{dejan: int, vuelven: int}
      */
-    public static function aplicar(Bodega $bodega, array $productoIds): int
+    public static function aplicar(Bodega $bodega, array $dejan, array $vuelven = []): array
     {
-        return DB::transaction(fn (): int => PreciosDeBodega::marcar($bodega->id, $productoIds, false));
+        return DB::transaction(fn (): array => [
+            'dejan'   => PreciosDeBodega::marcar($bodega->id, $dejan, false),
+            'vuelven' => PreciosDeBodega::marcar($bodega->id, $vuelven, true),
+        ]);
     }
 
     /**
