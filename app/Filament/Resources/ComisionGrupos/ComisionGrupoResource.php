@@ -31,6 +31,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Size;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
@@ -181,7 +182,9 @@ class ComisionGrupoResource extends Resource
                 self::accionBodega(),
                 EditAction::make()
                     ->button()
+                    ->size(Size::Small)
                     ->outlined()
+                    ->color('gray')
                     ->modalHeading(fn (ComisionGrupo $record): string => 'Grupo '.$record->nombre)
                     ->modalWidth(Width::FourExtraLarge)
                     ->mutateRecordDataUsing(fn (array $data, ComisionGrupo $record): array => [
@@ -278,6 +281,7 @@ class ComisionGrupoResource extends Resource
             ->label('Productos')
             ->icon(Heroicon::OutlinedCube)
             ->button()
+            ->size(Size::Small)
             ->visible(fn (): bool => Acceso::puede('EscalaBodega:ComisionGrupo') && (Acceso::veTodo() || Acceso::usuario()?->bodega_id !== null))
             ->modalHeading(fn (ComisionGrupo $record, HasTable $livewire): string => 'Productos de '.$record->nombre.' · '.(self::bodega($livewire)->nombre ?? 'sin bodega'))
             ->modalDescription('Marque los productos que pagan comisión en este grupo. Un producto va en un solo grupo de la bodega: el que ya está en otro sale apagado. Lo que no está en ningún grupo no paga comisión.')
@@ -404,6 +408,7 @@ class ComisionGrupoResource extends Resource
             ->label(fn (): string => Acceso::veTodo() ? 'Por bodega' : 'Mi bodega')
             ->icon(Heroicon::OutlinedBuildingStorefront)
             ->button()
+            ->size(Size::Small)
             ->outlined()
             ->color('gray')
             ->visible(fn (): bool => Acceso::puede('EscalaBodega:ComisionGrupo') && (Acceso::veTodo() || Acceso::usuario()?->bodega_id !== null))

@@ -67,9 +67,13 @@
         .grupos-tarjetas .fi-ta-content-grid .fi-ta-record-content,
         .grupos-tarjetas .fi-ta-content-grid .fi-ta-col { min-width: 0; max-width: 100%; }
 
-        /* Botones de abajo: Productos, Por bodega y Editar parejos, Borrar como ícono al final. */
-        .grupos-tarjetas .fi-ta-content-grid .fi-ta-actions { width: 100%; justify-content: stretch; gap: 0.5rem; }
-        .grupos-tarjetas .fi-ta-content-grid .fi-ta-actions > .fi-btn { flex: 1 1 0; justify-content: center; }
+        /* Botones de abajo, en una sola línea: Productos (el principal), Por bodega y Editar
+           (secundarios, del mismo estilo) y Borrar como ícono al final, a la derecha.
+           Si la tarjeta es angosta, bajan a la siguiente línea en vez de partir el texto. */
+        .grupos-tarjetas .fi-ta-content-grid .fi-ta-actions { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--gray-200); }
+        .dark .grupos-tarjetas .fi-ta-content-grid .fi-ta-actions { border-top-color: rgb(255 255 255 / 0.1); }
+        .grupos-tarjetas .fi-ta-content-grid .fi-ta-actions > .fi-btn { flex: 0 0 auto; justify-content: center; white-space: nowrap; }
+        .grupos-tarjetas .fi-ta-content-grid .fi-ta-actions > .fi-icon-btn { flex: 0 0 auto; margin-left: auto; }
     </style>
 @endonce
 
