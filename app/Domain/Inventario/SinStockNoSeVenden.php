@@ -27,7 +27,8 @@ use Throwable;
  * No se tocan, y se dice cuáles son:
  *  - los que hoy tienen existencia en la bodega (entró algo después del conteo);
  *  - los que se venden sin límite ahí (stock infinito del producto, o de él en esa bodega);
- *  - los renglones sin ID ni código (un producto que no está en el sistema).
+ *  - los renglones sin ID ni código, o sin ID y con un código que aquí no
+ *    existe (un producto que no está en el sistema, escrito al final).
  * Los que no vienen en el archivo tampoco se tocan. Cada uno se vuelve a
  * vender en Productos y precios («Se vende», con la bodega escogida).
  *
@@ -37,7 +38,7 @@ use Throwable;
  * Lo corre `inventario:sin-stock-no-se-venden`.
  *
  * @phpstan-type RevisionSinStock array{archivo: int, conStock: int, sinStock: int, yaNoSeVendian: int, conExistencia: list<string>, sinLimite: list<string>, fuera: list<string>, dejan: list<int>, nombres: list<string>, vuelven: list<int>, nombresVuelven: list<string>}
- * @phpstan-type RenglonSinStock array{id: int|null, codigo: string, fila: int, stock: bool}
+ * @phpstan-type RenglonSinStock array{id: int|null, codigo: string, fila: int, stock: bool, nombre: string}
  */
 final class SinStockNoSeVenden
 {
@@ -104,7 +105,10 @@ final class SinStockNoSeVenden
      * Los productos del archivo y cuáles traen stock. Cada renglón es un
      * producto por su ID (y su código tiene que ser el de aquí) o, si no
      * trae ID, por su código: un archivo de otro sistema (alianza y hosana
-     * tienen otros ID) no pasa. Los renglones sin ID ni código van en «fuera».
+     * tienen otros ID) no pasa. Los renglones sin ID ni código, y los que
+     * sin ID traen un código que aquí no existe (2026-12-16, el conteo de
+     * Ocotepeque de hosana: 40 productos escritos al final que no están en
+     * el sistema), van en «fuera».
      *
      * @return array{productos: list<int>, conStock: list<int>, fuera: list<string>}
      *
@@ -181,11 +185,12 @@ final class SinStockNoSeVenden
                 $stock = $stock || (float) $valor > 0;
             }
 
-            if (($id === null || $id === '') && $codigo === '') {
-                $nombre = $colNombre === null ? null : ($fila[$colNombre] ?? null);
+            $nombre = $colNombre === null ? null : ($fila[$colNombre] ?? null);
+            $nombre = is_scalar($nombre) ? trim((string) $nombre) : '';
 
-                if (is_scalar($nombre) && trim((string) $nombre) !== '') {
-                    $fuera[] = trim((string) $nombre)." (fila {$numero})";
+            if (($id === null || $id === '') && $codigo === '') {
+                if ($nombre !== '') {
+                    $fuera[] = "{$nombre} (fila {$numero})";
                 }
 
                 continue;
@@ -197,7 +202,7 @@ final class SinStockNoSeVenden
                 continue;
             }
 
-            $renglones[] = ['id' => $id === null || $id === '' ? null : (int) $id, 'codigo' => $codigo, 'fila' => $numero, 'stock' => $stock];
+            $renglones[] = ['id' => $id === null || $id === '' ? null : (int) $id, 'codigo' => $codigo, 'fila' => $numero, 'stock' => $stock, 'nombre' => $nombre];
         }
 
         $porId = array_values(array_filter($renglones, fn (array $r): bool => $r['id'] !== null));
@@ -223,7 +228,7 @@ final class SinStockNoSeVenden
 
         foreach ($porCodigo as $renglon) {
             if (! isset($deCodigo[$renglon['codigo']])) {
-                $errores[] = "Fila {$renglon['fila']}: el código {$renglon['codigo']} no existe aquí.";
+                $fuera[] = ($renglon['nombre'] !== '' ? $renglon['nombre'] : 'Sin nombre')." (fila {$renglon['fila']}, código {$renglon['codigo']})";
             }
         }
 
@@ -235,7 +240,12 @@ final class SinStockNoSeVenden
         $conStock = [];
 
         foreach ($renglones as $renglon) {
-            $id = $renglon['id'] ?? $deCodigo[$renglon['codigo']];
+            $id = $renglon['id'] ?? $deCodigo[$renglon['codigo']] ?? null;
+
+            if ($id === null) {
+                continue;
+            }
+
             $productos[$id] = $id;
 
             if ($renglon['stock']) {

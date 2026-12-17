@@ -11,6 +11,7 @@ use App\Models\Producto;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
 /**
@@ -92,7 +93,7 @@ test('con el conteo de la bodega, los que no traen stock dejan de venderse ahí;
     $this->artisan('inventario:sin-stock-no-se-venden', ['bodega' => 'cop', 'archivo' => $ruta])
         ->expectsOutputToContain('El archivo trae 6 productos: 1 con stock (se siguen vendiendo) y 5 sin stock.')
         ->expectsOutputToContain('1 de los que no traen stock ya no se vendían aquí.')
-        ->expectsOutputToContain('No están en el sistema (sin ID ni código), no se tocan: RAPTOR TORNADO (fila')
+        ->expectsOutputToContain('No están en el sistema, no se tocan (1): RAPTOR TORNADO (fila')
         ->expectsOutputToContain('hoy tienen existencia en COP: GALLETA QUE ENTRO DESPUES.')
         ->expectsOutputToContain('(stock infinito) en COP: REFRESCO SIN LIMITE.')
         ->expectsOutputToContain('Dejan de venderse en COP 2 productos:')
@@ -137,4 +138,30 @@ test('si dice que no, no cambia nada; un archivo de otra bodega o de otro sistem
         ->assertFailed();
 
     expect(PreciosDeBodega::noSeVendenEn($this->cop->id))->toBe([$this->dulce->id]);
+});
+
+test('al final del conteo, sin ID: el código de un producto de aquí cuenta para él; uno que aquí no existe va en los que no están', function (): void {
+    $ruta = conteoSinStock($this->cop, $this->admin, [$this->jabon->id => 2]);
+
+    // Como en el conteo de Ocotepeque de hosana: abajo, sin ID, uno que sí está (el arroz, vacío en su renglón) y uno que no.
+    $libro = IOFactory::load($ruta);
+    $hoja = $libro->getActiveSheet();
+    $columna = array_flip(array_map(fn (mixed $titulo): string => is_scalar($titulo) ? (string) $titulo : '', $hoja->toArray(null, true, false, true)[6]));
+    $fila = $hoja->getHighestRow() + 1;
+    $hoja->setCellValueExplicit($columna['Código'].$fila, (string) $this->arroz->codigo, DataType::TYPE_STRING);
+    $hoja->setCellValue($columna['Producto'].$fila, 'ARROZ ESCRITO ABAJO');
+    $hoja->setCellValue($columna['Cajas'].$fila, 3);
+    $hoja->setCellValueExplicit($columna['Código'].($fila + 1), '7509546074658', DataType::TYPE_STRING);
+    $hoja->setCellValue($columna['Producto'].($fila + 1), 'PALMOLIVE LAVANDA');
+    $hoja->setCellValue($columna['Unidades'].($fila + 1), 30);
+    IOFactory::createWriter($libro, 'Xlsx')->save($ruta);
+
+    $this->artisan('inventario:sin-stock-no-se-venden', ['bodega' => 'COP', 'archivo' => $ruta])
+        ->expectsOutputToContain('El archivo trae 6 productos: 2 con stock (se siguen vendiendo) y 4 sin stock.')
+        ->expectsOutputToContain('No están en el sistema, no se tocan (1): PALMOLIVE LAVANDA (fila')
+        ->expectsConfirmation('¿Dejar así lo que se vende en COP?', 'yes')
+        ->assertSuccessful();
+
+    // El arroz se sigue vendiendo; el refresco (sin límite) no se toca.
+    expect(PreciosDeBodega::noSeVendenEn($this->cop->id))->toEqualCanonicalizing([$this->aceite->id, $this->galleta->id, $this->dulce->id]);
 });

@@ -1,0 +1,10 @@
+{
+    "bodega": "OCO",
+    "origen": "Usuarios_Hosana_-_Ocotepeque..xlsx (2026-12-16). Sin la fila de ejemplo (Juan Carlos Pérez López). La lista no trae códigos: Josué ya existe con HO05; los nuevos, desde HO58 (si está ocupado, el siguiente libre). Facturadora = bodega (encargada de bodega y facturadora).",
+    "usuarios": [
+        {"codigo": "HO58", "nombre": "Jenifer Abigail Portillo Reyes", "cargo": "bodega", "telefono": "9754-8383"},
+        {"codigo": "HO59", "nombre": "Katerin Paola Carvajal Diaz", "cargo": "bodega", "telefono": "9268-3818"},
+        {"codigo": "HO05", "nombre": "Josue Maria Cordova", "cargo": "vendedor", "telefono": "9878-2337"},
+        {"codigo": "HO60", "nombre": "Jafeth Emanuel Ayala Perez", "cargo": "vendedor", "telefono": "9868-8637"}
+    ]
+}

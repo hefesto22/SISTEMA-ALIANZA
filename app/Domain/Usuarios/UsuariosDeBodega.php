@@ -21,7 +21,8 @@ use JsonException;
  *
  *  - cada persona de la lista queda activa, con su cargo, su teléfono y su
  *    bodega; la que ya existe se reconoce por su código o, si no, por su
- *    nombre (y conserva su código y su contraseña);
+ *    nombre (y conserva su código y su contraseña; con --contrasena, queda
+ *    con la contraseña inicial, como los nuevos);
  *  - la que no existe se crea con el código de la lista y la contraseña inicial;
  *    si ese código ya es de otra persona (HO52 era de BODEGA SANTA BÁRBARA),
  *    con el siguiente libre, y se avisa;
@@ -113,15 +114,17 @@ final class UsuariosDeBodega
 
     /**
      * Hace lo revisado, todo o nada. Los nuevos entran con $clave (vacía: una
-     * al azar, y se la ponen en Usuarios).
+     * al azar, y se la ponen en Usuarios). Con $aTodos, los que ya existen
+     * también quedan con $clave (2026-12-16: "la contraseña de todos por
+     * defecto"), y se les cierra el «Recordarme».
      *
      * @param PlanUsuarios $plan
      *
      * @return array{creados: list<string>, actualizados: int, borrados: int}
      */
-    public static function aplicar(array $plan, string $clave): array
+    public static function aplicar(array $plan, string $clave, bool $aTodos = false): array
     {
-        return DB::transaction(function () use ($plan, $clave): array {
+        return DB::transaction(function () use ($plan, $clave, $aTodos): array {
             $bodega = $plan['bodega'];
             $creados = [];
 
@@ -151,7 +154,14 @@ final class UsuariosDeBodega
                     'phone'     => $persona['telefono'] ?? $usuario->phone,
                     'bodega_id' => self::bodegaDe($persona, $bodega),
                     'is_active' => true,
-                ])->save();
+                ]);
+
+                if ($aTodos && $clave !== '') {
+                    $usuario->forceFill(['password' => Hash::make($clave)]);
+                    $usuario->setRememberToken(Str::random(60));
+                }
+
+                $usuario->save();
                 $usuario->syncRoles(self::roles($persona));
             }
 

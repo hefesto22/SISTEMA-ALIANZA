@@ -132,3 +132,36 @@ test('si el código de la lista ya es de otra persona, el nuevo queda con el sig
     expect(User::query()->count())->toBe(6)
         ->and($this->mostrador->fresh()?->trashed())->toBeFalse();
 });
+
+test('con --contrasena, los que ya existen también quedan con la contraseña de PERSONAL_PASSWORD', function (): void {
+    $ruta = listaDeUsuarios([
+        ['codigo' => 'HO05', 'nombre' => 'Josue Maria Cordova', 'cargo' => 'vendedor', 'telefono' => '98782337'],
+        ['codigo' => 'HO58', 'nombre' => 'Jenifer Abigail Portillo Reyes', 'cargo' => 'bodega', 'telefono' => '97548383'],
+    ], 'OCO');
+
+    // Sin la contraseña no hace nada.
+    $this->artisan('usuarios:de-bodega', ['archivo' => $ruta, '--contrasena' => true])
+        ->expectsOutputToContain('Con --contrasena hay que dar la contraseña en PERSONAL_PASSWORD.')
+        ->assertFailed();
+
+    putenv('PERSONAL_PASSWORD=12345678');
+
+    // Josué ya está con HO05 (en el sistema con su nombre completo).
+    $this->artisan('usuarios:de-bodega', ['archivo' => $ruta, '--contrasena' => true])
+        ->expectsOutputToContain('quedan con la contraseña de PERSONAL_PASSWORD')
+        ->expectsOutputToContain('HO05 JOSUE MARIA CORDOVA — Vendedor')
+        ->expectsOutputToContain('HO58 JENIFER ABIGAIL PORTILLO REYES — Bodega')
+        ->expectsConfirmation('¿Dejar así los usuarios de OCO?', 'yes')
+        ->expectsOutputToContain('Listo: 1 creados, 1 al día (con la contraseña nueva) y 0 borrados.')
+        ->assertSuccessful();
+
+    putenv('PERSONAL_PASSWORD');
+
+    $jenifer = User::query()->where('codigo', 'HO58')->sole();
+
+    expect(Hash::check('12345678', (string) $this->josue->fresh()?->password))->toBeTrue()
+        ->and(Hash::check('12345678', $jenifer->password))->toBeTrue()
+        ->and($jenifer->bodega_id)->toBe($this->oco->id)
+        // Los de otra bodega conservan la suya.
+        ->and(Hash::check('12345678', (string) $this->jesus->fresh()?->password))->toBeFalse();
+});

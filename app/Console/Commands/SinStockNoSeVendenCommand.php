@@ -67,7 +67,7 @@ class SinStockNoSeVendenCommand extends Command
         }
 
         if ($r['fuera'] !== []) {
-            $this->warn('No están en el sistema (sin ID ni código), no se tocan: '.implode(', ', $r['fuera']).'.');
+            $this->warn('No están en el sistema, no se tocan ('.count($r['fuera']).'): '.implode(', ', $r['fuera']).'.');
         }
 
         if ($r['sinLimite'] !== []) {
