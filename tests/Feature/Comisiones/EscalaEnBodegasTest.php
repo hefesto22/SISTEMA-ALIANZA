@@ -63,7 +63,7 @@ test('al editar, la escala nueva queda solo en las bodegas marcadas; las demás 
         ])
         ->assertHasNoActionErrors();
 
-    $grupo = ComisionGrupo::query()->with('escalasBodega')->findOrFail($this->grupo->id);
+    $grupo = ComisionGrupo::query()->with('escalasBodega')->whereKey($this->grupo->id)->firstOrFail();
 
     expect($grupo->escalaEn($this->cop->id)->texto())->toBe('2% · 3% desde L. 100,000')
         // Ocotepeque usaba la del grupo y no se marcó: se queda con la de antes.
