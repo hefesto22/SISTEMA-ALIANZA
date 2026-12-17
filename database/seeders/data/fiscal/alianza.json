@@ -1,5 +1,5 @@
 {
-    "origen": "SAR-927, solicitud de autorización de impresión por autoimpresor (CSV DVQS7S8MBJGPMXCA, fecha de solicitud 02/12/2026). El 001-001 es Santa Rosa de Copán; el 000 y el 002 (Ocotepeque y Santa Bárbara), pendientes (2026-12-17).",
+    "origen": "SAR-927, solicitud de autorización de impresión por autoimpresor (CSV DVQS7S8MBJGPMXCA, fecha de solicitud 02/12/2026). Cada bodega con su establecimiento (el cliente, 2026-12-17): 000-001 Ocotepeque (la casa matriz, Lucerna), 001-001 Santa Rosa de Copán y 002-001 Santa Bárbara.",
     "datos_fiscales": {
         "razon_social": "DISTRIBUCIONES ALIANZA S. DE R.L.",
         "nombre_comercial": "DISTRIBUCIONES ALIANZA S. DE R.L.",
@@ -14,7 +14,7 @@
         {
             "establecimiento": "000",
             "punto_emision": "001",
-            "bodegas": null,
+            "bodegas": ["OCO"],
             "documentos": {
                 "01": [655501, 670500],
                 "06": [51551, 53050]
@@ -39,7 +39,7 @@
         {
             "establecimiento": "002",
             "punto_emision": "001",
-            "bodegas": null,
+            "bodegas": ["SB"],
             "documentos": {
                 "01": [165001, 170000],
                 "06": [35001, 35500]

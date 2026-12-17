@@ -1,5 +1,5 @@
 {
-    "origen": "SAR-927, solicitud de autorización de impresión por autoimpresor (CSV TMCL7688X46B59QA, fecha de solicitud 02/12/2026). El 000-001 es Santa Rosa de Copán; Ocotepeque y Santa Bárbara, pendientes (2026-12-17).",
+    "origen": "SAR-927, solicitud de autorización de impresión por autoimpresor (CSV TMCL7688X46B59QA, fecha de solicitud 02/12/2026). Un solo establecimiento, el 000-001, para las tres bodegas: Santa Rosa de Copán, Santa Bárbara y Ocotepeque comparten la numeración (el cliente, 2026-12-17).",
     "datos_fiscales": {
         "razon_social": "DISTRIBUIDORA HOSANA S. DE R.L. DE C.V.",
         "nombre_comercial": "DISTRIBUIDORA HOSANA S. DE R.L. DE C.V.",
@@ -14,7 +14,7 @@
         {
             "establecimiento": "000",
             "punto_emision": "001",
-            "bodegas": ["COP"],
+            "bodegas": "todas",
             "documentos": {
                 "01": [1555001, 1615000],
                 "06": [11001, 16000]
