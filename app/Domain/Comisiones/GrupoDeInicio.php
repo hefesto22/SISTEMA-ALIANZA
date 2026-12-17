@@ -56,7 +56,7 @@ final class GrupoDeInicio
         $borrar = [];
         $apagar = [];
 
-        foreach (ComisionGrupo::query()->whereKeyNot($grupo?->id ?? 0)->orderBy('nombre')->get() as $otro) {
+        foreach (ComisionGrupo::query()->whereKeyNot($grupo->id ?? 0)->orderBy('nombre')->get() as $otro) {
             if ($otro->seUso()) {
                 $apagar[] = $otro;
             } else {
