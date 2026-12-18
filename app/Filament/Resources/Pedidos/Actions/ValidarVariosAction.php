@@ -274,8 +274,11 @@ final class ValidarVariosAction
      * La tabla de los pedidos, del más viejo al más nuevo (el orden en que se
      * validan): número, cliente, vendedor, cuántos productos y cuánto. De
      * entrada van todos marcados. Cada uno trae su detalle (detalle()): un
-     * renglón por producto con sus medidas, y los regalos. La dibuja y la
-     * cuenta filament/pedidos/validar-varios-lista.
+     * renglón por producto con sus medidas, y los regalos. Aparte, en qué
+     * lugar va cada producto en la vista Productos: por descripción y código,
+     * igual que la sublista de productos que se imprime (Sublista), para
+     * cotejar una con la otra renglón por renglón. La dibuja y la cuenta
+     * filament/pedidos/validar-varios-lista.
      *
      * @param list<int> $ids
      */
@@ -292,12 +295,17 @@ final class ValidarVariosAction
         $hay = self::existencias($pedidos);
         $sinLimite = self::sinLimite($pedidos);
         $lista = [];
+        $productos = [];
 
         foreach ($pedidos as $pedido) {
             $numero = $pedido->numero ?? '#'.$pedido->id;
             $cliente = $pedido->cliente->nombre;
             $vendedor = $pedido->vendedor->name;
             $detalle = self::detalle($pedido, $hay[$pedido->bodega_id] ?? null, $sinLimite[$pedido->bodega_id] ?? []);
+
+            foreach ($detalle['lineas'] as $linea) {
+                $productos[$linea['id']] = [$linea['producto'], $linea['codigo']];
+            }
 
             $lista[] = [
                 'id'           => $pedido->id,
@@ -316,10 +324,11 @@ final class ValidarVariosAction
         }
 
         $todos = array_column($lista, 'id');
+        $orden = self::ordenDeProductos($productos);
 
         return ViewField::make(self::PEDIDOS)
             ->view('filament.pedidos.validar-varios-lista')
-            ->viewData(['pedidos' => $lista, 'cambiosPath' => self::CAMBIOS])
+            ->viewData(['pedidos' => $lista, 'orden' => $orden, 'cambiosPath' => self::CAMBIOS])
             ->hiddenLabel()
             ->afterStateHydrated(function (ViewField $component, mixed $state) use ($todos): void {
                 // De entrada van todos.
@@ -332,6 +341,22 @@ final class ValidarVariosAction
     }
 
     /**
+     * En qué lugar va cada producto ([producto => 0, 1, 2…]): por descripción
+     * y luego por código, como Sublista ordena los renglones de la sublista
+     * de productos que se imprime.
+     *
+     * @param array<int, array{0: string, 1: string}> $productos [producto => [descripción, código]]
+     *
+     * @return array<int, int>
+     */
+    public static function ordenDeProductos(array $productos): array
+    {
+        uasort($productos, fn (array $a, array $b): int => $a <=> $b);
+
+        return array_flip(array_keys($productos));
+    }
+
+    /**
      * Lo que lleva el pedido, para su detalle: un renglón por producto (en el
      * orden en que se pidieron) con cada medida que pidió, de la más grande a
      * la más chica (la caja y luego las sueltas; el fardo y luego las
@@ -341,13 +366,14 @@ final class ValidarVariosAction
      * regalos van aparte. $hay es lo que hay en la bodega del pedido
      * ([presentación => cuántas]; null si es de stock infinito) y $sinLimite
      * los productos que en esa bodega se venden sin límite. Cada medida trae
-     * también cómo se dice ("caja de 48" / "cajas de 48") y cuántas hay de
-     * ella (null sin límite), para la vista Productos del modal.
+     * también su contenido (para poner la caja antes que las sueltas) y
+     * cuántas hay de ella (null sin límite), para la vista Productos del
+     * modal.
      *
      * @param array<int, int>|null $hay
      * @param list<int> $sinLimite
      *
-     * @return array{lineas: list<array{id: int, producto: string, codigo: string, hay: string|null, infinito: bool, medidas: list<array{id: int, sigla: string, codigo: string, una: string, varias: string, pide: int, unitario: float, hay: int|null}>}>, regalos: list<string>}
+     * @return array{lineas: list<array{id: int, producto: string, codigo: string, hay: string|null, infinito: bool, medidas: list<array{id: int, sigla: string, codigo: string, contenido: int, pide: int, unitario: float, hay: int|null}>}>, regalos: list<string>}
      */
     public static function detalle(Pedido $pedido, ?array $hay, array $sinLimite = []): array
     {
@@ -378,14 +404,13 @@ final class ValidarVariosAction
                 $pide = $item->cantidadFacturable();
 
                 $medidas[] = [
-                    'id'       => $item->id,
-                    'sigla'    => $sigla,
-                    'codigo'   => $item->presentacion->unidadMedida->codigo,
-                    'una'      => $item->presentacion->palabra(1),
-                    'varias'   => $item->presentacion->palabra(2),
-                    'pide'     => $pide,
-                    'unitario' => $pide > 0 ? round($item->total / $pide, 4) : 0.0,
-                    'hay'      => $hay === null || $infinito ? null : ($hay[$item->presentacion_id] ?? 0),
+                    'id'        => $item->id,
+                    'sigla'     => $sigla,
+                    'codigo'    => $item->presentacion->unidadMedida->codigo,
+                    'contenido' => $item->presentacion->contenido,
+                    'pide'      => $pide,
+                    'unitario'  => $pide > 0 ? round($item->total / $pide, 4) : 0.0,
+                    'hay'       => $hay === null || $infinito ? null : ($hay[$item->presentacion_id] ?? 0),
                 ];
 
                 if ($hay !== null) {

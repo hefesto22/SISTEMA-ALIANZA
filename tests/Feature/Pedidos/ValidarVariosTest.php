@@ -367,6 +367,15 @@ test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca 
         ->and(ValidarVariosAction::marcados([], [$uno->id, $dos->id]))->toBe([$uno->id, $dos->id]);
 });
 
+test('la vista Productos va en el orden de la sublista de productos: por descripción y luego por código', function (): void {
+    expect(ValidarVariosAction::ordenDeProductos([
+        5 => ['JABON X', '2002'],
+        9 => ['AL DEL_MONTE COCTEL', '2900'],
+        7 => ['JABON X', '1001'],
+        3 => ['AL DELICIA', '1000'],
+    ]))->toBe([3 => 0, 9 => 1, 7 => 2, 5 => 3]);
+});
+
 test('el detalle va un renglón por producto: la caja y las sueltas juntas, de la más grande a la más chica, con lo que hay de cada una', function (): void {
     $pedido = pendienteParaValidar($this, [[$this->un->id, 3], [$this->cj12->id, 1]], today()->toDateString());
     $pedido->load(['items.producto', 'items.presentacion.unidadMedida']);
@@ -383,9 +392,8 @@ test('el detalle va un renglón por producto: la caja y las sueltas juntas, de l
         ->toBe([['CJ12', 'CJ', 1], ['UN', 'UN', 3]])
         // Para la vista Productos del modal: cómo se dice cada medida y cuántas hay de ella.
         ->and($jabon['codigo'])->toBe($this->jabon->codigo)
-        ->and(array_map(fn (array $medida): array => [$medida['una'], $medida['hay']], $jabon['medidas']))
-        ->toBe([[$this->cj12->palabra(1), 3], [$this->un->palabra(1), 12]])
-        ->and($jabon['medidas'][0]['varias'])->toBe($this->cj12->palabra(2));
+        ->and(array_map(fn (array $medida): array => [$medida['contenido'], $medida['hay']], $jabon['medidas']))
+        ->toBe([[12, 3], [1, 12]]);
 
     // Bodega de stock infinito: no dice cuánto hay. Producto sin límite en la bodega: tampoco, y dice que es de stock infinito.
     expect(ValidarVariosAction::detalle($pedido, null)['lineas'][0]['hay'])->toBeNull()

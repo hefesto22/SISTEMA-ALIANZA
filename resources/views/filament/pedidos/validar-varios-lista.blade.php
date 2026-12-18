@@ -3,14 +3,16 @@
     manifiesto, Validar todos y Validar seleccionados;
     App\Filament\Resources\Pedidos\Actions\ValidarVariosAction::campoPedidos).
     Arriba, dos vistas (desde el 18/12/2026; de entrada, Productos):
-      - Productos: lo que llevan los pedidos marcados, sumado; un renglón por
-        producto y medida (y por bodega, si van de varias), con lo que
-        pidieron entre todos y "Hay" (− / +, de entrada lo que pidieron). Si
-        de algo no hay todo, se baja el número y el sistema lo reparte del más
+      - Productos: lo que llevan los pedidos marcados, sumado, como la
+        sublista de productos que se imprime (un renglón por producto, por
+        descripción y código, con su número y código; y por bodega, si van de
+        varias), para cotejarla renglón por renglón. Cada medida que pidieron
+        (CJ12, UN…) trae "Hay" (− / +, de entrada lo que pidieron). Si de
+        algo no hay todo, se baja el número y el sistema lo reparte del más
         viejo al más nuevo (el orden en que se validan): completo a los
-        primeros, lo que quede al siguiente y nada a los últimos; debajo del
-        producto lo dice en palabras ("CONVEMAR: completo…", "… lleva 1 de
-        2…", "A … no le sale…"). Eso se escribe en "cambios" como si se
+        primeros, lo que quede al siguiente y nada a los últimos. El renglón
+        solo dice cuánto falta (a quién se le quitó se ve en Pedidos y queda
+        en la bitácora al validar). Eso se escribe en "cambios" como si se
         hubiera bajado a mano en el detalle; el pedido al que no le sale nada
         queda pendiente al validar.
       - Pedidos: la tabla de los pedidos (abajo).
@@ -39,9 +41,11 @@
     Alpine.store('validarPedidos').
 --}}
 @php
-    /** @var list<array{id: int, numero: string, cliente: string, vendedor: string, productos: int, total: float, fecha: string|null, buscar: string, bodega: int, nombreBodega: string, lineas: list<array{id: int, producto: string, codigo: string, hay: string|null, infinito: bool, medidas: list<array{id: int, sigla: string, codigo: string, una: string, varias: string, pide: int, unitario: float, hay: int|null}>}>, regalos: list<string>}> $pedidos */
+    /** @var list<array{id: int, numero: string, cliente: string, vendedor: string, productos: int, total: float, fecha: string|null, buscar: string, bodega: int, nombreBodega: string, lineas: list<array{id: int, producto: string, codigo: string, hay: string|null, infinito: bool, medidas: list<array{id: int, sigla: string, codigo: string, contenido: int, pide: int, unitario: float, hay: int|null}>}>, regalos: list<string>}> $pedidos */
     $pedidos ??= [];
     $cambiosPath ??= 'cambios';
+    /** @var array<int, int> $orden En qué lugar va cada producto en la vista Productos (ValidarVariosAction::campoPedidos). */
+    $orden ??= [];
     $statePath = $getStatePath();
     $cambiosStatePath = \Illuminate\Support\Str::beforeLast($statePath, '.').'.'.$cambiosPath;
     $estado = $getState();
@@ -85,26 +89,22 @@
         .dark .vv-cuenta.cambios { color: var(--info-300); }
         .vv-quitar { justify-self: start; padding: 0; border: 0; background: none; font: inherit; font-size: 0.8rem; color: var(--vv-tenue); text-decoration: underline; cursor: pointer; }
         .vv-productos { max-height: 32rem; overflow-y: auto; border: 1px solid var(--vv-borde); border-radius: 0.65rem; }
-        .vv-prod { padding: 0.8rem 1rem; border-bottom: 1px solid var(--vv-linea); }
-        .vv-prod.corto { background: color-mix(in oklab, var(--warning-500) 7%, transparent); }
-        .vv-prod-fila { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: center; justify-content: space-between; }
-        .vv-prod-info { display: grid; gap: 0.15rem; min-width: 0; flex: 1 1 14rem; }
-        .vv-prod-info b { font-size: 0.9rem; font-weight: 600; overflow-wrap: anywhere; }
-        .vv-prod-info small { font-size: 0.78rem; color: var(--vv-tenue); }
-        .vv-encontre-caja { flex: none; display: flex; align-items: center; gap: 0.5rem; }
-        .vv-etiqueta { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--vv-tenue); }
-        .vv-contador.grande button { width: 2.5rem; height: 2.5rem; font-size: 1.15rem; }
-        .vv-contador input { width: 3.75rem; height: 2.5rem; border-radius: 0.5rem; border: 1px solid var(--vv-borde); background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+        .vv-prod { display: grid; grid-template-columns: 2rem 6.5rem minmax(0, 1fr) auto; align-items: center; column-gap: 0.75rem; padding: 0.5rem 1rem; border-bottom: 1px solid var(--vv-linea); }
+        .vv-prod.titulos { position: sticky; top: 0; z-index: 1; padding-block: 0.5rem; border-bottom-color: var(--vv-borde); background: var(--gray-50); font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--vv-tenue); }
+        .dark .vv-prod.titulos { background: var(--gray-900); }
+        .vv-prod.corto { background: color-mix(in oklab, var(--warning-500) 8%, transparent); }
+        .vv-prod-num { font-size: 0.75rem; color: var(--vv-tenue); font-variant-numeric: tabular-nums; }
+        .vv-prod-codigo { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.78rem; color: var(--gray-600); }
+        .dark .vv-prod-codigo { color: var(--gray-400); }
+        .vv-prod-info { display: grid; gap: 0.1rem; min-width: 0; }
+        .vv-prod-info b { font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
+        .vv-prod-info small { font-size: 0.75rem; color: var(--vv-tenue); }
+        .vv-prod-hay { display: grid; gap: 0.3rem; justify-items: end; }
+        .vv-contador.grande button { width: 2.25rem; height: 2.25rem; font-size: 1.1rem; }
+        .vv-contador input { width: 3.5rem; height: 2.25rem; border-radius: 0.5rem; border: 1px solid var(--vv-borde); background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
         .vv-contador input::-webkit-outer-spin-button, .vv-contador input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-        .vv-prod.corto .vv-contador input { border-color: var(--warning-500); color: var(--warning-700); }
-        .dark .vv-prod.corto .vv-contador input { color: var(--warning-300); }
-        .vv-reparto { display: grid; gap: 0.3rem; margin: 0.6rem 0 0; padding: 0.55rem 0.75rem; list-style: none; border: 1px solid var(--vv-borde); border-radius: 0.5rem; background: var(--vv-detalle); font-size: 0.84rem; line-height: 1.45; }
-        .vv-reparto li::before { content: ''; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.45rem; border-radius: 999px; background: var(--success-500); }
-        .vv-reparto li.menos::before { background: var(--warning-500); }
-        .vv-reparto li.nada { color: var(--danger-700); }
-        .dark .vv-reparto li.nada { color: var(--danger-300); }
-        .vv-reparto li.nada::before { background: var(--danger-500); }
-        .vv-reparto small { font-size: 0.75rem; color: var(--vv-tenue); }
+        .vv-contador input.menos { border-color: var(--warning-500); color: var(--warning-700); }
+        .dark .vv-contador input.menos { color: var(--warning-300); }
         .vv-resumen { padding: 0.8rem 1rem; border: 1px solid var(--vv-borde); border-radius: 0.65rem; background: var(--vv-fondo); font-size: 0.875rem; line-height: 1.5; }
         .vv-resumen.falta { border-color: color-mix(in oklab, var(--warning-500) 40%, transparent); background: color-mix(in oklab, var(--warning-500) 9%, transparent); }
         .vv-resumen strong { font-weight: 600; }
@@ -193,8 +193,9 @@
         .vv-pie span { color: var(--vv-tenue); }
         .vv-pie strong { font-weight: 600; font-variant-numeric: tabular-nums; }
         @media (max-width: 640px) {
-            .vv-prod { padding-inline: 0.75rem; }
-            .vv-encontre-caja { width: 100%; justify-content: flex-end; }
+            .vv-prod { grid-template-columns: 1.5rem minmax(0, 1fr); row-gap: 0.4rem; padding-inline: 0.75rem; }
+            .vv-prod.titulos, .vv-prod-codigo { display: none; }
+            .vv-prod-hay { grid-column: 1 / -1; }
             .vv-fila { padding-left: 0.75rem; }
             .vv-columnas { grid-template-columns: minmax(0, 1fr) 6.5rem 1.5rem; padding-block: 0.4rem; }
             .vv-columnas > .vv-solo-ancho { display: none; }
@@ -215,9 +216,11 @@
             abierto: null,
             buscar: '',
             pedidos: @js($paraAlpine),
+            // [producto => lugar]: el orden de la sublista de productos (por descripción y código).
+            orden: @js((object) $orden),
             // Lo que se ve arriba: 'productos' (lo sumado, con cuánto hay) o 'pedidos' (la tabla).
             vista: 'productos',
-            // Lo que se bajó en Productos: [bodega|producto|medida => cuántas hay]; lo completo no va.
+            // Lo que se bajó en Productos: [bodega|producto|sigla => cuántas hay]; lo completo no va.
             encontre: {},
             buscarProducto: '',
             normal(texto) {
@@ -362,40 +365,45 @@
 
                 return n + (n === 1 ? ' pedido · ' : ' pedidos · ') + this.elegidos.reduce((s, p) => s + p.lineas.length, 0) + ' productos · ' + this.lempiras(this.suma)
             },
-            como(n, x) {
-                return n + ' ' + (n === 1 ? x.una : x.varias)
-            },
-            // Un renglón por producto y medida de los pedidos marcados (y por bodega), con lo que pidieron entre todos.
+            // Un renglón por producto (y por bodega) de los pedidos marcados, en el orden de la sublista de
+            // productos; adentro, cada medida que pidieron (la caja antes que las sueltas) con lo que pidieron entre todos.
             get productos() {
                 const lista = {}
 
                 for (const p of this.elegidos) {
                     for (const l of p.lineas) {
+                        const k = p.bodega + '|' + l.id
+
                         for (const m of l.medidas) {
                             if (m.pide <= 0) {
                                 continue
                             }
 
-                            const k = p.bodega + '|' + l.id + '|' + m.sigla
-
                             lista[k] ??= {
                                 clave: k,
+                                orden: this.orden[l.id] ?? 999999,
+                                codigo: l.codigo ?? '',
                                 producto: l.producto,
                                 bodega: p.nombreBodega,
-                                sigla: m.sigla,
-                                color: m.codigo.toLowerCase(),
-                                una: m.una,
-                                varias: m.varias,
-                                hay: m.hay,
-                                pidieron: 0,
+                                medidas: {},
                                 buscar: this.normal(l.producto + ' ' + (l.codigo ?? '')),
                             }
-                            lista[k].pidieron += m.pide
+                            lista[k].medidas[m.sigla] ??= {
+                                clave: k + '|' + m.sigla,
+                                sigla: m.sigla,
+                                color: m.codigo.toLowerCase(),
+                                contenido: m.contenido ?? 1,
+                                hay: m.hay,
+                                pidieron: 0,
+                            }
+                            lista[k].medidas[m.sigla].pidieron += m.pide
                         }
                     }
                 }
 
-                return Object.values(lista).sort((a, b) => a.producto.localeCompare(b.producto, 'es') || a.sigla.localeCompare(b.sigla))
+                return Object.values(lista)
+                    .map((x) => ({ ...x, medidas: Object.values(x.medidas).sort((a, b) => b.contenido - a.contenido || (a.sigla < b.sigla ? -1 : 1)) }))
+                    .sort((a, b) => a.orden - b.orden || (a.bodega < b.bodega ? -1 : a.bodega > b.bodega ? 1 : 0))
             },
             get productosQueSeVen() {
                 const q = this.normal(this.buscarProducto)
@@ -405,23 +413,40 @@
             get variasBodegas() {
                 return new Set(this.elegidos.map((p) => p.bodega)).size > 1
             },
-            encontro(x) {
-                const n = this.encontre[x.clave]
+            encontro(m) {
+                const n = this.encontre[m.clave]
 
-                return n === undefined ? x.pidieron : Math.min(n, x.pidieron)
+                return n === undefined ? m.pidieron : Math.min(n, m.pidieron)
             },
-            ponerEncontre(x, n) {
-                const cuanto = Math.max(0, Math.min(x.pidieron, Math.floor(Number(n) || 0)))
+            ponerEncontre(m, n) {
+                const cuanto = Math.max(0, Math.min(m.pidieron, Math.floor(Number(n) || 0)))
                 const todo = { ...this.encontre }
 
-                if (cuanto >= x.pidieron) {
-                    delete todo[x.clave]
+                if (cuanto >= m.pidieron) {
+                    delete todo[m.clave]
                 } else {
-                    todo[x.clave] = cuanto
+                    todo[m.clave] = cuanto
                 }
 
                 this.encontre = todo
-                this.repartir([x.clave])
+                this.repartir([m.clave])
+            },
+            corto(x) {
+                return x.medidas.some((m) => this.encontro(m) < m.pidieron)
+            },
+            // Lo que pidieron entre todos ("2 CJ12 + 2 UN"), cuánto falta y, si el sistema tiene menos, cuánto tiene.
+            pidieron(x) {
+                return 'Pidieron ' + x.medidas.map((m) => m.pidieron + ' ' + m.sigla).join(' + ')
+            },
+            falta(x) {
+                const cuales = x.medidas.filter((m) => this.encontro(m) < m.pidieron)
+
+                return cuales.length === 0 ? '' : 'faltan ' + cuales.map((m) => (m.pidieron - this.encontro(m)) + ' ' + m.sigla).join(' + ')
+            },
+            sistema(x) {
+                const cuales = x.medidas.filter((m) => m.hay !== null && m.hay < m.pidieron)
+
+                return cuales.length === 0 ? '' : 'en el sistema solo hay ' + cuales.map((m) => m.hay + ' ' + m.sigla).join(' + ')
             },
             get anotado() {
                 return Object.keys(this.encontre).length > 0
@@ -432,9 +457,9 @@
                 this.encontre = {}
                 this.repartir(claves)
             },
-            // Reparte lo que se encontró de esos productos entre los pedidos marcados, del más viejo al más nuevo:
+            // Reparte lo que hay de esos productos entre los pedidos marcados, del más viejo al más nuevo:
             // completo mientras alcance, lo que quede al siguiente y nada a los demás. Lo escribe en cambios,
-            // como si se bajara a mano en el detalle; sin nada anotado (o a los que no van), sale lo que pidió.
+            // como si se bajara a mano en el detalle; sin nada bajado (o a los que no van), sale lo que pidió.
             repartir(claves) {
                 if (claves.length === 0) {
                     return
@@ -484,40 +509,8 @@
 
                 this.cambios = todo
             },
-            // A quién le sale y cuánto de un producto que no se encontró completo, en palabras.
-            reparto(x) {
-                const lista = []
-
-                for (const p of this.elegidos) {
-                    for (const l of p.lineas) {
-                        for (const m of l.medidas) {
-                            if (m.pide <= 0 || p.bodega + '|' + l.id + '|' + m.sigla !== x.clave) {
-                                continue
-                            }
-
-                            const s = this.sale(p, m)
-                            const r = { id: m.id, cliente: p.cliente, numero: p.numero, antes: '', despues: '', clase: 'completo' }
-
-                            if (s === 0) {
-                                r.clase = 'nada'
-                                r.antes = 'A '
-                                r.despues = ' no le sale (pidió ' + this.como(m.pide, x) + ').'
-                            } else if (s < m.pide) {
-                                r.clase = 'menos'
-                                r.despues = ' lleva ' + s + ' de ' + this.como(m.pide, x) + '.'
-                            } else {
-                                r.despues = ': completo (' + this.como(s, x) + ').'
-                            }
-
-                            lista.push(r)
-                        }
-                    }
-                }
-
-                return lista
-            },
             get faltantes() {
-                return this.productos.filter((x) => this.encontro(x) < x.pidieron)
+                return this.productos.filter((x) => this.corto(x))
             },
             sinNada(p) {
                 const todas = this.medidas(p)
@@ -773,7 +766,7 @@
         {{-- Productos: lo que llevan los marcados, sumado; lo que no hay se les quita a los últimos que pidieron. --}}
         <div class="vv-paso" x-show="vista === 'productos'">
             <p class="vv-texto">
-                Lo que llevan los pedidos marcados, sumado. Si de algo no hay todo, <strong>baje el número en Hay</strong>: se les quita a los últimos que pidieron. Lo demás déjelo como está.
+                Lo que llevan los pedidos marcados, sumado y en el mismo orden que la sublista de productos. Si de algo no hay todo, <strong>baje el número en Hay</strong>: se les quita a los últimos que pidieron. Lo demás déjelo como está.
             </p>
 
             <div class="fi-input-wrp">
@@ -796,44 +789,44 @@
             </div>
 
             <div class="vv-productos">
-                <template x-for="x in productosQueSeVen" x-bind:key="x.clave">
-                    <div class="vv-prod" x-bind:class="{ 'corto': encontro(x) < x.pidieron }">
-                        <div class="vv-prod-fila">
-                            <div class="vv-prod-info">
-                                <b x-text="x.producto"></b>
-                                <small>
-                                    <span x-text="'Pidieron ' + como(x.pidieron, x)"></span><span x-show="x.hay !== null" x-text="' · en el sistema: ' + como(x.hay, x)"></span><span x-show="variasBodegas" x-text="' · ' + x.bodega"></span>
-                                </small>
-                            </div>
+                <div class="vv-prod titulos">
+                    <span>#</span>
+                    <span>Código</span>
+                    <span>Producto</span>
+                    <span style="text-align: right">Hay</span>
+                </div>
 
-                            <div class="vv-encontre-caja">
-                                <span class="vv-etiqueta">Hay</span>
+                <template x-for="(x, i) in productosQueSeVen" x-bind:key="x.clave">
+                    <div class="vv-prod" x-bind:class="{ 'corto': corto(x) }">
+                        <span class="vv-prod-num" x-text="i + 1"></span>
+                        <span class="vv-prod-codigo" x-text="x.codigo"></span>
+                        <span class="vv-prod-info">
+                            <b x-text="x.producto"></b>
+                            <small>
+                                <span x-text="pidieron(x)"></span><span x-show="variasBodegas" x-text="' · ' + x.bodega"></span><span class="vv-falta" x-show="falta(x) !== ''" x-text="' · ' + falta(x)"></span><span x-show="sistema(x) !== ''" x-text="' · ' + sistema(x)"></span>
+                            </small>
+                        </span>
+                        <span class="vv-prod-hay">
+                            <template x-for="m in x.medidas" x-bind:key="m.clave">
                                 <span class="vv-contador grande">
-                                    <button type="button" x-on:click="ponerEncontre(x, encontro(x) - 1)" x-bind:disabled="encontro(x) === 0" x-bind:aria-label="'Uno menos de ' + x.producto">−</button>
+                                    <button type="button" x-on:click="ponerEncontre(m, encontro(m) - 1)" x-bind:disabled="encontro(m) === 0" x-bind:aria-label="'Uno menos (' + m.sigla + ') de ' + x.producto">−</button>
                                     <input
                                         type="number"
                                         inputmode="numeric"
                                         min="0"
-                                        x-bind:max="x.pidieron"
-                                        x-bind:value="encontro(x)"
-                                        x-on:change="ponerEncontre(x, $event.target.value); $event.target.value = encontro(x)"
+                                        x-bind:max="m.pidieron"
+                                        x-bind:value="encontro(m)"
+                                        x-bind:class="{ 'menos': encontro(m) < m.pidieron }"
+                                        x-on:change="ponerEncontre(m, $event.target.value); $event.target.value = encontro(m)"
                                         x-on:keydown.enter.prevent="$event.target.blur()"
                                         x-on:focus="$event.target.select()"
-                                        x-bind:aria-label="'Cuántas ' + x.sigla + ' de ' + x.producto + ' hay'"
+                                        x-bind:aria-label="'Cuántas ' + m.sigla + ' de ' + x.producto + ' hay'"
                                     />
-                                    <button type="button" x-on:click="ponerEncontre(x, encontro(x) + 1)" x-bind:disabled="encontro(x) >= x.pidieron" x-bind:aria-label="'Uno más de ' + x.producto">+</button>
+                                    <button type="button" x-on:click="ponerEncontre(m, encontro(m) + 1)" x-bind:disabled="encontro(m) >= m.pidieron" x-bind:aria-label="'Uno más (' + m.sigla + ') de ' + x.producto">+</button>
+                                    <span class="vv-medida" x-bind:class="'vv-m-' + m.color" x-text="m.sigla"></span>
                                 </span>
-                                <span class="vv-medida" x-bind:class="'vv-m-' + x.color" x-text="x.sigla"></span>
-                            </div>
-                        </div>
-
-                        <template x-if="encontro(x) < x.pidieron">
-                            <ul class="vv-reparto">
-                                <template x-for="r in reparto(x)" x-bind:key="r.id">
-                                    <li x-bind:class="r.clase"><span x-text="r.antes"></span><b x-text="r.cliente"></b><span x-text="r.despues"></span> <small x-text="r.numero"></small></li>
-                                </template>
-                            </ul>
-                        </template>
+                            </template>
+                        </span>
                     </div>
                 </template>
 
