@@ -17,6 +17,12 @@
         queda pendiente al validar.
       - Pedidos: la tabla de los pedidos (abajo).
     Debajo, cuántos productos faltan y qué pasa con los pedidos.
+    En el detalle de cada pedido, "Agregar producto" busca (en el servidor:
+    TablaDeValidarVarios::buscarProductos) uno que el pedido no traía y lo
+    suma como renglón "Agregado" con su − / + por medida y su precio
+    aproximado (con ISV, sin descuentos); va en el campo oculto "agregados"
+    ([pedido => [{id, medidas: [{presentacion_id, sale}]}]]) y al validar
+    entra como línea nueva con "pidió 0" (ValidarVarios).
     La tabla:
       - un buscador (número, cliente o vendedor) y Marcar todos / Quitar todos
         (de los que se ven con la búsqueda);
@@ -44,10 +50,14 @@
     /** @var list<array{id: int, numero: string, cliente: string, vendedor: string, productos: int, total: float, fecha: string|null, buscar: string, bodega: int, nombreBodega: string, lineas: list<array{id: int, producto: string, codigo: string, hay: string|null, infinito: bool, medidas: list<array{id: int, sigla: string, codigo: string, contenido: int, pide: int, unitario: float, hay: int|null}>}>, regalos: list<string>}> $pedidos */
     $pedidos ??= [];
     $cambiosPath ??= 'cambios';
+    $agregadosPath ??= 'agregados';
     /** @var array<int, int> $orden En qué lugar va cada producto en la vista Productos (ValidarVariosAction::campoPedidos). */
     $orden ??= [];
     $statePath = $getStatePath();
     $cambiosStatePath = \Illuminate\Support\Str::beforeLast($statePath, '.').'.'.$cambiosPath;
+    $agregadosStatePath = \Illuminate\Support\Str::beforeLast($statePath, '.').'.'.$agregadosPath;
+    // Para llamar al buscador de "Agregar producto" (callSchemaComponentMethod).
+    $componente = $getKey();
     $estado = $getState();
     $marcados = is_array($estado) ? array_map('intval', array_filter($estado, 'is_numeric')) : [];
     $elegidos = array_values(array_filter($pedidos, fn (array $pedido): bool => in_array($pedido['id'], $marcados, true)));
@@ -184,6 +194,25 @@
         .vv-nohay { height: 1.9rem; padding: 0 0.5rem; border-radius: 0.5rem; border: 1px solid color-mix(in oklab, var(--warning-500) 40%, transparent); background: transparent; color: var(--warning-700); font-size: 0.75rem; font-weight: 600; cursor: pointer; }
         .dark .vv-nohay { color: var(--warning-300); }
         .vv-nohay:disabled { opacity: 0.4; cursor: not-allowed; }
+        .vv-chip.agregado { color: var(--success-700); background: color-mix(in oklab, var(--success-500) 15%, transparent); }
+        .dark .vv-chip.agregado { color: var(--success-300); }
+        .vv-linea.vv-agregado { background: color-mix(in oklab, var(--success-500) 5%, transparent); }
+        .vv-agregar { padding: 0.6rem 0.85rem; border-bottom: 1px solid var(--vv-linea); }
+        .vv-agregar-boton { display: inline-flex; align-items: center; gap: 0.35rem; height: 2rem; padding: 0 0.75rem; border: 1px dashed var(--vv-borde); border-radius: 0.5rem; background: transparent; color: var(--primary-600); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+        .dark .vv-agregar-boton { color: var(--primary-400); }
+        .vv-agregar-boton:hover { background: var(--vv-fondo); }
+        .vv-buscador { display: grid; gap: 0.5rem; }
+        .vv-buscador-fila { display: flex; gap: 0.5rem; align-items: center; }
+        .vv-buscador-fila .fi-input-wrp { flex: 1; }
+        .vv-resultados { display: grid; max-height: 14rem; overflow-y: auto; border: 1px solid var(--vv-borde); border-radius: 0.5rem; }
+        .vv-resultado { display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; padding: 0.5rem 0.75rem; border: 0; border-bottom: 1px solid var(--vv-linea); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+        .vv-resultado:hover:not(:disabled) { background: var(--vv-fondo); }
+        .vv-resultado:disabled { opacity: 0.55; cursor: not-allowed; }
+        .vv-resultado-info { display: grid; gap: 0.1rem; min-width: 0; }
+        .vv-resultado-info b { font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
+        .vv-resultado-info small, .vv-buscando { font-size: 0.75rem; color: var(--vv-tenue); }
+        .vv-buscando { margin: 0; }
+        .vv-resultado-precio { flex: none; font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
         .vv-regalo { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.85rem; border-bottom: 1px solid var(--vv-linea); font-size: 0.8rem; }
         .vv-cierre { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; justify-content: space-between; padding: 0.6rem 0.85rem; background: var(--vv-fondo); font-size: 0.875rem; }
         .vv-cierre small { display: block; font-size: 0.75rem; color: var(--vv-tenue); }
@@ -213,6 +242,15 @@
         x-data="{
             marcados: $wire.$entangle(@js($statePath)),
             cambios: $wire.$entangle(@js($cambiosStatePath)),
+            agregados: $wire.$entangle(@js($agregadosStatePath)),
+            // El buscador de Agregar producto: en qué pedido está abierto, el texto y lo que encontró.
+            buscandoEn: null,
+            buscarAgregar: '',
+            resultados: [],
+            cargando: false,
+            buscado: false,
+            turno: 0,
+            espera: null,
             abierto: null,
             buscar: '',
             pedidos: @js($paraAlpine),
@@ -335,21 +373,150 @@
             },
             volver(p) {
                 const todo = JSON.parse(JSON.stringify(this.mapa()))
+                const otros = JSON.parse(JSON.stringify(this.mapaAgregados()))
 
                 delete todo[p.id]
+                delete otros[p.id]
                 this.cambios = todo
+                this.agregados = otros
             },
             conCambios(p) {
-                return this.medidas(p).some((m) => this.sale(p, m) !== m.pide)
+                return this.medidas(p).some((m) => this.sale(p, m) !== m.pide) || this.conAgregados(p)
             },
             conMenos(p) {
                 return this.medidas(p).some((m) => this.sale(p, m) < m.pide)
             },
             conMas(p) {
-                return this.medidas(p).some((m) => this.sale(p, m) > m.pide)
+                return this.medidas(p).some((m) => this.sale(p, m) > m.pide) || this.conAgregados(p)
             },
             totalDe(p) {
-                return Math.max(0, this.medidas(p).reduce((t, m) => t - (m.pide - this.sale(p, m)) * m.unitario, p.total))
+                const pedido = Math.max(0, this.medidas(p).reduce((t, m) => t - (m.pide - this.sale(p, m)) * m.unitario, p.total))
+
+                return pedido + this.agregadosDe(p).reduce((t, a) => t + this.subtotalAgregado(a), 0)
+            },
+            // Agregar producto: lo que se le agregó a cada pedido (productos que no traía).
+            mapaAgregados() {
+                const a = this.agregados
+
+                return a && ! Array.isArray(a) && typeof a === 'object' ? a : {}
+            },
+            agregadosDe(p) {
+                const lista = this.mapaAgregados()[p.id]
+
+                return Array.isArray(lista) ? lista : []
+            },
+            conAgregados(p) {
+                return this.agregadosDe(p).some((a) => a.medidas.some((m) => m.sale > 0))
+            },
+            subtotalAgregado(a) {
+                return a.medidas.reduce((t, m) => t + m.sale * m.unitario, 0)
+            },
+            llamar(metodo, argumentos) {
+                return Livewire.fireAction(this.$wire.__instance, 'callSchemaComponentMethod', [@js($componente), metodo, argumentos], { async: true })
+            },
+            abrirBuscador(p) {
+                this.buscandoEn = p.id
+                this.buscarAgregar = ''
+                this.resultados = []
+                this.buscado = false
+                this.cargando = false
+            },
+            cerrarBuscador() {
+                clearTimeout(this.espera)
+                this.turno++
+                this.buscandoEn = null
+                this.buscarAgregar = ''
+                this.resultados = []
+                this.buscado = false
+                this.cargando = false
+            },
+            alEscribir(p) {
+                clearTimeout(this.espera)
+                const texto = this.buscarAgregar.trim()
+
+                if (texto.length < 2 && ! /^[0-9]+$/.test(texto)) {
+                    this.turno++
+                    this.resultados = []
+                    this.cargando = false
+                    this.buscado = false
+
+                    return
+                }
+
+                this.cargando = true
+                this.espera = setTimeout(async () => {
+                    const turno = ++this.turno
+                    let r = []
+
+                    try {
+                        r = await this.llamar('buscarProductos', { pedido: p.id, buscar: texto })
+                    } catch (e) {}
+
+                    if (turno !== this.turno) {
+                        return
+                    }
+
+                    this.resultados = Array.isArray(r) ? r : []
+                    this.cargando = false
+                    this.buscado = true
+                }, 300)
+            },
+            // Enter: si el código coincide exacto o hay un solo resultado, lo agrega.
+            alEnter(p) {
+                const texto = this.buscarAgregar.trim().toUpperCase()
+                const libres = this.resultados.filter((r) => r.bloqueado === null)
+                const exacto = libres.find((r) => String(r.codigo).toUpperCase() === texto)
+
+                if (exacto) {
+                    this.agregar(p, exacto)
+                } else if (libres.length === 1) {
+                    this.agregar(p, libres[0])
+                }
+            },
+            precioDe(r) {
+                const m = r.medidas.find((x) => x.sale > 0) ?? r.medidas[0]
+
+                return m ? this.lempiras(m.unitario) + ' c/' + m.sigla : ''
+            },
+            agregar(p, r) {
+                if (r.bloqueado !== null) {
+                    return
+                }
+
+                const todo = JSON.parse(JSON.stringify(this.mapaAgregados()))
+                const lista = Array.isArray(todo[p.id]) ? todo[p.id] : []
+
+                if (! lista.some((a) => a.id === r.id)) {
+                    lista.push({ id: r.id, producto: r.producto, codigo: r.codigo, hay: r.hay, medidas: r.medidas.map((m) => ({ ...m })) })
+                }
+
+                todo[p.id] = lista
+                this.agregados = todo
+                this.cerrarBuscador()
+            },
+            ponerAgregado(p, a, m, n) {
+                const todo = JSON.parse(JSON.stringify(this.mapaAgregados()))
+                const suyo = (todo[p.id] ?? []).find((x) => x.id === a.id)
+                const medida = suyo?.medidas.find((x) => x.presentacion_id === m.presentacion_id)
+
+                if (! medida) {
+                    return
+                }
+
+                medida.sale = Math.max(0, Math.min(this.maximo, Math.floor(Number(n) || 0)))
+                this.agregados = todo
+            },
+            quitarAgregado(p, a) {
+                const todo = JSON.parse(JSON.stringify(this.mapaAgregados()))
+                const lista = (todo[p.id] ?? []).filter((x) => x.id !== a.id)
+
+                if (lista.length === 0) {
+                    delete todo[p.id]
+                } else {
+                    todo[p.id] = lista
+                }
+
+                this.agregados = todo
             },
             get suma() {
                 return this.elegidos.reduce((s, p) => s + this.totalDe(p), 0)
@@ -363,7 +530,7 @@
             get pie() {
                 const n = this.elegidos.length
 
-                return n + (n === 1 ? ' pedido · ' : ' pedidos · ') + this.elegidos.reduce((s, p) => s + p.lineas.length, 0) + ' productos · ' + this.lempiras(this.suma)
+                return n + (n === 1 ? ' pedido · ' : ' pedidos · ') + this.elegidos.reduce((s, p) => s + p.lineas.length + this.agregadosDe(p).length, 0) + ' productos · ' + this.lempiras(this.suma)
             },
             // Un renglón por producto (y por bodega) de los pedidos marcados, en el orden de la sublista de
             // productos; adentro, cada medida que pidieron (la caja antes que las sueltas) con lo que pidieron entre todos.
@@ -516,7 +683,7 @@
             sinNada(p) {
                 const todas = this.medidas(p)
 
-                return todas.length > 0 && todas.every((m) => this.sale(p, m) === 0)
+                return todas.length > 0 && todas.every((m) => this.sale(p, m) === 0) && ! this.conAgregados(p)
             },
             get resumenFalta() {
                 const f = this.faltantes.length
@@ -725,6 +892,99 @@
                                             </span>
                                         </div>
                                     </template>
+
+                                    <template x-for="a in agregadosDe(p)" x-bind:key="'a' + a.id">
+                                        <div class="vv-linea vv-agregado">
+                                            <span class="vv-producto">
+                                                <b class="vv-nombre" x-text="a.producto" x-bind:title="a.producto"></b>
+                                                <small>
+                                                    <span class="vv-chip agregado">Agregado</span><span x-show="a.hay" x-text="' Hay en bodega: ' + a.hay"></span>
+                                                    <button type="button" class="vv-quitar vv-celular" x-on:click="quitarAgregado(p, a)">Quitar</button>
+                                                </small>
+                                            </span>
+                                            <span class="vv-pila vv-solo-ancho">
+                                                <template x-for="m in a.medidas" x-bind:key="m.presentacion_id">
+                                                    <span class="vv-renglon vv-centro">0</span>
+                                                </template>
+                                            </span>
+                                            <span class="vv-pila">
+                                                <template x-for="m in a.medidas" x-bind:key="m.presentacion_id">
+                                                    <span class="vv-renglon vv-contador">
+                                                        <button type="button" x-on:click="ponerAgregado(p, a, m, m.sale - 1)" x-bind:disabled="m.sale === 0" x-bind:aria-label="'Uno menos (' + m.sigla + ') de ' + a.producto">−</button>
+                                                        <strong x-bind:class="{ 'mas': m.sale > 0 }" x-text="m.sale"></strong>
+                                                        <button type="button" x-on:click="ponerAgregado(p, a, m, m.sale + 1)" x-bind:disabled="m.sale >= maximo" x-bind:aria-label="'Uno más (' + m.sigla + ') de ' + a.producto">+</button>
+                                                        <span class="vv-medida" x-bind:class="'vv-m-' + m.codigo.toLowerCase()" x-text="m.sigla"></span>
+                                                    </span>
+                                                </template>
+                                            </span>
+                                            <span class="vv-pila vv-solo-ancho">
+                                                <template x-for="m in a.medidas" x-bind:key="m.presentacion_id">
+                                                    <span class="vv-renglon vv-precio"><span x-text="lempiras(m.unitario)"></span><small x-text="'c/' + m.sigla"></small></span>
+                                                </template>
+                                            </span>
+                                            <span class="vv-subtotal">
+                                                <span x-text="lempiras(subtotalAgregado(a))"></span>
+                                            </span>
+                                            <span class="vv-solo-ancho" style="text-align: right">
+                                                <button type="button" class="vv-nohay" x-on:click="quitarAgregado(p, a)" x-bind:aria-label="'Quitar ' + a.producto">Quitar</button>
+                                            </span>
+                                        </div>
+                                    </template>
+
+                                    <div class="vv-agregar">
+                                        <button type="button" class="vv-agregar-boton" x-show="buscandoEn !== p.id" x-on:click="abrirBuscador(p)">
+                                            {{ svg('heroicon-m-plus', 'fi-icon fi-size-sm') }}
+                                            <span>Agregar producto</span>
+                                        </button>
+
+                                        <template x-if="buscandoEn === p.id">
+                                            <div class="vv-buscador">
+                                                <div class="vv-buscador-fila">
+                                                    <div class="fi-input-wrp">
+                                                        <div class="fi-input-wrp-prefix fi-input-wrp-prefix-has-content fi-inline">
+                                                            {{ svg('heroicon-m-magnifying-glass', 'fi-icon fi-size-md') }}
+                                                        </div>
+
+                                                        <div class="fi-input-wrp-content-ctn">
+                                                            <input
+                                                                x-model="buscarAgregar"
+                                                                x-init="$nextTick(() => $el.focus())"
+                                                                x-on:input="alEscribir(p)"
+                                                                x-on:keydown.enter.prevent="alEnter(p)"
+                                                                x-on:keydown.escape.stop="cerrarBuscador()"
+                                                                type="search"
+                                                                enterkeyhint="search"
+                                                                autocomplete="off"
+                                                                placeholder="Producto que no venía: nombre o código"
+                                                                aria-label="Buscar el producto que se va a agregar"
+                                                                class="fi-input"
+                                                            />
+                                                        </div>
+                                                    </div>
+
+                                                    <x-filament::button type="button" color="gray" size="sm" outlined x-on:click="cerrarBuscador()">
+                                                        Cerrar
+                                                    </x-filament::button>
+                                                </div>
+
+                                                <p class="vv-buscando" x-show="cargando">Buscando…</p>
+
+                                                <div class="vv-resultados" x-show="resultados.length > 0">
+                                                    <template x-for="r in resultados" x-bind:key="r.id">
+                                                        <button type="button" class="vv-resultado" x-bind:disabled="r.bloqueado !== null" x-on:click="agregar(p, r)">
+                                                            <span class="vv-resultado-info">
+                                                                <b x-text="r.producto"></b>
+                                                                <small x-text="r.codigo + (r.hay ? ' · hay ' + r.hay : '')"></small>
+                                                            </span>
+                                                            <span class="vv-resultado-precio" x-text="r.bloqueado ?? precioDe(r)"></span>
+                                                        </button>
+                                                    </template>
+                                                </div>
+
+                                                <p class="vv-buscando" x-show="! cargando && buscado && resultados.length === 0">No se encontró. Los que ya trae el pedido se suben en su renglón.</p>
+                                            </div>
+                                        </template>
+                                    </div>
 
                                     <template x-for="(regalo, i) in p.regalos" x-bind:key="i">
                                         <div class="vv-regalo">

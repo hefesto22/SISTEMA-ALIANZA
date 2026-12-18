@@ -5,15 +5,20 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pedidos\Actions;
 
 use App\Domain\Inventario\ModoInventario;
+use App\Domain\Pedidos\AjustarLineas;
 use App\Domain\Pedidos\HojaDeAlisto;
 use App\Domain\Pedidos\PedidosValidados;
 use App\Domain\Pedidos\ValidarVarios;
+use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
+use App\Filament\Schemas\Components\TablaDeValidarVarios;
 use App\Filament\Support\Acceso;
 use App\Models\Existencia;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
+use App\Models\Presentacion;
 use App\Models\Producto;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
@@ -46,7 +51,9 @@ use Livewire\Component as Livewire;
  * las sueltas, el fardo y las sueltas) una debajo de la otra: lo que pidió,
  * lo que sale y el precio; un subtotal por producto. Ahí se baja lo que no
  * se encontró o se sube lo que el cliente pidió de más (− / + de cada
- * medida, o No hay para todo el producto) y el pedido va "Con cambios". Lo de menos baja la venta
+ * medida, o No hay para todo el producto), y con "Agregar producto" se le
+ * manda uno que no traía (paraAgregar(); va en AGREGADOS); el pedido va "Con
+ * cambios". Lo de menos baja la venta
  * de la comisión del vendedor; lo de más se le cobra al cliente pero no
  * cuenta para la comisión (ComisionesDelPeriodo). Arriba dice cuántos van, por cuánto y cuántos van con cambios,
  * y el botón "Validar 8 pedidos · L. …". Dice qué no alcanza para todos y,
@@ -70,6 +77,9 @@ final class ValidarVariosAction
     /** Lo que se bajó en el detalle de cada pedido: [pedido => [línea => cuánto sale]]. */
     public const CAMBIOS = 'cambios';
 
+    /** Lo que se agregó en el detalle de cada pedido: [pedido => [{id, medidas: [{presentacion_id, sale}]}]]. */
+    public const AGREGADOS = 'agregados';
+
     /** Cuántos números (o productos) se nombran; del resto se dice cuántos más. */
     private const NOMBRADOS = 6;
 
@@ -92,7 +102,7 @@ final class ValidarVariosAction
                 ->color('success')
                 ->icon(Heroicon::OutlinedCheck)
                 ->extraAttributes(['x-bind:disabled' => "(typeof isProcessing !== 'undefined' && isProcessing) || (\$store.validarPedidos?.vacio ?? false)"]))
-            ->fillForm([self::SI_NO_ALCANZA => self::LO_QUE_HAY, self::CAMBIOS => []]);
+            ->fillForm([self::SI_NO_ALCANZA => self::LO_QUE_HAY, self::CAMBIOS => [], self::AGREGADOS => []]);
     }
 
     /**
@@ -115,6 +125,7 @@ final class ValidarVariosAction
         return [
             self::campoPedidos($ids),
             Hidden::make(self::CAMBIOS),
+            Hidden::make(self::AGREGADOS),
             Callout::make('No alcanza para todos')
                 ->description(self::nombrar($faltan, ' · ').'. Van del más viejo al más nuevo: a los últimos les toca lo que quede.')
                 ->icon(Heroicon::OutlinedExclamationTriangle)
@@ -180,6 +191,7 @@ final class ValidarVariosAction
             $usuario,
             conLoQueHay: ($data[self::SI_NO_ALCANZA] ?? self::LO_QUE_HAY) !== self::DEJARLO,
             cambios: self::cambios($data),
+            agregados: self::agregados($data, array_values(array_map(intval(...), $suyos))),
         );
 
         self::avisar($resultado);
@@ -282,7 +294,7 @@ final class ValidarVariosAction
      *
      * @param list<int> $ids
      */
-    private static function campoPedidos(array $ids): ViewField
+    private static function campoPedidos(array $ids): TablaDeValidarVarios
     {
         $pedidos = Pedido::query()
             ->whereKey($ids)
@@ -326,9 +338,10 @@ final class ValidarVariosAction
         $todos = array_column($lista, 'id');
         $orden = self::ordenDeProductos($productos);
 
-        return ViewField::make(self::PEDIDOS)
+        return TablaDeValidarVarios::make(self::PEDIDOS)
+            ->pedidosDelModal($todos)
             ->view('filament.pedidos.validar-varios-lista')
-            ->viewData(['pedidos' => $lista, 'orden' => $orden, 'cambiosPath' => self::CAMBIOS])
+            ->viewData(['pedidos' => $lista, 'orden' => $orden, 'cambiosPath' => self::CAMBIOS, 'agregadosPath' => self::AGREGADOS])
             ->hiddenLabel()
             ->afterStateHydrated(function (ViewField $component, mixed $state) use ($todos): void {
                 // De entrada van todos.
@@ -528,6 +541,114 @@ final class ValidarVariosAction
         }
 
         return $cambios;
+    }
+
+    /**
+     * Lo que se agregó en el detalle de cada pedido, del modal: [pedido =>
+     * [{presentacion_id, cantidad}]], solo de $ids y con cantidad de 1 a
+     * AjustarLineas::MAXIMO (lo que quedó en 0 no va). Que se pueda agregar
+     * (activo, que se vende en la bodega) lo revisa AjustarLineas.
+     *
+     * @param array<string, mixed> $data
+     * @param list<int> $ids
+     *
+     * @return array<int, list<array{presentacion_id: int, cantidad: int}>>
+     */
+    public static function agregados(array $data, array $ids): array
+    {
+        $agregados = [];
+
+        foreach ((array) ($data[self::AGREGADOS] ?? []) as $pedido => $productos) {
+            if (! is_numeric($pedido) || ! in_array((int) $pedido, $ids, true) || ! is_array($productos)) {
+                continue;
+            }
+
+            foreach ($productos as $producto) {
+                foreach (is_array($producto) ? (array) ($producto['medidas'] ?? []) : [] as $medida) {
+                    $presentacion = is_array($medida) ? ($medida['presentacion_id'] ?? null) : null;
+                    $cantidad = is_array($medida) ? ($medida['sale'] ?? null) : null;
+
+                    if (is_numeric($presentacion) && is_numeric($cantidad) && (int) $cantidad > 0) {
+                        $agregados[(int) $pedido][] = ['presentacion_id' => (int) $presentacion, 'cantidad' => min((int) $cantidad, AjustarLineas::MAXIMO)];
+                    }
+                }
+            }
+        }
+
+        return $agregados;
+    }
+
+    /**
+     * Buscador de "Agregar producto" del detalle de un pedido: lo que da
+     * LineasPedido::paraAgregar() (activos, que se venden en la bodega del
+     * pedido; primero los que hay, el código exacto y luego por nombre), sin
+     * los que el pedido ya trae (esos se suben en su renglón). De cada
+     * presentación: cuánto hay en la bodega (null sin límite), el precio de
+     * la bodega con ISV (aproximado: los descuentos y las promociones se
+     * calculan al validar) y en cuál viene 1 de entrada. Con "controlar
+     * existencias" y nada en la bodega, o sin precio, no se puede agregar.
+     *
+     * @return list<array{id: int, codigo: string, producto: string, hay: string|null, bloqueado: string|null, medidas: list<array{presentacion_id: int, sigla: string, codigo: string, contenido: int, unitario: float, hay: int|null, sale: int}>}>
+     */
+    public static function paraAgregar(Pedido $pedido, string $buscar): array
+    {
+        $yaTrae = array_map(intval(...), $pedido->items()->where('bonificacion', false)->pluck('producto_id')->all());
+        $encontrados = array_values(array_filter(LineasPedido::paraAgregar($pedido, $buscar), fn (array $producto): bool => ! in_array($producto['producto_id'], $yaTrae, true)));
+        $ids = [];
+
+        foreach ($encontrados as $producto) {
+            foreach ($producto['filas'] as $fila) {
+                $ids[] = (int) $fila['presentacion_id'];
+            }
+        }
+
+        $presentaciones = Presentacion::query()->with(['producto', 'unidadMedida'])->whereKey($ids)->get()->keyBy('id');
+        PreciosDeBodega::aplicar($presentaciones, $pedido->bodega_id);
+        $tasa = CalculadoraPrecio::tasaIsv();
+        $controla = ModoInventario::controla($pedido->bodega_id);
+        $resultados = [];
+
+        foreach ($encontrados as $producto) {
+            $medidas = [];
+            $hay = 0;
+
+            foreach ($producto['filas'] as $fila) {
+                $presentacion = $presentaciones->get((int) $fila['presentacion_id']);
+
+                if (! $presentacion instanceof Presentacion) {
+                    continue;
+                }
+
+                $hay += (int) $fila['hay_pres'];
+                $medidas[] = [
+                    'presentacion_id' => $presentacion->id,
+                    'sigla'           => $presentacion->sigla(),
+                    'codigo'          => $presentacion->unidadMedida->codigo,
+                    'contenido'       => $presentacion->contenido,
+                    'unitario'        => round($presentacion->precio * ($presentacion->producto->gravado ? 1 + $tasa : 1), 4),
+                    'hay'             => $producto['infinito'] ? null : (int) $fila['hay_pres'],
+                    'sale'            => (int) $fila['sale'],
+                ];
+            }
+
+            $bloqueado = match (true) {
+                $medidas === []                                                                     => 'No tiene presentaciones que se vendan',
+                array_sum(array_column($medidas, 'unitario')) <= 0                                  => 'No tiene precio de venta',
+                $controla && ! $producto['infinito'] && $hay <= 0 && $producto['hay_unidades'] <= 0 => 'No hay en la bodega',
+                default                                                                             => null,
+            };
+
+            $resultados[] = [
+                'id'        => $producto['producto_id'],
+                'codigo'    => $producto['codigo'],
+                'producto'  => $producto['descripcion'],
+                'hay'       => $producto['infinito'] ? null : $producto['hay'],
+                'bloqueado' => $bloqueado,
+                'medidas'   => $medidas,
+            ];
+        }
+
+        return $resultados;
     }
 
     /**

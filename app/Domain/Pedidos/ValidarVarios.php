@@ -27,6 +27,10 @@ use Illuminate\Database\Eloquent\Collection;
  *    de más se le cobra al cliente pero no cuenta para la comisión del
  *    vendedor, ComisionesDelPeriodo). Si a uno no le queda nada, queda
  *    pendiente.
+ *  - Lo que bodega le agregó a un pedido ($agregados, "Agregar producto"
+ *    del detalle): productos que no traía, que entran como líneas nuevas
+ *    con "pidió 0" (AjustarLineas); el pedido va en "conMas" (si no le
+ *    falta nada).
  *  - Lo que no se encontró en la bodega al sacarlo ($faltaron): de esa
  *    presentación se reparte lo que sí se encontró (lo que se cobra menos lo
  *    que faltó), del más viejo al más nuevo; a los últimos les sale menos y
@@ -52,8 +56,9 @@ final class ValidarVarios
      * @param list<int> $ids los que no estén pendientes se saltan
      * @param array<int, array<int, int>> $faltaron [bodega_id => [presentacion_id => cuántas no se encontraron]]
      * @param array<int, array<int, int>> $cambios [pedido_id => [id de línea => cuánto sale]]
+     * @param array<int, list<array{presentacion_id: int, cantidad: int}>> $agregados [pedido_id => productos que no traía]
      */
-    public function ejecutar(array $ids, User $usuario, bool $conLoQueHay = true, array $faltaron = [], array $cambios = []): PedidosValidados
+    public function ejecutar(array $ids, User $usuario, bool $conLoQueHay = true, array $faltaron = [], array $cambios = [], array $agregados = []): PedidosValidados
     {
         $validados = [];
         $incompletos = [];
@@ -81,19 +86,20 @@ final class ValidarVarios
 
             $sale = isset($quedan[$bodega]) ? self::repartir($lineas, $quedan[$bodega]) : $pidio;
             $sale = self::conCambios($sale, $cambios[$pedido->id] ?? []);
+            $nuevas = $agregados[$pedido->id] ?? [];
 
-            if (array_sum($sale) === 0) {
+            if (array_sum($sale) === 0 && $nuevas === []) {
                 $pendientes[$numero] = 'No se encontró nada de lo que pidió.';
 
                 continue;
             }
 
             try {
-                $validados[] = $this->validar->ejecutar($pedido, $sale === $pidio ? [] : $sale, $usuario);
+                $validados[] = $this->validar->ejecutar($pedido, $sale === $pidio ? [] : $sale, $usuario, $nuevas);
 
                 if (self::faltaAlgo($sale, $pidio)) {
                     $incompletos[] = $numero;
-                } elseif ($sale !== $pidio) {
+                } elseif ($sale !== $pidio || $nuevas !== []) {
                     $conMas[] = $numero;
                 }
 
@@ -112,14 +118,14 @@ final class ValidarVarios
 
             $alcanza = LoQueAlcanza::delPedido($pedido, $sale);
 
-            if (array_sum($alcanza) === 0) {
+            if (array_sum($alcanza) === 0 && $nuevas === []) {
                 $pendientes[$numero] = 'No hay nada de lo que pidió.';
 
                 continue;
             }
 
             try {
-                $validados[] = $this->validar->ejecutar($pedido, $alcanza, $usuario);
+                $validados[] = $this->validar->ejecutar($pedido, $alcanza, $usuario, $nuevas);
                 $incompletos[] = $numero;
 
                 if (isset($quedan[$bodega])) {

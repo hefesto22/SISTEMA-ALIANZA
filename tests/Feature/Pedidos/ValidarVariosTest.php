@@ -332,6 +332,47 @@ test('lo que se baja en Productos (cuánto hay) llega como cambios: completo a l
         ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(1);
 });
 
+test('en el detalle de un pedido se agrega un producto que no traía: entra como línea nueva con "pidió 0" y el pedido va con más', function (): void {
+    $sal = Producto::factory()->precio(4.0, 5.0)->create(['descripcion' => 'SAL DE PRUEBA 1KG']);
+    $unSal = presentacion($sal);
+    $uno = pendienteParaValidar($this, [[$this->un->id, 2]], today()->toDateString());
+
+    // El buscador no trae lo que el pedido ya lleva (el jabón); la sal sí, con el precio de la bodega con ISV.
+    $sales = ValidarVariosAction::paraAgregar($uno, 'SAL DE PRUEBA');
+    $suelta = collect($sales[0]['medidas'] ?? [])->firstWhere('presentacion_id', $unSal->id);
+
+    expect(ValidarVariosAction::paraAgregar($uno, (string) $this->jabon->codigo))->toBe([])
+        ->and($sales)->toHaveCount(1)
+        ->and($sales[0]['id'])->toBe($sal->id)
+        ->and($sales[0]['bloqueado'])->toBeNull()
+        ->and($suelta['unitario'] ?? null)->toBe(5.75);
+
+    // Con controlar existencias y nada en la bodega no se puede agregar.
+    Configuracion::actual()->update(['controlar_existencias' => true]);
+    expect(ValidarVariosAction::paraAgregar($uno, 'SAL DE PRUEBA')[0]['bloqueado'])->toBe('No hay en la bodega');
+    Configuracion::actual()->update(['controlar_existencias' => false]);
+
+    $this->actingAs($this->encargado);
+
+    // Lo que manda la tabla del modal: 3 UN de sal en el primero.
+    Livewire::test(ListPedidos::class)
+        ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
+        ->assertMountedActionModalSee('Agregar producto')
+        ->setActionData([ValidarVariosAction::AGREGADOS => [$uno->id => [['id' => $sal->id, 'medidas' => [['presentacion_id' => $unSal->id, 'sale' => 3]]]]]])
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    $linea = $uno->items()->where('producto_id', $sal->id)->sole();
+
+    expect($uno->fresh()?->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and([$linea->cantidad, $linea->cantidad_despachada])->toBe([0, 3])
+        // Lo que quedó en 0 o es de un pedido que no va, no se agrega.
+        ->and(ValidarVariosAction::agregados([ValidarVariosAction::AGREGADOS => [
+            $uno->id => [['medidas' => [['presentacion_id' => $unSal->id, 'sale' => 0]]]],
+            999      => [['medidas' => [['presentacion_id' => $unSal->id, 'sale' => 2]]]],
+        ]], [$uno->id]))->toBe([]);
+});
+
 test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca se queda pendiente', function (): void {
     $uno = pendienteParaValidar($this, [[$this->un->id, 1]], today()->toDateString());
     $dos = pendienteParaValidar($this, [[$this->un->id, 2]], today()->toDateString());
