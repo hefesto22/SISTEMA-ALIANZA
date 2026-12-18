@@ -1,0 +1,225 @@
+{
+  "nota": "Promociones de EDT que tiene Santa Rosa de Copán en el sistema anterior (capturas del cliente, 18/12/2026): las mismas de Ocotepeque con las cantidades de Santa Rosa. Solo el plan de diciembre (el del Gran Día de octubre no, igual que en Ocotepeque). Tope = el bono disponible de ese día. Solo en Santa Rosa (las otras bodegas en 0). Código de la promoción del sistema anterior en 'codigo'. Las de 'cajas' compran N cajas (la presentación más grande del producto); las de 'compra', unidades. Sin 'regalo' regala del mismo producto.",
+  "bodega": "COP",
+  "proveedor": "500016",
+  "no_cargadas": {
+    "261201-16": "CARNAVAL FRUTAS TROPICALES EX2 LATA 350ML 1 CAJA → 1 UN (límite 150): ya no tiene bono disponible (0).",
+    "261201-15": "SUPER COLA F EX1 LATA 350ML 1 CAJA → 1 UN (límite 120): ya no tiene bono disponible (0)."
+  },
+  "planes": [
+    {
+      "nombre": "EDT Santa Rosa diciembre 2026",
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31",
+      "lineas": [
+        {
+          "codigo": "261201-23",
+          "productos": [
+            "28001295",
+            "28001298",
+            "28001301",
+            "28001304"
+          ],
+          "compra": 24,
+          "mezclar": true,
+          "regalo": "28001298",
+          "regala": 1,
+          "tope": 367,
+          "nota": "NECTAR DEL MONTE LATA 330ML (MANZANA…) 24 UN → 1 UN MELOCOTON LATA 330ML; en el sistema anterior la lista de productos sale cortada: se cargan las cuatro latas de 330ML (manzana, melocotón, pera y piña)"
+        },
+        {
+          "codigo": "261201-22",
+          "productos": [
+            "28000249",
+            "28000250"
+          ],
+          "compra": 18,
+          "mezclar": true,
+          "regalo": "28001395",
+          "regala": 1,
+          "tope": 497,
+          "nota": "NECTAR DEL MONTE TETRA 330ML FCA (MANZANA, MELOCOTON…) 18 UN → 1 UN MELOCOTON HN TETRA 200ML; en el sistema anterior la lista de productos sale cortada: puede llevar más"
+        },
+        {
+          "codigo": "261201-21",
+          "productos": [
+            "28001393",
+            "28001394"
+          ],
+          "compra": 24,
+          "mezclar": true,
+          "regalo": "28001395",
+          "regala": 1,
+          "tope": 541,
+          "nota": "NECTAR DEL MONTE TETRA 200ML HN (PERA, MANZANA…) 24 UN → 1 UN MELOCOTON HN TETRA 200ML; en el sistema anterior la lista de productos sale cortada: puede llevar más"
+        },
+        {
+          "codigo": "261201-20",
+          "productos": [
+            "28001438"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 250
+        },
+        {
+          "codigo": "261201-19",
+          "productos": [
+            "28000148"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 3
+        },
+        {
+          "codigo": "261201-18",
+          "productos": [
+            "28000570"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 19
+        },
+        {
+          "codigo": "261201-17",
+          "productos": [
+            "28000566"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 135
+        },
+        {
+          "codigo": "261201-14",
+          "productos": [
+            "28000582"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 50,
+          "regalo": "28000583",
+          "nota": "1 CAJA DE RAPTOR 1.5L → 1 UN RAPTOR PET 300ML"
+        },
+        {
+          "codigo": "261201-13",
+          "productos": [
+            "28000451"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 39
+        },
+        {
+          "codigo": "261201-12",
+          "productos": [
+            "28001095"
+          ],
+          "cajas": 2,
+          "regala": 1,
+          "tope": 363
+        },
+        {
+          "codigo": "261201-11",
+          "productos": [
+            "28000640"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 153,
+          "regalo": "28000583",
+          "nota": "1 CAJA DE RAPTOR EX PET 600ML → 1 UN RAPTOR PET 300ML"
+        },
+        {
+          "codigo": "261201-10",
+          "productos": [
+            "28000583"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 18
+        },
+        {
+          "codigo": "261201-09",
+          "productos": [
+            "28000626"
+          ],
+          "cajas": 2,
+          "regala": 2,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-08",
+          "productos": [
+            "28000034"
+          ],
+          "cajas": 2,
+          "regala": 2,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-07",
+          "productos": [
+            "28001933"
+          ],
+          "cajas": 2,
+          "regala": 2,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-06",
+          "productos": [
+            "28001931"
+          ],
+          "cajas": 2,
+          "regala": 2,
+          "tope": 10
+        },
+        {
+          "codigo": "261201-05",
+          "productos": [
+            "28000783"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-04",
+          "productos": [
+            "28000780"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-03",
+          "productos": [
+            "28000278"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-02",
+          "productos": [
+            "28000052"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 297
+        },
+        {
+          "codigo": "261201-01",
+          "productos": [
+            "28000057"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 1
+        }
+      ]
+    }
+  ]
+}
