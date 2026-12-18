@@ -342,10 +342,10 @@ test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca 
     // De entrada van los 3; se quita el segundo.
     Livewire::test(ListPedidos::class)
         ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee([(string) $uno->numero, (string) $dos->numero, (string) $tres->numero, 'Pedidos marcados', '3 de 3', 'Ninguno', 'Marcar todos', 'Quitar todos'])
+        ->assertMountedActionModalSee([(string) $uno->numero, (string) $dos->numero, (string) $tres->numero, 'Validar los 3 pedidos · ', 'Marcar todos', 'Quitar todos'])
         ->setActionData([ValidarVariosAction::PEDIDOS => [$uno->id, $tres->id]])
         // El jabón en caja y en sueltas es un solo producto.
-        ->assertMountedActionModalSee(['2 de 3', '2 pedidos · 2 productos'])
+        ->assertMountedActionModalSee(['Validar los 2 pedidos · ', '2 pedidos · 2 productos'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified('2 pedidos validados: quedan por imprimir');
