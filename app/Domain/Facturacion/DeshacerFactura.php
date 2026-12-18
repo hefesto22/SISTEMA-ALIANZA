@@ -12,6 +12,7 @@ use App\Enums\AccionBitacora;
 use App\Enums\EntregaFactura;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
+use App\Models\Abono;
 use App\Models\Bitacora;
 use App\Models\Cai;
 use App\Models\Carga;
@@ -32,7 +33,7 @@ use Illuminate\Support\Facades\DB;
  *
  * No se puede si no es la última del CAI, si ya se liquidó, si tiene
  * devoluciones, si está en comisiones cerradas, si sustituye a otra o la
- * sustituyó otra, o si es a crédito.
+ * sustituyó otra, o si es a crédito y el cliente ya abonó después.
  */
 final class DeshacerFactura
 {
@@ -55,8 +56,9 @@ final class DeshacerFactura
                 Devolucion::query()->where('factura_id', $factura->id)->exists()                                                                                         => 'tiene devoluciones',
                 ComisionFactura::query()->where('factura_id', $factura->id)->exists()                                                                                    => 'está en un periodo de comisiones cerrado',
                 $factura->reemplaza_a_id !== null || Factura::query()->where('reemplaza_a_id', $factura->id)->exists()                                                   => 'sustituye a otra o la sustituyó otra',
-                $pedido->a_credito                                                                                                                                       => 'es a crédito',
-                default                                                                                                                                                  => null,
+                // A crédito sí, mientras el cliente no haya abonado después (el abono es de su cuenta, no de la factura).
+                $pedido->a_credito && Abono::query()->where('cliente_id', $pedido->cliente_id)->whereNull('anulado_at')->where('created_at', '>=', $factura->created_at)->exists() => 'es a crédito y el cliente ya abonó después',
+                default                                                                                                                                                            => null,
             };
 
             if ($impedimento !== null) {
