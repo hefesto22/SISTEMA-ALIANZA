@@ -1,0 +1,352 @@
+{
+  "nota": "Promociones de EDT que tenía Ocotepeque en el sistema anterior (capturas del cliente, 18/12/2026). Tope = el bono disponible de ese día. Solo en Ocotepeque (las otras bodegas en 0). Código de la promoción del sistema anterior en 'codigo'. Las de 'cajas' compran N cajas (la presentación más grande del producto); las de 'compra', unidades. Sin 'regalo' regala del mismo producto.",
+  "bodega": "OCO",
+  "proveedor": "500016",
+  "no_cargadas": {
+    "261201-24": "24 UN de NECTAR DEL MONTE LATA 320ML (MANZANA, MELOCOTON, PERA…) → 1 UN 28002609 NECTAR MELC LATA 320ML (límite 580, disponible 551): esos productos de 320ML no están en el catálogo de alianza (solo los de 330ML).",
+    "261201-19": "TAMPICO CITRUS PUNCH 1 CAJA → 1 UN (límite 120): ya no tiene bono disponible (0)."
+  },
+  "planes": [
+    {
+      "nombre": "EDT Ocotepeque diciembre 2026",
+      "desde": "2026-12-01",
+      "hasta": "2026-12-31",
+      "lineas": [
+        {
+          "codigo": "261201-22",
+          "productos": [
+            "28000249",
+            "28000250"
+          ],
+          "compra": 18,
+          "mezclar": true,
+          "regalo": "28001395",
+          "regala": 1,
+          "tope": 419,
+          "nota": "NECTAR DEL MONTE TETRA 330ML FCA (MANZANA, MELOCOTON…) 18 UN → 1 UN MELOCOTON HN TETRA 200ML; en el sistema anterior la lista de productos sale cortada: puede llevar más"
+        },
+        {
+          "codigo": "261201-21",
+          "productos": [
+            "28001393",
+            "28001394"
+          ],
+          "compra": 24,
+          "mezclar": true,
+          "regalo": "28001395",
+          "regala": 1,
+          "tope": 508,
+          "nota": "NECTAR DEL MONTE TETRA 200ML HN (PERA, MANZANA…) 24 UN → 1 UN MELOCOTON HN TETRA 200ML; en el sistema anterior la lista de productos sale cortada: puede llevar más"
+        },
+        {
+          "codigo": "261201-20",
+          "productos": [
+            "28001438"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 250
+        },
+        {
+          "codigo": "261201-18",
+          "productos": [
+            "28000570"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 24
+        },
+        {
+          "codigo": "261201-17",
+          "productos": [
+            "28000566"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 147
+        },
+        {
+          "codigo": "261201-16",
+          "productos": [
+            "28000080"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 119
+        },
+        {
+          "codigo": "261201-15",
+          "productos": [
+            "28001161"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 110
+        },
+        {
+          "codigo": "261201-14",
+          "productos": [
+            "28000582"
+          ],
+          "cajas": 1,
+          "regalo": "28000583",
+          "regala": 1,
+          "tope": 100,
+          "nota": "1 CAJA DE RAPTOR 1.5L → 1 UN RAPTOR PET 300ML"
+        },
+        {
+          "codigo": "261201-13",
+          "productos": [
+            "28000451"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 45
+        },
+        {
+          "codigo": "261201-12",
+          "productos": [
+            "28001095"
+          ],
+          "cajas": 2,
+          "regala": 1,
+          "tope": 445
+        },
+        {
+          "codigo": "261201-11",
+          "productos": [
+            "28000640"
+          ],
+          "cajas": 1,
+          "regalo": "28000583",
+          "regala": 1,
+          "tope": 158,
+          "nota": "1 CAJA DE RAPTOR EX PET 600ML → 1 UN RAPTOR PET 300ML"
+        },
+        {
+          "codigo": "261201-10",
+          "productos": [
+            "28000583"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 23
+        },
+        {
+          "codigo": "261201-09",
+          "productos": [
+            "28000626"
+          ],
+          "cajas": 2,
+          "regala": 2,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-08",
+          "productos": [
+            "28000034"
+          ],
+          "cajas": 2,
+          "regala": 2,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-07",
+          "productos": [
+            "28001933"
+          ],
+          "cajas": 2,
+          "regala": 2,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-06",
+          "productos": [
+            "28001931"
+          ],
+          "cajas": 2,
+          "regala": 2,
+          "tope": 30
+        },
+        {
+          "codigo": "261201-05",
+          "productos": [
+            "28000783"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-04",
+          "productos": [
+            "28000780"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-03",
+          "productos": [
+            "28000278"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 5
+        },
+        {
+          "codigo": "261201-02",
+          "productos": [
+            "28000052"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 500
+        },
+        {
+          "codigo": "261201-01",
+          "productos": [
+            "28000057"
+          ],
+          "cajas": 1,
+          "regala": 1,
+          "tope": 5
+        }
+      ]
+    },
+    {
+      "nombre": "EDT Ocotepeque Gran Dia octubre 2026",
+      "desde": "2026-10-02",
+      "hasta": "2026-12-31",
+      "lineas": [
+        {
+          "codigo": "261002-35",
+          "productos": [
+            "27000283"
+          ],
+          "compra": 8,
+          "regala": 1,
+          "tope": 440
+        },
+        {
+          "codigo": "261002-34",
+          "productos": [
+            "27000282"
+          ],
+          "compra": 8,
+          "regala": 1,
+          "tope": 440
+        },
+        {
+          "codigo": "261002-33",
+          "productos": [
+            "27000266"
+          ],
+          "compra": 8,
+          "regala": 1,
+          "tope": 357
+        },
+        {
+          "codigo": "261002-32",
+          "productos": [
+            "27000363"
+          ],
+          "compra": 12,
+          "regala": 1,
+          "tope": 450
+        },
+        {
+          "codigo": "261002-31",
+          "productos": [
+            "27000210"
+          ],
+          "compra": 12,
+          "regala": 1,
+          "tope": 450
+        },
+        {
+          "codigo": "261002-30",
+          "productos": [
+            "27000207"
+          ],
+          "compra": 12,
+          "regala": 1,
+          "tope": 446
+        },
+        {
+          "codigo": "261002-29",
+          "productos": [
+            "27000211"
+          ],
+          "compra": 12,
+          "regala": 1,
+          "tope": 449
+        },
+        {
+          "codigo": "261002-28",
+          "productos": [
+            "27000213"
+          ],
+          "compra": 12,
+          "regala": 1,
+          "tope": 447
+        },
+        {
+          "codigo": "261002-27",
+          "productos": [
+            "27000915"
+          ],
+          "compra": 8,
+          "regala": 1,
+          "tope": 443
+        },
+        {
+          "codigo": "261002-26",
+          "productos": [
+            "27000914"
+          ],
+          "compra": 8,
+          "regala": 1,
+          "tope": 442
+        },
+        {
+          "codigo": "261002-25",
+          "productos": [
+            "27000416"
+          ],
+          "compra": 8,
+          "regala": 1,
+          "tope": 444
+        },
+        {
+          "codigo": "261002-24",
+          "productos": [
+            "27000168"
+          ],
+          "compra": 8,
+          "regala": 1,
+          "tope": 438
+        },
+        {
+          "codigo": "261002-23",
+          "productos": [
+            "27000839"
+          ],
+          "compra": 8,
+          "regala": 1,
+          "tope": 450
+        },
+        {
+          "codigo": "261002-22",
+          "productos": [
+            "27000841"
+          ],
+          "compra": 8,
+          "regala": 1,
+          "tope": 450
+        }
+      ]
+    }
+  ]
+}
