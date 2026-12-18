@@ -56,7 +56,7 @@ class PromocionesOcotepequeAlianzaSeeder extends Seeder
             return;
         }
 
-        $bodegas = array_map(intval(...), Bodega::query()->activas()->pluck('id')->all());
+        $bodegas = array_values(array_map(intval(...), Bodega::query()->activas()->pluck('id')->all()));
 
         foreach ($datos['planes'] as $plan) {
             $guardado = PlanPromocion::query()->where('nombre', Texto::mayusculas($plan['nombre']))->first();
