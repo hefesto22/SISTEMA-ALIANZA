@@ -3,8 +3,11 @@
     bultos (con su presentación si no es una sola caja: "2 FB6", "1 CJ48 ·
     2 CJ24") y en unidades sueltas, cada una en su
     columna, y el total con ISV; abajo el total general. En papel lleva una
-    columna «Recib.» para anotar lo que se recibió y una casilla para ir
-    marcando. Los regalos de las promociones van aparte (no están sumados).
+    columna «Faltó» para anotar lo que no hubo (cuántas cajas o unidades;
+    desde el 18/12/2026, antes decía «Recib.») y una casilla para ir
+    marcando lo que sí está completo. Lo que faltó se baja después en Hay,
+    en la vista Productos del modal de validar (mismo orden que esta hoja).
+    Los regalos de las promociones van aparte (no están sumados).
     En Pendiente y Validado (todavía sin factura) es lo que se va a cobrar
     en esos pedidos ($d['dePedidos']).
     Hoja: resources/views/reportes/sublista.blade.php (ManifiestoController, hoja productos).
@@ -51,7 +54,7 @@
                         <th class="n">Bultos</th>
                         <th class="n">Unid.</th>
                         <th class="n">Total (L)</th>
-                        <th class="c">Recib.</th>
+                        <th class="c">Faltó</th>
                         <th class="c">&#10003;</th>
                     </tr>
                 </thead>
