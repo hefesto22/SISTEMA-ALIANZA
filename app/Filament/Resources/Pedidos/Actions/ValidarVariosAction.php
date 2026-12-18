@@ -78,7 +78,8 @@ final class ValidarVariosAction
      * el schema (schema()) y la acción (ejecutar()). El botón Validar, en
      * verde, dice cuántos van y por cuánto (lo cuenta la tabla de los
      * pedidos, filament/pedidos/validar-varios-lista) y sin ninguno marcado
-     * no se puede.
+     * no se puede. En el primer paso de esa tabla (la pregunta "¿Encontró
+     * todo?") el botón no se ve: valida el "Sí, está todo" de la pregunta.
      */
     public static function modal(Action $action): Action
     {
@@ -91,7 +92,10 @@ final class ValidarVariosAction
                 ->label(new HtmlString('<span x-data x-text="$store.validarPedidos?.boton ?? \'Validar\'">Validar</span>'))
                 ->color('success')
                 ->icon(Heroicon::OutlinedCheck)
-                ->extraAttributes(['x-bind:disabled' => "(typeof isProcessing !== 'undefined' && isProcessing) || (\$store.validarPedidos?.vacio ?? false)"]))
+                ->extraAttributes([
+                    'x-bind:disabled' => "(typeof isProcessing !== 'undefined' && isProcessing) || (\$store.validarPedidos?.vacio ?? false)",
+                    'x-show'          => "(\$store.validarPedidos?.paso ?? 'encontre') !== 'pregunta'",
+                ]))
             ->fillForm([self::SI_NO_ALCANZA => self::LO_QUE_HAY, self::CAMBIOS => []]);
     }
 
@@ -284,7 +288,7 @@ final class ValidarVariosAction
         $pedidos = Pedido::query()
             ->whereKey($ids)
             ->where('estado', EstadoPedido::Pendiente)
-            ->with(['cliente', 'vendedor', 'items.producto', 'items.presentacion.unidadMedida'])
+            ->with(['bodega', 'cliente', 'vendedor', 'items.producto', 'items.presentacion.unidadMedida'])
             ->orderBy('fecha')
             ->orderBy('id')
             ->get();
@@ -300,16 +304,18 @@ final class ValidarVariosAction
             $detalle = self::detalle($pedido, $hay[$pedido->bodega_id] ?? null, $sinLimite[$pedido->bodega_id] ?? []);
 
             $lista[] = [
-                'id'        => $pedido->id,
-                'numero'    => $numero,
-                'cliente'   => $cliente,
-                'vendedor'  => $vendedor,
-                'productos' => count($detalle['lineas']),
-                'total'     => round($pedido->total, 2),
-                'fecha'     => $variosDias ? $pedido->fecha->format('d/m/Y') : null,
-                'buscar'    => Str::lower(Str::ascii("{$numero} {$cliente} {$vendedor}")),
-                'lineas'    => $detalle['lineas'],
-                'regalos'   => $detalle['regalos'],
+                'id'           => $pedido->id,
+                'numero'       => $numero,
+                'cliente'      => $cliente,
+                'vendedor'     => $vendedor,
+                'bodega'       => $pedido->bodega_id,
+                'nombreBodega' => $pedido->bodega->nombre,
+                'productos'    => count($detalle['lineas']),
+                'total'        => round($pedido->total, 2),
+                'fecha'        => $variosDias ? $pedido->fecha->format('d/m/Y') : null,
+                'buscar'       => Str::lower(Str::ascii("{$numero} {$cliente} {$vendedor}")),
+                'lineas'       => $detalle['lineas'],
+                'regalos'      => $detalle['regalos'],
             ];
         }
 
@@ -338,12 +344,14 @@ final class ValidarVariosAction
      * UN"); nada si la bodega o el producto son de stock infinito. Los
      * regalos van aparte. $hay es lo que hay en la bodega del pedido
      * ([presentación => cuántas]; null si es de stock infinito) y $sinLimite
-     * los productos que en esa bodega se venden sin límite.
+     * los productos que en esa bodega se venden sin límite. Cada medida trae
+     * también cómo se dice ("caja de 48" / "cajas de 48") y cuántas hay de
+     * ella (null sin límite), para el "¿Cuánto encontró?" del modal.
      *
      * @param array<int, int>|null $hay
      * @param list<int> $sinLimite
      *
-     * @return array{lineas: list<array{id: int, producto: string, hay: string|null, infinito: bool, medidas: list<array{id: int, sigla: string, codigo: string, pide: int, unitario: float}>}>, regalos: list<string>}
+     * @return array{lineas: list<array{id: int, producto: string, codigo: string, hay: string|null, infinito: bool, medidas: list<array{id: int, sigla: string, codigo: string, una: string, varias: string, pide: int, unitario: float, hay: int|null}>}>, regalos: list<string>}
      */
     public static function detalle(Pedido $pedido, ?array $hay, array $sinLimite = []): array
     {
@@ -357,13 +365,13 @@ final class ValidarVariosAction
                 continue;
             }
 
-            $porProducto[$item->producto_id] ??= ['producto' => $item->producto->descripcion, 'items' => []];
+            $porProducto[$item->producto_id] ??= ['producto' => $item->producto->descripcion, 'codigo' => $item->producto->codigo, 'items' => []];
             $porProducto[$item->producto_id]['items'][] = $item;
         }
 
         $lineas = [];
 
-        foreach ($porProducto as $productoId => ['producto' => $descripcion, 'items' => $items]) {
+        foreach ($porProducto as $productoId => ['producto' => $descripcion, 'codigo' => $codigo, 'items' => $items]) {
             usort($items, fn (PedidoItem $a, PedidoItem $b): int => [$b->contenido, $a->id] <=> [$a->contenido, $b->id]);
             $infinito = in_array($productoId, $sinLimite, true);
             $medidas = [];
@@ -377,8 +385,11 @@ final class ValidarVariosAction
                     'id'       => $item->id,
                     'sigla'    => $sigla,
                     'codigo'   => $item->presentacion->unidadMedida->codigo,
+                    'una'      => $item->presentacion->palabra(1),
+                    'varias'   => $item->presentacion->palabra(2),
                     'pide'     => $pide,
                     'unitario' => $pide > 0 ? round($item->total / $pide, 4) : 0.0,
+                    'hay'      => $hay === null || $infinito ? null : ($hay[$item->presentacion_id] ?? 0),
                 ];
 
                 if ($hay !== null) {
@@ -389,6 +400,7 @@ final class ValidarVariosAction
             $lineas[] = [
                 'id'       => $productoId,
                 'producto' => $descripcion,
+                'codigo'   => $codigo,
                 'hay'      => $hay === null || $infinito ? null : implode(' · ', $enBodega),
                 'infinito' => $infinito,
                 'medidas'  => $medidas,

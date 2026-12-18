@@ -100,7 +100,7 @@ test('los pendientes se ven por manifiesto y "Validar los N" valida todos los de
         ->assertSee('Validar los 2')
         ->assertActionVisible('validarTodos')
         ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee(['Validar pedidos · '.$uno->manifiesto?->codigo, 'Marque los pedidos que ya están alistados', '2 de 2'])
+        ->assertMountedActionModalSee(['Validar pedidos · '.$uno->manifiesto?->codigo, '¿Encontró en la bodega todo lo de estos pedidos?', 'Sí, está todo', 'Validar los 2 pedidos · '])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified('2 pedidos validados: quedan por imprimir');
@@ -272,7 +272,7 @@ test('en el detalle de un pedido se cambia lo que sale: con menos va en los que 
     // De la línea de UN del segundo sale 1 de 3; la de CJ12, completa.
     Livewire::test(ListPedidos::class)
         ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee(['Toque un pedido', 'Van con cambios'])
+        ->assertMountedActionModalSee(['Toque uno', 'No, falta algo'])
         ->setActionData([ValidarVariosAction::CAMBIOS => [$dos->id => [$lineaUn->id => 1]]])
         ->callMountedAction()
         ->assertHasNoActionErrors()
@@ -304,6 +304,32 @@ test('en el detalle de un pedido se cambia lo que sale: con menos va en los que 
     // Lo que llega del modal: lo que no se entiende se salta.
     expect(ValidarVariosAction::cambios([ValidarVariosAction::CAMBIOS => ['x' => [1 => 1], 7 => 'no', 8 => [9 => '2', 'y' => 1, 10 => -1]]]))
         ->toBe([8 => [9 => 2]]);
+});
+
+test('lo que se anota en "¿Cuánto encontró?" llega como cambios: completo a los primeros, lo que queda al siguiente y nada al último', function (): void {
+    // Piden 1 + 2 + 1 = 4 CJ12 y se encontraron 2: el primero completo, el segundo 1 de 2 y el tercero nada.
+    $primero = pendienteParaValidar($this, [[$this->cj12->id, 1], [$this->un->id, 2]], today()->toDateString());
+    $segundo = pendienteParaValidar($this, [[$this->cj12->id, 2]], today()->toDateString());
+    $tercero = pendienteParaValidar($this, [[$this->cj12->id, 1]], today()->toDateString());
+    $deSegundo = $segundo->items()->sole();
+    $deTercero = $tercero->items()->sole();
+
+    $this->actingAs($this->encargado);
+
+    // Lo que escribe la tabla del modal al bajar a 2 lo encontrado (el primero no cambia: no va).
+    Livewire::test(ListPedidos::class)
+        ->mountAction('validarManifiesto', ['manifiesto' => $primero->manifiesto_id])
+        ->assertMountedActionModalSee(['¿Cuánto encontró?', 'Buscar el producto por nombre o código'])
+        ->setActionData([ValidarVariosAction::CAMBIOS => [$segundo->id => [$deSegundo->id => 1], $tercero->id => [$deTercero->id => 0]]])
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    expect([$primero->fresh()?->estado, $segundo->fresh()?->estado, $tercero->fresh()?->estado])
+        ->toBe([EstadoPedido::PorImprimir, EstadoPedido::PorImprimir, EstadoPedido::Pendiente])
+        ->and(despachadoDe($primero))->toBe([1, 2])
+        ->and(despachadoDe($segundo))->toBe([1])
+        ->and(despachadoDe($tercero))->toBe([null])
+        ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(1);
 });
 
 test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca se queda pendiente', function (): void {
@@ -354,9 +380,15 @@ test('el detalle va un renglón por producto: la caja y las sueltas juntas, de l
         ->and($jabon['hay'])->toBe('3 CJ12 · 12 UN')
         ->and($jabon['infinito'])->toBeFalse()
         ->and(array_map(fn (array $medida): array => [$medida['sigla'], $medida['codigo'], $medida['pide']], $jabon['medidas']))
-        ->toBe([['CJ12', 'CJ', 1], ['UN', 'UN', 3]]);
+        ->toBe([['CJ12', 'CJ', 1], ['UN', 'UN', 3]])
+        // Para el "¿Cuánto encontró?": cómo se dice cada medida y cuántas hay de ella.
+        ->and($jabon['codigo'])->toBe($this->jabon->codigo)
+        ->and(array_map(fn (array $medida): array => [$medida['una'], $medida['hay']], $jabon['medidas']))
+        ->toBe([[$this->cj12->palabra(1), 3], [$this->un->palabra(1), 12]])
+        ->and($jabon['medidas'][0]['varias'])->toBe($this->cj12->palabra(2));
 
     // Bodega de stock infinito: no dice cuánto hay. Producto sin límite en la bodega: tampoco, y dice que es de stock infinito.
     expect(ValidarVariosAction::detalle($pedido, null)['lineas'][0]['hay'])->toBeNull()
+        ->and(ValidarVariosAction::detalle($pedido, null)['lineas'][0]['medidas'][0]['hay'])->toBeNull()
         ->and(ValidarVariosAction::detalle($pedido, [], [$this->jabon->id])['lineas'][0])->toMatchArray(['hay' => null, 'infinito' => true]);
 });
