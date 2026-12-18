@@ -78,8 +78,7 @@ final class ValidarVariosAction
      * el schema (schema()) y la acción (ejecutar()). El botón Validar, en
      * verde, dice cuántos van y por cuánto (lo cuenta la tabla de los
      * pedidos, filament/pedidos/validar-varios-lista) y sin ninguno marcado
-     * no se puede. En el primer paso de esa tabla (la pregunta "¿Encontró
-     * todo?") el botón no se ve: valida el "Sí, está todo" de la pregunta.
+     * no se puede.
      */
     public static function modal(Action $action): Action
     {
@@ -92,10 +91,7 @@ final class ValidarVariosAction
                 ->label(new HtmlString('<span x-data x-text="$store.validarPedidos?.boton ?? \'Validar\'">Validar</span>'))
                 ->color('success')
                 ->icon(Heroicon::OutlinedCheck)
-                ->extraAttributes([
-                    'x-bind:disabled' => "(typeof isProcessing !== 'undefined' && isProcessing) || (\$store.validarPedidos?.vacio ?? false)",
-                    'x-show'          => "(\$store.validarPedidos?.paso ?? 'encontre') !== 'pregunta'",
-                ]))
+                ->extraAttributes(['x-bind:disabled' => "(typeof isProcessing !== 'undefined' && isProcessing) || (\$store.validarPedidos?.vacio ?? false)"]))
             ->fillForm([self::SI_NO_ALCANZA => self::LO_QUE_HAY, self::CAMBIOS => []]);
     }
 
@@ -346,7 +342,7 @@ final class ValidarVariosAction
      * ([presentación => cuántas]; null si es de stock infinito) y $sinLimite
      * los productos que en esa bodega se venden sin límite. Cada medida trae
      * también cómo se dice ("caja de 48" / "cajas de 48") y cuántas hay de
-     * ella (null sin límite), para el "¿Cuánto encontró?" del modal.
+     * ella (null sin límite), para la vista Productos del modal.
      *
      * @param array<int, int>|null $hay
      * @param list<int> $sinLimite

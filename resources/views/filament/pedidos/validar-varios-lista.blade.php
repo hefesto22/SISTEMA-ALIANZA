@@ -2,22 +2,19 @@
     La tabla de pedidos del modal de validar varios (Validar del cuadro del
     manifiesto, Validar todos y Validar seleccionados;
     App\Filament\Resources\Pedidos\Actions\ValidarVariosAction::campoPedidos).
-    Va en dos pasos (desde el 18/12/2026):
-      1. La pregunta "¿Encontró en la bodega todo lo de estos pedidos?" con dos
-         botones grandes: "Sí, está todo" valida los marcados tal como están
-         (el botón Validar del pie del modal no se ve en este paso) y "No,
-         falta algo" pasa al paso 2. Debajo, la tabla de los pedidos.
-      2. "¿Cuánto encontró?": un renglón por producto y medida de los pedidos
-         marcados (y por bodega, si van de varias), con lo que pidieron entre
-         todos y un − / + que dice cuánto se encontró. Al bajarlo, el sistema
-         reparte lo que hay del más viejo al más nuevo (el orden en que se
-         validan): completo a los primeros, lo que quede al siguiente y nada a
-         los últimos; debajo del producto lo dice en palabras ("CONVEMAR:
-         completo…", "… lleva 1 de 2…", "A … no le sale…"). Eso se escribe en
-         "cambios" como si se hubiera bajado a mano en el detalle; el pedido
-         al que no le sale nada queda pendiente al validar. Volver regresa a
-         la pregunta sin perder lo anotado; ahí se puede validar así,
-         cambiarlo o quitarlo.
+    Arriba, dos vistas (desde el 18/12/2026; de entrada, Productos):
+      - Productos: lo que llevan los pedidos marcados, sumado; un renglón por
+        producto y medida (y por bodega, si van de varias), con lo que
+        pidieron entre todos y "Hay" (− / +, de entrada lo que pidieron). Si
+        de algo no hay todo, se baja el número y el sistema lo reparte del más
+        viejo al más nuevo (el orden en que se validan): completo a los
+        primeros, lo que quede al siguiente y nada a los últimos; debajo del
+        producto lo dice en palabras ("CONVEMAR: completo…", "… lleva 1 de
+        2…", "A … no le sale…"). Eso se escribe en "cambios" como si se
+        hubiera bajado a mano en el detalle; el pedido al que no le sale nada
+        queda pendiente al validar.
+      - Pedidos: la tabla de los pedidos (abajo).
+    Debajo, cuántos productos faltan y qué pasa con los pedidos.
     La tabla:
       - un buscador (número, cliente o vendedor) y Marcar todos / Quitar todos
         (de los que se ven con la búsqueda);
@@ -76,24 +73,17 @@
         .vv-texto strong { color: var(--gray-950); font-weight: 600; }
         .dark .vv-texto strong { color: #fff; }
         .vv-paso { display: grid; gap: 1rem; min-width: 0; }
-        .vv-pregunta { display: grid; gap: 0.9rem; padding: 1.1rem; border-radius: 0.75rem; border: 1px solid var(--vv-borde); background: var(--vv-fondo); }
-        .vv-pregunta h3, .vv-encabezado h3 { margin: 0; font-size: 1.05rem; font-weight: 700; line-height: 1.35; color: var(--gray-950); }
-        .dark .vv-pregunta h3, .dark .vv-encabezado h3 { color: #fff; }
-        .vv-pregunta p, .vv-encabezado p { margin: 0.2rem 0 0; font-size: 0.875rem; line-height: 1.5; color: var(--gray-600); }
-        .dark .vv-pregunta p, .dark .vv-encabezado p { color: var(--gray-300); }
-        .vv-opciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
-        .vv-opcion { display: flex; align-items: center; gap: 0.85rem; min-height: 4.25rem; padding: 0.85rem 1rem; border-radius: 0.7rem; border: 1px solid transparent; font: inherit; text-align: left; cursor: pointer; transition: filter 0.15s, box-shadow 0.15s; }
-        .vv-opcion:disabled { opacity: 0.5; cursor: not-allowed; }
-        .vv-opcion:not(:disabled):hover { filter: brightness(1.05); box-shadow: 0 1px 4px rgb(0 0 0 / 0.14); }
-        .vv-opcion .fi-icon { flex: none; width: 1.75rem; height: 1.75rem; }
-        .vv-opcion > span { display: grid; gap: 0.1rem; min-width: 0; }
-        .vv-opcion strong { font-size: 1rem; font-weight: 700; }
-        .vv-opcion small { font-size: 0.8rem; font-variant-numeric: tabular-nums; opacity: 0.92; }
-        .vv-opcion.si { background: var(--success-600); color: #fff; }
-        .vv-opcion.no { background: color-mix(in oklab, var(--warning-500) 12%, transparent); border-color: color-mix(in oklab, var(--warning-500) 45%, transparent); color: var(--warning-800); }
-        .dark .vv-opcion.no { color: var(--warning-200); }
+        .vv-vistas { justify-self: start; display: inline-flex; gap: 0.25rem; max-width: 100%; padding: 0.25rem; overflow-x: auto; border: 1px solid var(--vv-borde); border-radius: 0.65rem; background: var(--vv-fondo); }
+        .vv-vistas button { display: inline-flex; align-items: center; gap: 0.45rem; height: 2.4rem; padding: 0 0.9rem; border: 0; border-radius: 0.5rem; background: transparent; color: var(--gray-600); font: inherit; font-size: 0.875rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+        .dark .vv-vistas button { color: var(--gray-300); }
+        .vv-vistas button.activa { background: #fff; color: var(--primary-700); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+        .dark .vv-vistas button.activa { background: rgb(255 255 255 / 0.1); color: var(--primary-300); }
+        .vv-cuenta { padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--vv-linea); color: var(--vv-tenue); font-size: 0.72rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .vv-cuenta.falta { background: color-mix(in oklab, var(--warning-500) 15%, transparent); color: var(--warning-700); }
+        .dark .vv-cuenta.falta { color: var(--warning-300); }
+        .vv-cuenta.cambios { background: color-mix(in oklab, var(--info-500) 15%, transparent); color: var(--info-700); }
+        .dark .vv-cuenta.cambios { color: var(--info-300); }
         .vv-quitar { justify-self: start; padding: 0; border: 0; background: none; font: inherit; font-size: 0.8rem; color: var(--vv-tenue); text-decoration: underline; cursor: pointer; }
-        .vv-encabezado { display: flex; gap: 0.75rem; align-items: flex-start; justify-content: space-between; }
         .vv-productos { max-height: 32rem; overflow-y: auto; border: 1px solid var(--vv-borde); border-radius: 0.65rem; }
         .vv-prod { padding: 0.8rem 1rem; border-bottom: 1px solid var(--vv-linea); }
         .vv-prod.corto { background: color-mix(in oklab, var(--warning-500) 7%, transparent); }
@@ -203,7 +193,6 @@
         .vv-pie span { color: var(--vv-tenue); }
         .vv-pie strong { font-weight: 600; font-variant-numeric: tabular-nums; }
         @media (max-width: 640px) {
-            .vv-opciones { grid-template-columns: minmax(0, 1fr); }
             .vv-prod { padding-inline: 0.75rem; }
             .vv-encontre-caja { width: 100%; justify-content: flex-end; }
             .vv-fila { padding-left: 0.75rem; }
@@ -226,9 +215,9 @@
             abierto: null,
             buscar: '',
             pedidos: @js($paraAlpine),
-            // Paso 1: la pregunta y la tabla. Paso 2 ('encontre'): cuánto encontró de cada producto.
-            paso: 'pregunta',
-            // Lo que se anotó en el paso 2: [bodega|producto|medida => cuántas encontró]; lo completo no va.
+            // Lo que se ve arriba: 'productos' (lo sumado, con cuánto hay) o 'pedidos' (la tabla).
+            vista: 'productos',
+            // Lo que se bajó en Productos: [bodega|producto|medida => cuántas hay]; lo completo no va.
             encontre: {},
             buscarProducto: '',
             normal(texto) {
@@ -372,27 +361,6 @@
                 const n = this.elegidos.length
 
                 return n + (n === 1 ? ' pedido · ' : ' pedidos · ') + this.elegidos.reduce((s, p) => s + p.lineas.length, 0) + ' productos · ' + this.lempiras(this.suma)
-            },
-            get validarLos() {
-                const n = this.elegidos.length
-
-                if (n === 0) {
-                    return 'Marque al menos un pedido'
-                }
-
-                return (n === 1 ? 'Validar el pedido · ' : 'Validar los ' + n + ' pedidos · ') + this.lempiras(this.suma)
-            },
-            irA(paso, el) {
-                this.paso = paso
-                this.$nextTick(() => el?.closest('.vv')?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
-            },
-            // Valida desde la pregunta (el botón del pie del modal no se ve ahí). Está todo: se quita lo anotado.
-            validar(estaTodo, el) {
-                if (estaTodo) {
-                    this.quitarAnotado()
-                }
-
-                this.$nextTick(() => el.closest('form')?.requestSubmit())
             },
             como(n, x) {
                 return n + ' ' + (n === 1 ? x.una : x.varias)
@@ -587,63 +555,26 @@
                 return (n === 1 ? 'Validar 1 pedido · ' : 'Validar ' + n + ' pedidos · ') + this.lempiras(this.suma)
             },
         }"
-        x-init="Alpine.store('validarPedidos') ?? Alpine.store('validarPedidos', { boton: 'Validar', vacio: false, paso: 'pregunta' }); $watch('marcados', () => repartir(Object.keys(encontre)))"
-        x-effect="const s = Alpine.store('validarPedidos'); if (s) { s.boton = boton; s.vacio = elegidos.length === 0; s.paso = paso }"
+        x-init="Alpine.store('validarPedidos') ?? Alpine.store('validarPedidos', { boton: 'Validar', vacio: false }); $watch('marcados', () => repartir(Object.keys(encontre)))"
+        x-effect="const s = Alpine.store('validarPedidos'); if (s) { s.boton = boton; s.vacio = elegidos.length === 0 }"
     >
-        {{-- Paso 1: la pregunta; debajo, la tabla de los pedidos. --}}
-        <div class="vv-paso" x-show="paso === 'pregunta'">
-            <div class="vv-pregunta" x-show="! anotado">
-                <div>
-                    <h3>¿Encontró en la bodega todo lo de estos pedidos?</h3>
-                    <p>Si falta algo, el sistema se lo quita a los últimos que pidieron.</p>
-                </div>
+        <div class="vv-vistas" role="tablist" aria-label="Ver los productos o los pedidos">
+            <button type="button" role="tab" class="activa" x-bind:class="{ 'activa': vista === 'productos' }" x-bind:aria-selected="vista === 'productos'" x-on:click="vista = 'productos'">
+                {{ svg('heroicon-m-cube', 'fi-icon fi-size-sm') }}
+                <span>Productos</span>
+                <span class="vv-cuenta" x-text="productos.length"></span>
+                <span class="vv-cuenta falta" x-cloak x-show="faltantes.length > 0" x-text="faltantes.length === 1 ? 'falta 1' : 'faltan ' + faltantes.length"></span>
+            </button>
+            <button type="button" role="tab" x-bind:class="{ 'activa': vista === 'pedidos' }" x-bind:aria-selected="vista === 'pedidos'" x-on:click="vista = 'pedidos'">
+                {{ svg('heroicon-m-document-text', 'fi-icon fi-size-sm') }}
+                <span>Pedidos</span>
+                <span class="vv-cuenta" x-text="elegidos.length + ' de ' + pedidos.length">{{ $cuantos }} de {{ count($pedidos) }}</span>
+                <span class="vv-cuenta cambios" x-cloak x-show="cuantosConCambios > 0" x-text="cuantosConCambios === 1 ? '1 con cambios' : cuantosConCambios + ' con cambios'"></span>
+            </button>
+        </div>
 
-                <div class="vv-opciones">
-                    <button type="button" class="vv-opcion si" x-bind:disabled="elegidos.length === 0" x-on:click="validar(true, $el)">
-                        {{ svg('heroicon-o-check-circle', 'fi-icon') }}
-                        <span>
-                            <strong>Sí, está todo</strong>
-                            <small x-text="validarLos">{{ $cuantos === 1 ? 'Validar el pedido' : 'Validar los '.$cuantos.' pedidos' }} · {{ lempiras($suma) }}</small>
-                        </span>
-                    </button>
-
-                    <button type="button" class="vv-opcion no" x-bind:disabled="elegidos.length === 0" x-on:click="irA('encontre', $el)">
-                        {{ svg('heroicon-o-exclamation-triangle', 'fi-icon') }}
-                        <span>
-                            <strong>No, falta algo</strong>
-                            <small>Anotar lo que encontró</small>
-                        </span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="vv-pregunta" x-cloak x-show="anotado">
-                <div>
-                    <h3>Anotó lo que no encontró completo</h3>
-                    <p x-text="resumenFalta"></p>
-                </div>
-
-                <div class="vv-opciones">
-                    <button type="button" class="vv-opcion si" x-bind:disabled="elegidos.length === 0" x-on:click="validar(false, $el)">
-                        {{ svg('heroicon-o-check-circle', 'fi-icon') }}
-                        <span>
-                            <strong>Validar así</strong>
-                            <small x-text="validarLos"></small>
-                        </span>
-                    </button>
-
-                    <button type="button" class="vv-opcion no" x-on:click="irA('encontre', $el)">
-                        {{ svg('heroicon-o-pencil-square', 'fi-icon') }}
-                        <span>
-                            <strong>Cambiar lo que encontró</strong>
-                            <small>Ver los productos otra vez</small>
-                        </span>
-                    </button>
-                </div>
-
-                <button type="button" class="vv-quitar" x-on:click="quitarAnotado()">Sí estaba todo: quitar lo que anoté</button>
-            </div>
-
+        {{-- Pedidos: la tabla, del más viejo al más nuevo. --}}
+        <div class="vv-paso" x-cloak x-show="vista === 'pedidos'">
             <p class="vv-texto">
                 Estos son los pedidos, del más viejo al más nuevo. <strong>Toque uno</strong> para ver lo que lleva o cambiar una cantidad (menos si no lo encontró, más si el cliente pidió más). Al que le quite la marca no se valida: queda en <strong>Pendiente</strong>.
             </p>
@@ -839,18 +770,11 @@
             </div>
         </div>
 
-        {{-- Paso 2: cuánto encontró de cada producto; el sistema reparte del más viejo al más nuevo. --}}
-        <div class="vv-paso" x-cloak x-show="paso === 'encontre'">
-            <div class="vv-encabezado">
-                <div>
-                    <h3>¿Cuánto encontró?</h3>
-                    <p>Baje el número solo en lo que no encontró completo. Lo demás déjelo como está.</p>
-                </div>
-
-                <x-filament::button type="button" color="gray" outlined icon="heroicon-m-arrow-left" x-on:click="irA('pregunta', $el)">
-                    Volver
-                </x-filament::button>
-            </div>
+        {{-- Productos: lo que llevan los marcados, sumado; lo que no hay se les quita a los últimos que pidieron. --}}
+        <div class="vv-paso" x-show="vista === 'productos'">
+            <p class="vv-texto">
+                Lo que llevan los pedidos marcados, sumado. Si de algo no hay todo, <strong>baje el número en Hay</strong>: se les quita a los últimos que pidieron. Lo demás déjelo como está.
+            </p>
 
             <div class="fi-input-wrp">
                 <div class="fi-input-wrp-prefix fi-input-wrp-prefix-has-content fi-inline">
@@ -878,14 +802,14 @@
                             <div class="vv-prod-info">
                                 <b x-text="x.producto"></b>
                                 <small>
-                                    <span x-text="'Pidieron ' + como(x.pidieron, x)"></span><span x-show="x.hay !== null" x-text="' · en el sistema hay ' + x.hay"></span><span x-show="variasBodegas" x-text="' · ' + x.bodega"></span>
+                                    <span x-text="'Pidieron ' + como(x.pidieron, x)"></span><span x-show="x.hay !== null" x-text="' · en el sistema: ' + como(x.hay, x)"></span><span x-show="variasBodegas" x-text="' · ' + x.bodega"></span>
                                 </small>
                             </div>
 
                             <div class="vv-encontre-caja">
-                                <span class="vv-etiqueta">Encontré</span>
+                                <span class="vv-etiqueta">Hay</span>
                                 <span class="vv-contador grande">
-                                    <button type="button" x-on:click="ponerEncontre(x, encontro(x) - 1)" x-bind:disabled="encontro(x) === 0" x-bind:aria-label="'Encontré uno menos de ' + x.producto">−</button>
+                                    <button type="button" x-on:click="ponerEncontre(x, encontro(x) - 1)" x-bind:disabled="encontro(x) === 0" x-bind:aria-label="'Uno menos de ' + x.producto">−</button>
                                     <input
                                         type="number"
                                         inputmode="numeric"
@@ -895,9 +819,9 @@
                                         x-on:change="ponerEncontre(x, $event.target.value); $event.target.value = encontro(x)"
                                         x-on:keydown.enter.prevent="$event.target.blur()"
                                         x-on:focus="$event.target.select()"
-                                        x-bind:aria-label="'Cuántas ' + x.sigla + ' de ' + x.producto + ' encontró'"
+                                        x-bind:aria-label="'Cuántas ' + x.sigla + ' de ' + x.producto + ' hay'"
                                     />
-                                    <button type="button" x-on:click="ponerEncontre(x, encontro(x) + 1)" x-bind:disabled="encontro(x) >= x.pidieron" x-bind:aria-label="'Encontré uno más de ' + x.producto">+</button>
+                                    <button type="button" x-on:click="ponerEncontre(x, encontro(x) + 1)" x-bind:disabled="encontro(x) >= x.pidieron" x-bind:aria-label="'Uno más de ' + x.producto">+</button>
                                 </span>
                                 <span class="vv-medida" x-bind:class="'vv-m-' + x.color" x-text="x.sigla"></span>
                             </div>
@@ -916,10 +840,12 @@
                 <p class="vv-nada" x-show="productosQueSeVen.length === 0">Ningún producto coincide con la búsqueda.</p>
             </div>
 
-            <div class="vv-resumen" x-bind:class="{ 'falta': faltantes.length > 0 }">
-                <strong x-text="resumenFalta"></strong>
-                <span x-show="faltantes.length > 0"> Si está bien, toque Validar abajo.</span>
-            </div>
+            <button type="button" class="vv-quitar" x-cloak x-show="anotado" x-on:click="quitarAnotado()">Poner todo como lo pidieron</button>
+        </div>
+
+        <div class="vv-resumen" x-show="vista === 'productos' || faltantes.length > 0" x-bind:class="{ 'falta': faltantes.length > 0 }">
+            <strong x-text="resumenFalta">Todo completo: los pedidos salen como los pidieron.</strong>
+            <span x-cloak x-show="faltantes.length > 0 && vista === 'pedidos'"> Los que van con menos dicen «Con cambios».</span>
         </div>
     </div>
 </x-dynamic-component>

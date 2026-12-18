@@ -100,7 +100,7 @@ test('los pendientes se ven por manifiesto y "Validar los N" valida todos los de
         ->assertSee('Validar los 2')
         ->assertActionVisible('validarTodos')
         ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee(['Validar pedidos · '.$uno->manifiesto?->codigo, '¿Encontró en la bodega todo lo de estos pedidos?', 'Sí, está todo', 'Validar los 2 pedidos · '])
+        ->assertMountedActionModalSee(['Validar pedidos · '.$uno->manifiesto?->codigo, 'Si de algo no hay todo', '2 de 2', '2 pedidos · 2 productos'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified('2 pedidos validados: quedan por imprimir');
@@ -272,7 +272,7 @@ test('en el detalle de un pedido se cambia lo que sale: con menos va en los que 
     // De la línea de UN del segundo sale 1 de 3; la de CJ12, completa.
     Livewire::test(ListPedidos::class)
         ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee(['Toque uno', 'No, falta algo'])
+        ->assertMountedActionModalSee(['Toque uno', 'Buscar el producto por nombre o código'])
         ->setActionData([ValidarVariosAction::CAMBIOS => [$dos->id => [$lineaUn->id => 1]]])
         ->callMountedAction()
         ->assertHasNoActionErrors()
@@ -306,8 +306,8 @@ test('en el detalle de un pedido se cambia lo que sale: con menos va en los que 
         ->toBe([8 => [9 => 2]]);
 });
 
-test('lo que se anota en "¿Cuánto encontró?" llega como cambios: completo a los primeros, lo que queda al siguiente y nada al último', function (): void {
-    // Piden 1 + 2 + 1 = 4 CJ12 y se encontraron 2: el primero completo, el segundo 1 de 2 y el tercero nada.
+test('lo que se baja en Productos (cuánto hay) llega como cambios: completo a los primeros, lo que queda al siguiente y nada al último', function (): void {
+    // Piden 1 + 2 + 1 = 4 CJ12 y solo hay 2: el primero completo, el segundo 1 de 2 y el tercero nada.
     $primero = pendienteParaValidar($this, [[$this->cj12->id, 1], [$this->un->id, 2]], today()->toDateString());
     $segundo = pendienteParaValidar($this, [[$this->cj12->id, 2]], today()->toDateString());
     $tercero = pendienteParaValidar($this, [[$this->cj12->id, 1]], today()->toDateString());
@@ -316,10 +316,10 @@ test('lo que se anota en "¿Cuánto encontró?" llega como cambios: completo a l
 
     $this->actingAs($this->encargado);
 
-    // Lo que escribe la tabla del modal al bajar a 2 lo encontrado (el primero no cambia: no va).
+    // Lo que escribe la vista Productos del modal al bajar a 2 lo que hay (el primero no cambia: no va).
     Livewire::test(ListPedidos::class)
         ->mountAction('validarManifiesto', ['manifiesto' => $primero->manifiesto_id])
-        ->assertMountedActionModalSee(['¿Cuánto encontró?', 'Buscar el producto por nombre o código'])
+        ->assertMountedActionModalSee(['Si de algo no hay todo', 'baje el número en Hay'])
         ->setActionData([ValidarVariosAction::CAMBIOS => [$segundo->id => [$deSegundo->id => 1], $tercero->id => [$deTercero->id => 0]]])
         ->callMountedAction()
         ->assertHasNoActionErrors();
@@ -342,10 +342,10 @@ test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca 
     // De entrada van los 3; se quita el segundo.
     Livewire::test(ListPedidos::class)
         ->mountAction('validarManifiesto', ['manifiesto' => $uno->manifiesto_id])
-        ->assertMountedActionModalSee([(string) $uno->numero, (string) $dos->numero, (string) $tres->numero, 'Validar los 3 pedidos · ', 'Marcar todos', 'Quitar todos'])
+        ->assertMountedActionModalSee([(string) $uno->numero, (string) $dos->numero, (string) $tres->numero, '3 de 3', '3 pedidos · 3 productos', 'Marcar todos', 'Quitar todos'])
         ->setActionData([ValidarVariosAction::PEDIDOS => [$uno->id, $tres->id]])
         // El jabón en caja y en sueltas es un solo producto.
-        ->assertMountedActionModalSee(['Validar los 2 pedidos · ', '2 pedidos · 2 productos'])
+        ->assertMountedActionModalSee(['2 de 3', '2 pedidos · 2 productos'])
         ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified('2 pedidos validados: quedan por imprimir');
@@ -381,7 +381,7 @@ test('el detalle va un renglón por producto: la caja y las sueltas juntas, de l
         ->and($jabon['infinito'])->toBeFalse()
         ->and(array_map(fn (array $medida): array => [$medida['sigla'], $medida['codigo'], $medida['pide']], $jabon['medidas']))
         ->toBe([['CJ12', 'CJ', 1], ['UN', 'UN', 3]])
-        // Para el "¿Cuánto encontró?": cómo se dice cada medida y cuántas hay de ella.
+        // Para la vista Productos del modal: cómo se dice cada medida y cuántas hay de ella.
         ->and($jabon['codigo'])->toBe($this->jabon->codigo)
         ->and(array_map(fn (array $medida): array => [$medida['una'], $medida['hay']], $jabon['medidas']))
         ->toBe([[$this->cj12->palabra(1), 3], [$this->un->palabra(1), 12]])
