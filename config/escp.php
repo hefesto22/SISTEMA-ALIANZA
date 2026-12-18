@@ -15,7 +15,9 @@ declare(strict_types=1);
 |
 | Papel: forma continua de 9 1/2 x 5 1/2 pulgadas (la parte que se
 | desprende es de 8.5 x 5.5). A 12 cpi y 8 lpi caben 96 columnas y 44
-| líneas: 4 de margen y 92 de texto.
+| líneas: 1 de margen y 92 de texto. Con 4 de margen la factura quedaba
+| pegada a la perforación de la derecha (prueba en la LX-350, 18/12/2026);
+| con 1 queda centrada.
 |
 | Mismas variables de entorno que Distribuidora Hozana.
 |
@@ -48,8 +50,8 @@ return [
     // Fuente residente (0 = Roman).
     'font' => (int) env('ESCP_FONT', 0),
 
-    // Margen izquierdo en columnas.
-    'left_margin' => (int) env('ESCP_LEFT_MARGIN', 4),
+    // Margen izquierdo en columnas (1 columna = 1/12 de pulgada a 12 cpi).
+    'left_margin' => (int) env('ESCP_LEFT_MARGIN', 1),
 
     // Parte del nombre de la impresora en Windows; si no la encuentra, la predeterminada.
     'printer_name_hint' => env('ESCP_PRINTER', 'LX-350'),

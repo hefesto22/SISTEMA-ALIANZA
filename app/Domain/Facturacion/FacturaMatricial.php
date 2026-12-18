@@ -156,7 +156,7 @@ final class FacturaMatricial
                 default     => '10pt',
             },
             'renglon' => config('escp.line_spacing', '8lpi') === '6lpi' ? '12pt' : '9pt',
-            'margen'  => max(0, (int) config('escp.left_margin', 4)),
+            'margen'  => max(0, (int) config('escp.left_margin', 1)),
         ];
     }
 
@@ -198,7 +198,7 @@ final class FacturaMatricial
         $s .= config('escp.line_spacing', '8lpi') === '6lpi' ? self::ESC.'2' : self::ESC.'0';
         $s .= self::ESC.'C'.chr(max(1, min(127, (int) config('escp.page_length_lines', 44))));
 
-        $margen = max(0, min(255, (int) config('escp.left_margin', 4)));
+        $margen = max(0, min(255, (int) config('escp.left_margin', 1)));
 
         if ($margen > 0) {
             $s .= self::ESC.'l'.chr($margen);
