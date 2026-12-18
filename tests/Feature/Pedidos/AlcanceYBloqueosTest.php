@@ -252,7 +252,7 @@ test('el encargado busca y agrega al validar un producto que no venía en el ped
         ->and($pedido->fresh()?->total)->toBe(437.0);
 });
 
-test('las preventas de hoy, bodega las ve hasta las 11:59 pm; las del vendedor que se factura el mismo día, desde que se guardan', function (): void {
+test('las preventas de hoy, bodega las ve hasta las 11:59 pm; las del vendedor que se factura el mismo día y las que levanta el encargado, de una vez', function (): void {
     config(['pedidos.bodega_ve_las_del_dia_desde' => '23:59']);
     $this->travelTo(today()->setTime(10, 0));
 
@@ -261,26 +261,29 @@ test('las preventas de hoy, bodega las ve hasta las 11:59 pm; las del vendedor q
 
     $deHoy = pedidoDeAlcance($this->bodega, $this->vendedor, $this->producto);
     $delMismoDia = pedidoDeAlcance($this->bodega, $humberto, $this->producto);
+    // Con fecha de ayer: el manifiesto de ayer, que bodega ya está despachando.
     $deAyer = pedidoDeAlcance($this->bodega, $this->vendedor, $this->producto);
-    $deAyer->forceFill(['created_at' => now()->subDay()])->saveQuietly();
+    $deAyer->forceFill(['fecha' => today()->subDay(), 'created_at' => now()->subDay()])->saveQuietly();
 
-    expect(Pedido::query()->visiblePara($this->encargado)->orderBy('id')->pluck('id')->all())->toBe([$delMismoDia->id, $deAyer->id])
+    // El encargado le levanta una al vendedor (se le olvidó): la ve aunque sea de hoy.
+    $this->actingAs($this->encargado);
+    $porElEncargado = pedidoDeAlcance($this->bodega, $this->vendedor, $this->producto);
+
+    expect(Pedido::query()->visiblePara($this->encargado)->orderBy('id')->pluck('id')->all())->toBe([$delMismoDia->id, $deAyer->id, $porElEncargado->id])
         ->and($deHoy->esVisiblePara($this->encargado))->toBeFalse()
+        ->and($porElEncargado->esVisiblePara($this->encargado))->toBeTrue()
         ->and($this->encargado->can('validar', $deHoy))->toBeFalse()
         ->and($this->encargado->can('validar', $delMismoDia))->toBeTrue()
-        ->and(Pedido::query()->visiblePara($this->vendedor)->pluck('id')->all())->toBe([$deHoy->id]);
-
-    $this->actingAs($this->encargado);
-
-    expect(PedidoResource::getNavigationBadge())->toBe('2');
+        ->and(PedidoResource::getNavigationBadge())->toBe('3')
+        ->and(Pedido::query()->visiblePara($this->vendedor)->orderBy('id')->pluck('id')->all())->toBe([$deHoy->id, $porElEncargado->id]);
 
     $admin = User::factory()->create();
     $admin->assignRole(Rol::Administrador->value);
 
-    expect(Pedido::query()->visiblePara($admin)->count())->toBe(3);
+    expect(Pedido::query()->visiblePara($admin)->count())->toBe(4);
 
     $this->travelTo(today()->setTime(23, 59));
 
-    expect(Pedido::query()->visiblePara($this->encargado)->count())->toBe(3)
+    expect(Pedido::query()->visiblePara($this->encargado)->count())->toBe(4)
         ->and($this->encargado->can('validar', $deHoy))->toBeTrue();
 });

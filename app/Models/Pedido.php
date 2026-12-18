@@ -346,10 +346,13 @@ class Pedido extends Model
      *    fecha del pedido: si le pone otra fecha, igual le sigue saliendo hoy.
      *  - Encargado de bodega: los de su bodega (la del pedido, que es la del
      *    vendedor cuando lo levantó). Si después mueven al vendedor a otra
-     *    bodega, su historial no se va con él. Las preventas que se levantaron
-     *    HOY no le salen hasta la hora de config pedidos.bodega_ve_las_del_dia_desde
-     *    (11:59 pm), salvo las del vendedor que se factura el mismo día
-     *    (Usuarios). 2026-12-18, pedido del cliente: lo de hoy se imprime mañana.
+     *    bodega, su historial no se va con él. Las preventas pendientes con
+     *    fecha de HOY (el manifiesto de hoy) no le salen hasta la hora de
+     *    config pedidos.bodega_ve_las_del_dia_desde (11:59 pm), salvo las del
+     *    vendedor que se factura el mismo día (Usuarios) y las que levantó él
+     *    mismo, aunque sean a nombre de otro. 2026-12-18, pedido del cliente:
+     *    lo de hoy se imprime mañana. La que bodega levanta con fecha de ayer
+     *    (se le olvidó al vendedor) va al manifiesto de ayer y se ve de una vez.
      *
      * @param Builder<Pedido> $query
      *
@@ -372,9 +375,10 @@ class Pedido extends Model
         // La misma regla que bodegaTodaviaNoLoVe, en SQL.
         return $query->where(fn (Builder $q): Builder => $q
             ->where('pedidos.estado', '!=', EstadoPedido::Pendiente)
-            ->orWhere('pedidos.created_at', '<', today())
+            ->orWhere('pedidos.fecha', '<', today())
             ->orWhere('pedidos.vendedor_id', $user->id)
-            ->orWhereIn('pedidos.vendedor_id', User::query()->withTrashed()->where('factura_el_mismo_dia', true)->select('id')));
+            ->orWhereIn('pedidos.vendedor_id', User::query()->withTrashed()->where('factura_el_mismo_dia', true)->select('id'))
+            ->orWhereIn('pedidos.id', Bitacora::query()->where('accion', AccionBitacora::Preventa)->where('user_id', $user->id)->whereNotNull('pedido_id')->select('pedido_id')));
     }
 
     /**
@@ -417,19 +421,20 @@ class Pedido extends Model
     }
 
     /**
-     * Bodega todavía no ve este pedido: una preventa pendiente que se levantó
-     * hoy, de un vendedor que no se factura el mismo día (Usuarios), antes de
-     * la hora de config pedidos.bodega_ve_las_del_dia_desde. Administración
-     * lo ve siempre.
+     * Bodega todavía no ve este pedido: una preventa pendiente con fecha de
+     * hoy, de un vendedor que no se factura el mismo día (Usuarios) y que no
+     * levantó este mismo usuario, antes de la hora de config
+     * pedidos.bodega_ve_las_del_dia_desde. Administración lo ve siempre.
      */
     public function bodegaTodaviaNoLoVe(User $user): bool
     {
         return ! $user->veTodasLasBodegas()
             && $this->estaPendiente()
-            && $this->created_at?->isToday() === true
+            && ! $this->fecha->lt(today())
             && $this->vendedor_id !== $user->id
             && self::bodegaEsperaLasDeHoy()
-            && ! $this->vendedor->factura_el_mismo_dia;
+            && ! $this->vendedor->factura_el_mismo_dia
+            && ! Bitacora::query()->where('pedido_id', $this->id)->where('accion', AccionBitacora::Preventa)->where('user_id', $user->id)->exists();
     }
 
     /**

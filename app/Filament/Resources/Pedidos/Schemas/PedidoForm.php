@@ -253,6 +253,7 @@ class PedidoForm
                                     $set('bodega_id', $bodega);
                                 }
                             })
+                            ->helperText($veTodo ? null : 'Escoja al vendedor de la preventa. Para vender usted en la bodega (sin comisión para nadie), escójase a sí mismo.')
                             ->visible(! $esVendedor),
                         Select::make('bodega_id')
                             ->label('Bodega que despacha')
@@ -264,7 +265,9 @@ class PedidoForm
                         DatePicker::make('fecha')
                             ->label('Fecha')
                             ->default(now())
+                            ->maxDate(now())
                             ->required()
+                            ->helperText($esVendedor ? null : '¿Se le olvidó a un vendedor? Con la fecha de ayer entra al manifiesto de ayer.')
                             // En el celular, en un solo renglón (filament/pedidos/estilos-movil).
                             ->extraFieldWrapperAttributes(['class' => 'pf-fila']),
                         Toggle::make('a_credito')
