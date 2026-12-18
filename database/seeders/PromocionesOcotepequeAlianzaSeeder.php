@@ -22,12 +22,12 @@ use Illuminate\Support\Facades\File;
  * alianza (pedido del cliente, 18/12/2026; capturas de su "Listado de
  * Promociones"): database/seeders/data/alianza/promociones-ocotepeque.json.
  *
- * Quedan como dos planes de EDT HONDURAS (diciembre y Gran Día de octubre),
- * cada línea solo para Ocotepeque (las otras bodegas en 0) y con el tope
- * del bono disponible de ese día. "cajas": N cajas de la presentación más
- * grande del producto; "compra": unidades; "regalo": el producto que se
- * regala (sin él, del mismo). La línea con un producto que no está en el
- * catálogo no se carga y lo dice.
+ * Queda como un plan de EDT HONDURAS (diciembre; el del Gran Día de octubre
+ * se quitó a pedido del cliente), cada línea solo para Ocotepeque (las
+ * otras bodegas en 0) y con el tope del bono disponible de ese día.
+ * "cajas": N cajas de la presentación más grande del producto; "compra":
+ * unidades; "regalo": el producto que se regala (sin él, del mismo). La
+ * línea con un producto que no está en el catálogo no se carga y lo dice.
  *
  * Después de guardar cada plan, a las preventas pendientes con stock
  * infinito que cumplen una línea se les agrega la bonificación
