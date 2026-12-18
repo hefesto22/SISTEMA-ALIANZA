@@ -42,6 +42,9 @@ final class FacturaMatricial
 
     private const FF = "\x0C";
 
+    /** Quita la letra comprimida (condensed), por si la impresora la trae puesta de fábrica. */
+    private const DC2 = "\x12";
+
     /** Lo menos que le queda a la descripción aunque las otras columnas crezcan. */
     private const DESCRIPCION_MINIMA = 16;
 
@@ -173,11 +176,16 @@ final class FacturaMatricial
         $s .= self::ESC.'x'.(config('escp.quality', 'lq') === 'draft' ? "\x00" : "\x01");
         $s .= self::ESC.'k'.chr(max(0, min(255, (int) config('escp.font', 0))));
 
+        // ESC @ deja lo que la impresora tenga de fábrica: si ahí está la
+        // letra comprimida, ESC M no la quita y sale a 20 cpi (pequeña, en
+        // la mitad de la hoja). Por eso se quita aparte (DC2), y el doble
+        // ancho (ESC W 0).
         $s .= match (config('escp.pitch', '12cpi')) {
-            '10cpi'     => self::ESC.'P',
+            '10cpi'     => self::ESC.'P'.self::DC2,
             'condensed' => self::ESC.'P'."\x0F",
-            default     => self::ESC.'M',
+            default     => self::ESC.'M'.self::DC2,
         };
+        $s .= self::ESC.'W'."\x00";
 
         if ((bool) config('escp.emphasized', true)) {
             $s .= self::ESC.'E';

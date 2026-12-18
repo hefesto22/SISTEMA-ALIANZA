@@ -592,6 +592,8 @@ test('en la LX-350 la factura sale en texto para QZ Tray: lo mismo en pantalla y
 
     // El mismo texto: arranca con ESC @, cada forma termina con su salto de página.
     expect($bytes)->toStartWith("\x1B@")
+        // 12 cpi sin letra comprimida, aunque la impresora la traiga de fábrica.
+        ->and($bytes)->toContain("\x1BM\x12\x1BW\x00")
         ->and($bytes)->toEndWith("\x0C\x1B@")
         ->and(substr_count($bytes, "\x0C"))->toBe(1)
         ->and($paginas)->toHaveCount(1)
