@@ -1,0 +1,322 @@
+{
+  "nota": "Los productos que escribieron a mano al final del conteo de Ocotepeque de hosana (hosana-conteo-oco-2026-12-02.xlsx, filas 840 a 889) y no están en el sistema (pedido del cliente, 18/12/2026). Se crean con el código que escribieron (el que no traía, OCO-0001), costo y precio en 0 y el % de su categoría (el precio sale solo cuando entre el costo con una compra). Gravados (los exentos se marcan en el panel). Se venden solo en Ocotepeque, con stock infinito. No van: los 9 que traen el código de un producto que ya está, la fila 882 (FAST MAIZ ENTERO 24X225GR repetido) y la 883 (FAST PAPEL ALUMINIO: es SB-0037 PAPEL ALUMINIO de ALFA Y OMEGA, que solo se prende en Ocotepeque). SEDAL CR PEINAR (fila 846) dice CJ2 pero es 12X300ML: va en caja de 12.",
+  "bodega": "OCO",
+  "conteo": "hosana-conteo-oco-2026-12-02.xlsx",
+  "ya_existen": {
+    "89917020059": "SB-0037"
+  },
+  "productos": [
+    {
+      "fila": 840,
+      "codigo": "64922492",
+      "descripcion": "DOVE MEN AER AP COMFORT PROT12X89G/150ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 841,
+      "codigo": "64403748",
+      "descripcion": "EGO GL POWER 12X450ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 842,
+      "codigo": "65589838",
+      "descripcion": "EGO GEL ATTRAC 20X15X10ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 20
+    },
+    {
+      "fila": 843,
+      "codigo": "64404747",
+      "descripcion": "EGO GL ATTRAC 24X100ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 24
+    },
+    {
+      "fila": 844,
+      "codigo": "65221374",
+      "descripcion": "EGO GEL ULTRA INTENSE 12X200ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 845,
+      "codigo": "64919072",
+      "descripcion": "SEDAL SH TOQUE DE SEDA 12X620ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 846,
+      "codigo": "64919064",
+      "descripcion": "SEDAL CR PEINAR TOQUE DE SEDA 12X300ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 847,
+      "codigo": "64312851",
+      "descripcion": "DOVE JAB CUIDADO ANTIBAC 16X3X90G",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 16
+    },
+    {
+      "fila": 848,
+      "codigo": "64355072",
+      "descripcion": "DOVE JAB PINK 48X135G",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 48
+    },
+    {
+      "fila": 849,
+      "codigo": "64320058",
+      "descripcion": "DOVE JAB CUIDADO ANTIBAC 48X135G",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 48
+    },
+    {
+      "fila": 850,
+      "codigo": "69639401",
+      "descripcion": "DOVE JAB PRO KARITE 8X6X90G",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 8
+    },
+    {
+      "fila": 851,
+      "codigo": "64312865",
+      "descripcion": "DOVE CUIDADO ANTIBAC 8X6X90G",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 8
+    },
+    {
+      "fila": 852,
+      "codigo": "65456103",
+      "descripcion": "REXONA ACTIVE EMOTION STICK 12X75G",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 853,
+      "codigo": "64795502",
+      "descripcion": "PONDS PROT SOLAR FACIAL UV MIRACLE 6X30G",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 6
+    },
+    {
+      "fila": 854,
+      "codigo": "64856149",
+      "descripcion": "PONDS BRIGHT MIRACLE AG MICELA 12X300ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 855,
+      "codigo": "64890949",
+      "descripcion": "DOVE AER AP RASPBERRY 12X87G/150ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 856,
+      "codigo": "64302557",
+      "descripcion": "DOVE SER CORP TONO UNIF NIACI 12X400ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 857,
+      "codigo": "64302558",
+      "descripcion": "DOVE SER CORP FIRM PRO RETIN 12X400ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 858,
+      "codigo": "64302554",
+      "descripcion": "DOVE SER CORP EX ASP PANTENOL 12X400ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 859,
+      "codigo": "64302556",
+      "descripcion": "DOVE SER CORP SEC PRO CERAM 12X400ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 860,
+      "codigo": "64302555",
+      "descripcion": "DOVE SER CORP E SECA HIALU 12X400ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 861,
+      "codigo": "64312101",
+      "descripcion": "DOVE SER CORP EX ASP PANTENOL 12X200ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 862,
+      "codigo": "64299858",
+      "descripcion": "DOVE SERUM CORP FIRM PRO-RETIN 12X200ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 863,
+      "codigo": "64299854",
+      "descripcion": "DOVE SERUM CORP EX SEC HIALUR 12X200ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 864,
+      "codigo": "64299855",
+      "descripcion": "DOVE SERUM CORP SEC PRO-CERAM 12X200ML",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 865,
+      "codigo": "69699283",
+      "descripcion": "REXONA FM CLIN CREAM IN FRESH 12X58G",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 12
+    },
+    {
+      "fila": 866,
+      "codigo": "65072082",
+      "descripcion": "KNORR CONSO GALLINA 150X4X9.5G",
+      "proveedor": "1",
+      "categoria": "GENERAL",
+      "contenido": 150
+    },
+    {
+      "fila": 872,
+      "codigo": "OCO-0001",
+      "descripcion": "DETERGENTE EN POLVO ULTRAKLIN ANTIBACTE 10X850 KG",
+      "proveedor": "500008",
+      "categoria": "DETERGENTES",
+      "contenido": 10
+    },
+    {
+      "fila": 877,
+      "codigo": "7509546662930",
+      "descripcion": "SUAVITEL PRIMAVERAL 6X72X80ML",
+      "proveedor": "500007",
+      "categoria": "CUIDADO HOGAR",
+      "contenido": 72
+    },
+    {
+      "fila": 878,
+      "codigo": "7509546662923",
+      "descripcion": "SUAVITEL AROMA SOL 6X72X80ML",
+      "proveedor": "500007",
+      "categoria": "CUIDADO HOGAR",
+      "contenido": 72
+    },
+    {
+      "fila": 879,
+      "codigo": "6945678914768",
+      "descripcion": "FAST MAIZ ENTERO 24X225GR",
+      "proveedor": "500007",
+      "categoria": "GENERAL",
+      "contenido": 24
+    },
+    {
+      "fila": 880,
+      "codigo": "6931255740158",
+      "descripcion": "FAST CHICHAROS 410 GR",
+      "proveedor": "500007",
+      "categoria": "GENERAL",
+      "contenido": 24
+    },
+    {
+      "fila": 881,
+      "codigo": "6945678914980",
+      "descripcion": "FAST MAIZ ENTERO 24X400GR",
+      "proveedor": "500007",
+      "categoria": "GENERAL",
+      "contenido": 24
+    },
+    {
+      "fila": 884,
+      "codigo": "7509546074658",
+      "descripcion": "PALMOLIVE JABON LAVANDA Y CREMA 72X150GR",
+      "proveedor": "500007",
+      "categoria": "CUIDADO HOGAR",
+      "contenido": 72
+    },
+    {
+      "fila": 885,
+      "codigo": "7509546074726",
+      "descripcion": "PALMOLIVE JABON YOGHURT Y FRUTAS 72X150GR",
+      "proveedor": "500007",
+      "categoria": "CUIDADO HOGAR",
+      "contenido": 72
+    },
+    {
+      "fila": 886,
+      "codigo": "7509546074627",
+      "descripcion": "PALMOLIVE JABON OLIVA Y ALOE 72X150GR",
+      "proveedor": "500007",
+      "categoria": "CUIDADO HOGAR",
+      "contenido": 72
+    },
+    {
+      "fila": 887,
+      "codigo": "7509546684871",
+      "descripcion": "PALMOLIVE JABON AVENA Y AZUCAR MORENA 72X150GR",
+      "proveedor": "500007",
+      "categoria": "CUIDADO HOGAR",
+      "contenido": 72
+    },
+    {
+      "fila": 888,
+      "codigo": "991763143011",
+      "descripcion": "COLGATE CEPILLO CLASICO DURO 6X14",
+      "proveedor": "500007",
+      "categoria": "GENERAL",
+      "contenido": 6
+    },
+    {
+      "fila": 889,
+      "codigo": "7509546009179",
+      "descripcion": "COLGATE PASTA DENTAL ORIGINAL 75ML",
+      "proveedor": "500007",
+      "categoria": "GENERAL",
+      "contenido": 72
+    }
+  ]
+}
