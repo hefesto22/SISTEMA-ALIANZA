@@ -491,9 +491,11 @@ final class Sublista
                 $cajas[] = ['sigla' => (string) $sigla, 'cantidad' => $cantidad];
             }
 
+            // UDC: las cajas ("CJ24", "CJ24/CJ12"). Las sueltas ya tienen su columna (Unid.),
+            // así que la base solo va cuando no se pidió ninguna caja ("UN").
             $udc = array_column($cajas, 'sigla');
 
-            if ($fila['unidades'] > 0) {
+            if ($udc === [] && $fila['unidades'] > 0) {
                 $udc[] = $fila['base'];
             }
 

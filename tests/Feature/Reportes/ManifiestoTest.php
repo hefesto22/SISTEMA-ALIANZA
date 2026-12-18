@@ -163,8 +163,8 @@ test('la sublista de productos lleva cajas y unidades en su columna y los regalo
 
     expect([$d['manifiesto'], $d['facturas'], $d['clientes'], $d['vendedores'], $d['conRegalo'], $d['enBodega']])->toBe(['MAN-COP-00001', 3, 2, 2, 1, 0])
         ->and($productos->keys()->all())->toBe(['JABON DE PRUEBA', 'SUAVIZANTE DE PRUEBA'])
-        // Jabón: 1 CJ12 de ANA y 3 UN de MARLON; sin el regalo.
-        ->and([$productos['JABON DE PRUEBA']['udc'], $productos['JABON DE PRUEBA']['cajas'], $productos['JABON DE PRUEBA']['unidades']])->toBe(['CJ12/UN', [['sigla' => 'CJ12', 'cantidad' => 1]], 3])
+        // Jabón: 1 CJ12 de ANA y 3 UN de MARLON; sin el regalo. La UDC dice solo la caja: las sueltas van en Unid.
+        ->and([$productos['JABON DE PRUEBA']['udc'], $productos['JABON DE PRUEBA']['cajas'], $productos['JABON DE PRUEBA']['unidades']])->toBe(['CJ12', [['sigla' => 'CJ12', 'cantidad' => 1]], 3])
         ->and([$productos['SUAVIZANTE DE PRUEBA']['udc'], $productos['SUAVIZANTE DE PRUEBA']['cajas'], $productos['SUAVIZANTE DE PRUEBA']['unidades']])->toBe(['UN', [], 8])
         ->and([$d['cajas'], $d['unidades']])->toBe([1, 11])
         // El regalo: 2 UN de jabón, en una factura.
@@ -221,7 +221,7 @@ test('las hojas salen con el manifiesto, totales, tablas y verificación; se fil
 
     $this->get(route('manifiestos.hoja', [$manifiesto, 'productos']))
         ->assertOk()
-        ->assertSeeInOrder(['Sublista de productos', 'MAN-COP-00001', 'Total cajas', 'Total unidades', 'JABON DE PRUEBA', 'CJ12/UN', 'SUAVIZANTE DE PRUEBA', 'Total general', 'Bonificaciones', 'Verificación', 'Observaciones', 'Entregado por']);
+        ->assertSeeInOrder(['Sublista de productos', 'MAN-COP-00001', 'Total cajas', 'Total unidades', 'JABON DE PRUEBA', 'CJ12', 'SUAVIZANTE DE PRUEBA', 'Total general', 'Bonificaciones', 'Verificación', 'Observaciones', 'Entregado por']);
 
     $this->get(route('manifiestos.hoja', [$manifiesto, 'facturas']))
         ->assertOk()

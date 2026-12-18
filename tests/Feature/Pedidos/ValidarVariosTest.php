@@ -376,6 +376,15 @@ test('la vista Productos va en el orden de la sublista de productos: por descrip
     ]))->toBe([3 => 0, 9 => 1, 7 => 2, 5 => 3]);
 });
 
+test('en la tabla del modal no hay comillas dobles dentro de x-data: cierran el atributo y el modal sale como texto', function (): void {
+    $vista = (string) file_get_contents(resource_path('views/filament/pedidos/validar-varios-lista.blade.php'));
+    $desde = (int) strpos($vista, 'x-data="{') + strlen('x-data="');
+    $hasta = (int) strpos($vista, 'x-init=', $desde);
+
+    // Solo la que lo cierra.
+    expect(substr_count(substr($vista, $desde, $hasta - $desde), '"'))->toBe(1);
+});
+
 test('el detalle va un renglón por producto: la caja y las sueltas juntas, de la más grande a la más chica, con lo que hay de cada una', function (): void {
     $pedido = pendienteParaValidar($this, [[$this->un->id, 3], [$this->cj12->id, 1]], today()->toDateString());
     $pedido->load(['items.producto', 'items.presentacion.unidadMedida']);

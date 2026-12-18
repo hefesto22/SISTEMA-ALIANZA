@@ -434,7 +434,8 @@
             corto(x) {
                 return x.medidas.some((m) => this.encontro(m) < m.pidieron)
             },
-            // Lo que pidieron entre todos ("2 CJ12 + 2 UN"), cuánto falta y, si el sistema tiene menos, cuánto tiene.
+            // Lo que pidieron entre todos (2 CJ12 + 2 UN), cuánto falta y, si el sistema tiene menos, cuánto tiene.
+            // Ojo: aquí (dentro de x-data) no puede ir ninguna comilla doble: cierra el atributo y rompe el modal.
             pidieron(x) {
                 return 'Pidieron ' + x.medidas.map((m) => m.pidieron + ' ' + m.sigla).join(' + ')
             },
