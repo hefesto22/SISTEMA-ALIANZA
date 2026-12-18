@@ -78,6 +78,29 @@
     .dark .pd-filtro.activo .fi-input-wrp { --tw-ring-color: var(--primary-500); background-color: color-mix(in oklab, var(--primary-500) 12%, transparent); }
     .pd-filtro.activo .fi-input-wrp-prefix .fi-icon { color: var(--primary-600); }
     .dark .pd-filtro.activo .fi-input-wrp-prefix .fi-icon { color: var(--primary-400); }
+    /* Rutas y vendedores: un botón como los selects que abre la lista con casillas (se escogen varios). */
+    .pd-varios { position: relative; }
+    .pd-varios-boton { display: flex; align-items: center; gap: 0.5rem; width: 100%; min-height: 2.25rem; padding: 0 0.6rem 0 0.75rem; border-radius: 0.5rem; background: #fff; box-shadow: 0 0 0 1px var(--gray-950-a10, rgba(3, 7, 18, 0.1)); font-size: 0.8125rem; color: var(--gray-950); text-align: start; }
+    .dark .pd-varios-boton { background: rgba(255, 255, 255, 0.05); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2); color: #fff; }
+    .pd-varios-icono { width: 1.25rem; height: 1.25rem; flex: none; color: var(--gray-400); }
+    .pd-varios-texto { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pd-varios-flecha { width: 1rem; height: 1rem; flex: none; color: var(--gray-400); }
+    .pd-varios.activo .pd-varios-boton { box-shadow: 0 0 0 2px var(--primary-600); background-color: color-mix(in oklab, var(--primary-500) 6%, #fff); }
+    .dark .pd-varios.activo .pd-varios-boton { box-shadow: 0 0 0 2px var(--primary-500); background-color: color-mix(in oklab, var(--primary-500) 12%, transparent); }
+    .pd-varios.activo .pd-varios-icono { color: var(--primary-600); }
+    .dark .pd-varios.activo .pd-varios-icono { color: var(--primary-400); }
+    .pd-varios-menu { position: absolute; z-index: 30; inset-inline-start: 0; top: calc(100% + 0.35rem); min-width: 100%; width: max-content; max-width: 22rem; max-height: 20rem; overflow-y: auto; padding: 0.3rem; border-radius: 0.6rem; background: #fff; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(3, 7, 18, 0.08); }
+    .dark .pd-varios-menu { background: var(--gray-900); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1); }
+    .pd-varios-op { display: flex; align-items: center; gap: 0.55rem; width: 100%; padding: 0.45rem 0.55rem; border-radius: 0.4rem; font-size: 0.8125rem; color: var(--gray-700); text-align: start; }
+    .dark .pd-varios-op { color: var(--gray-200); }
+    .pd-varios-op:hover { background: var(--gray-50); }
+    .dark .pd-varios-op:hover { background: rgba(255, 255, 255, 0.05); }
+    .pd-varios-op.marcada { font-weight: 600; color: var(--gray-950); }
+    .dark .pd-varios-op.marcada { color: #fff; }
+    .pd-varios-caja { display: inline-flex; align-items: center; justify-content: center; width: 1rem; height: 1rem; flex: none; border-radius: 0.25rem; box-shadow: 0 0 0 1px var(--gray-300); }
+    .dark .pd-varios-caja { box-shadow: 0 0 0 1px var(--gray-600); }
+    .pd-varios-op.marcada .pd-varios-caja { background: var(--primary-600); box-shadow: none; }
+    .pd-varios-palomita { width: 0.8rem; height: 0.8rem; color: #fff; }
     .pd-quitar { display: inline-flex; align-items: center; gap: 0.25rem; height: 2.25rem; padding: 0 0.6rem; border-radius: 0.5rem; font-size: 0.8rem; font-weight: 600; color: var(--primary-600); }
     .dark .pd-quitar { color: var(--primary-400); }
     .pd-quitar:hover { background: color-mix(in oklab, var(--primary-500) 10%, transparent); }
@@ -178,24 +201,61 @@
         @if ($porDia)
             @if ($filtros !== null)
                 @php
-                    $campos = array_values(array_filter([
-                        $veTodo && $filtros['bodegas'] !== [] ? ['modelo' => 'bodegaDeCuadros', 'nombre' => 'Bodega', 'icono' => 'heroicon-m-building-storefront', 'todos' => 'Todas las bodegas', 'opciones' => $filtros['bodegas'], 'activo' => ($filtro->bodega ?? null) !== null] : null,
-                        $filtros['rutas'] !== [] ? ['modelo' => 'rutaDeCuadros', 'nombre' => 'Ruta', 'icono' => 'heroicon-m-map', 'todos' => 'Todas las rutas', 'opciones' => $filtros['rutas'], 'activo' => ($filtro->ruta ?? null) !== null] : null,
-                        $filtros['vendedores'] !== [] ? ['modelo' => 'vendedorDeCuadros', 'nombre' => 'Vendedor', 'icono' => 'heroicon-m-user', 'todos' => 'Todos los vendedores', 'opciones' => $filtros['vendedores'], 'activo' => ($filtro->vendedor ?? null) !== null] : null,
+                    $conBodega = $veTodo && $filtros['bodegas'] !== [];
+                    // Rutas y vendedores: se escogen uno o varios.
+                    $varios = array_values(array_filter([
+                        $filtros['rutas'] !== [] ? ['cual' => 'ruta', 'nombre' => 'Ruta', 'icono' => 'heroicon-m-map', 'todos' => 'Todas las rutas', 'plural' => 'rutas', 'opciones' => $filtros['rutas'], 'escogidos' => $filtro->rutas ?? []] : null,
+                        $filtros['vendedores'] !== [] ? ['cual' => 'vendedor', 'nombre' => 'Vendedor', 'icono' => 'heroicon-m-user', 'todos' => 'Todos los vendedores', 'plural' => 'vendedores', 'opciones' => $filtros['vendedores'], 'escogidos' => $filtro->vendedores ?? []] : null,
                     ]));
                 @endphp
-                @if ($campos !== [])
+                @if ($conBodega || $varios !== [])
                     <span class="pd-raya" aria-hidden="true"></span>
-                    @foreach ($campos as $campo)
-                        <div @class(['pd-filtro', 'ancho' => $campo['modelo'] === 'vendedorDeCuadros', 'activo' => $campo['activo']])>
-                            <x-filament::input.wrapper :prefix-icon="$campo['icono']" inline-prefix wire:target="{{ $campo['modelo'] }}">
-                                <x-filament::input.select id="pd-{{ $campo['modelo'] }}" wire:model.live="{{ $campo['modelo'] }}" inline-prefix aria-label="Filtrar por {{ mb_strtolower($campo['nombre']) }}" title="{{ $campo['nombre'] }}">
-                                    <option value="">{{ $campo['todos'] }}</option>
-                                    @foreach ($campo['opciones'] as $id => $nombre)
+                    @if ($conBodega)
+                        <div @class(['pd-filtro', 'activo' => ($filtro->bodega ?? null) !== null])>
+                            <x-filament::input.wrapper prefix-icon="heroicon-m-building-storefront" inline-prefix wire:target="bodegaDeCuadros">
+                                <x-filament::input.select id="pd-bodegaDeCuadros" wire:model.live="bodegaDeCuadros" inline-prefix aria-label="Filtrar por bodega" title="Bodega">
+                                    <option value="">Todas las bodegas</option>
+                                    @foreach ($filtros['bodegas'] as $id => $nombre)
                                         <option value="{{ $id }}">{{ $nombre }}</option>
                                     @endforeach
                                 </x-filament::input.select>
                             </x-filament::input.wrapper>
+                        </div>
+                    @endif
+                    @foreach ($varios as $campo)
+                        @php
+                            $escogidos = $campo['escogidos'];
+                            $texto = match (count($escogidos)) {
+                                0 => $campo['todos'],
+                                1 => $campo['opciones'][$escogidos[0]] ?? $campo['todos'],
+                                default => count($escogidos).' '.$campo['plural'],
+                            };
+                        @endphp
+                        <div
+                            @class(['pd-filtro', 'pd-varios', 'ancho' => $campo['cual'] === 'vendedor', 'activo' => $escogidos !== []])
+                            wire:key="pd-varios-{{ $campo['cual'] }}"
+                            x-data="{ abierto: false }"
+                            x-on:click.outside="abierto = false"
+                            x-on:keydown.escape.window="abierto = false"
+                        >
+                            <button type="button" class="pd-varios-boton" x-on:click="abierto = ! abierto" x-bind:aria-expanded="abierto ? 'true' : 'false'" aria-haspopup="true" title="{{ $campo['nombre'] }}: se pueden escoger varios">
+                                {{ svg($campo['icono'], 'pd-varios-icono') }}
+                                <span class="pd-varios-texto">{{ $texto }}</span>
+                                {{ svg('heroicon-m-chevron-down', 'pd-varios-flecha') }}
+                            </button>
+                            <div class="pd-varios-menu" x-show="abierto" x-cloak x-transition.opacity role="menu" aria-label="{{ $campo['nombre'] }}">
+                                <button type="button" @class(['pd-varios-op', 'marcada' => $escogidos === []]) role="menuitemcheckbox" aria-checked="{{ $escogidos === [] ? 'true' : 'false' }}" wire:click="quitarUnFiltroDeCuadros('{{ $campo['cual'] }}')">
+                                    <span class="pd-varios-caja">@if ($escogidos === []){{ svg('heroicon-m-check', 'pd-varios-palomita') }}@endif</span>
+                                    {{ $campo['todos'] }}
+                                </button>
+                                @foreach ($campo['opciones'] as $id => $nombre)
+                                    @php $marcada = in_array((int) $id, $escogidos, true); @endphp
+                                    <button type="button" @class(['pd-varios-op', 'marcada' => $marcada]) role="menuitemcheckbox" aria-checked="{{ $marcada ? 'true' : 'false' }}" wire:click="alternarFiltroDeCuadros('{{ $campo['cual'] }}', {{ (int) $id }})" wire:key="pd-varios-{{ $campo['cual'] }}-{{ $id }}">
+                                        <span class="pd-varios-caja">@if ($marcada){{ svg('heroicon-m-check', 'pd-varios-palomita') }}@endif</span>
+                                        {{ $nombre }}
+                                    </button>
+                                @endforeach
+                            </div>
                         </div>
                     @endforeach
                     @if ($filtrando)

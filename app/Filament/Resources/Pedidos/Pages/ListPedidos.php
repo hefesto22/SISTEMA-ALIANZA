@@ -102,13 +102,22 @@ class ListPedidos extends ListRecords
     #[Url(as: 'bodega')]
     public ?string $bodegaDeCuadros = null;
 
-    /** La ruta (en Pendiente y Validado, la que va a llevar al facturar). */
+    /**
+     * Las rutas, una o varias (en Pendiente y Validado, la que cada pedido va
+     * a llevar al facturar). Ninguna = todas.
+     *
+     * @var list<string>|string|null
+     */
     #[Url(as: 'ruta')]
-    public ?string $rutaDeCuadros = null;
+    public array|string|null $rutaDeCuadros = [];
 
-    /** El vendedor. */
+    /**
+     * Los vendedores, uno o varios. Ninguno = todos.
+     *
+     * @var list<string>|string|null
+     */
     #[Url(as: 'vendedor')]
-    public ?string $vendedorDeCuadros = null;
+    public array|string|null $vendedorDeCuadros = [];
 
     public int $cuadros = self::CUADROS;
 
@@ -224,8 +233,8 @@ class ListPedidos extends ListRecords
      */
     public function updatedBodegaDeCuadros(): void
     {
-        $this->rutaDeCuadros = null;
-        $this->vendedorDeCuadros = null;
+        $this->rutaDeCuadros = [];
+        $this->vendedorDeCuadros = [];
         $this->cuadros = self::CUADROS;
     }
 
@@ -242,8 +251,41 @@ class ListPedidos extends ListRecords
     public function quitarFiltroDeCuadros(): void
     {
         $this->bodegaDeCuadros = null;
-        $this->rutaDeCuadros = null;
-        $this->vendedorDeCuadros = null;
+        $this->rutaDeCuadros = [];
+        $this->vendedorDeCuadros = [];
+        $this->cuadros = self::CUADROS;
+    }
+
+    /**
+     * Marca o quita una ruta o un vendedor del filtro de los cuadros: se
+     * pueden escoger varios.
+     */
+    public function alternarFiltroDeCuadros(string $cual, int|string $id): void
+    {
+        if (! is_numeric($id)) {
+            return;
+        }
+
+        if ($cual === 'ruta') {
+            $this->rutaDeCuadros = self::alternar(self::idsDelFiltro($this->rutaDeCuadros), (int) $id);
+        } elseif ($cual === 'vendedor') {
+            $this->vendedorDeCuadros = self::alternar(self::idsDelFiltro($this->vendedorDeCuadros), (int) $id);
+        }
+
+        $this->cuadros = self::CUADROS;
+    }
+
+    /**
+     * "Todas las rutas" o "Todos los vendedores": quita ese filtro.
+     */
+    public function quitarUnFiltroDeCuadros(string $cual): void
+    {
+        if ($cual === 'ruta') {
+            $this->rutaDeCuadros = [];
+        } elseif ($cual === 'vendedor') {
+            $this->vendedorDeCuadros = [];
+        }
+
         $this->cuadros = self::CUADROS;
     }
 
@@ -269,12 +311,12 @@ class ListPedidos extends ListRecords
         // Lo escogido arriba de los cuadros pasa a los filtros de la tabla.
         $filtro = $this->filtroDeCuadros();
 
-        if ($filtro->vendedor !== null) {
-            $filtros['vendedor_id'] = ['value' => (string) $filtro->vendedor];
+        if ($filtro->vendedores !== []) {
+            $filtros['vendedor_id'] = ['values' => array_map(strval(...), $filtro->vendedores)];
         }
 
-        if ($filtro->ruta !== null) {
-            $filtros['ruta'] = ['value' => (string) $filtro->ruta];
+        if ($filtro->rutas !== []) {
+            $filtros['ruta'] = ['values' => array_map(strval(...), $filtro->rutas)];
         }
 
         $this->tableFilters = $filtros;
@@ -657,8 +699,8 @@ class ListPedidos extends ListRecords
     }
 
     /**
-     * Lo escogido arriba de los cuadros: la bodega (administración), la ruta
-     * y el vendedor.
+     * Lo escogido arriba de los cuadros: la bodega (administración), las
+     * rutas y los vendedores.
      */
     private function filtroDeCuadros(): FiltroDeCuadros
     {
@@ -666,24 +708,59 @@ class ListPedidos extends ListRecords
 
         return new FiltroDeCuadros(
             bodega: Acceso::veTodo() ? $numero($this->bodegaDeCuadros) : null,
-            ruta: $numero($this->rutaDeCuadros),
-            vendedor: $numero($this->vendedorDeCuadros),
+            ruta: self::idsDelFiltro($this->rutaDeCuadros),
+            vendedor: self::idsDelFiltro($this->vendedorDeCuadros),
         );
     }
 
     /**
-     * "Ruta CO22 · HO46 · MARLON …" (lo escogido, sin la bodega), o null.
+     * Los ids de un filtro de varios: ["3", "7"], o "3" / "3,7" (de un enlace).
+     *
+     * @param array<mixed>|string|null $valor
+     *
+     * @return list<int>
+     */
+    private static function idsDelFiltro(array|string|null $valor): array
+    {
+        $ids = [];
+
+        foreach (is_array($valor) ? $valor : explode(',', (string) $valor) as $id) {
+            if (is_int($id) || (is_string($id) && ctype_digit($id))) {
+                $ids[] = (int) $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * Pone el id si no estaba, o lo quita si estaba.
+     *
+     * @param list<int> $ids
+     *
+     * @return list<string>
+     */
+    private static function alternar(array $ids, int $id): array
+    {
+        $ids = in_array($id, $ids, true) ? array_diff($ids, [$id]) : [...$ids, $id];
+
+        return array_values(array_map(strval(...), $ids));
+    }
+
+    /**
+     * "Ruta CO22, Ruta CO30, HO46 · MARLON …" (lo escogido, sin la bodega), o null.
      */
     private function nombreDelFiltro(): ?string
     {
         $filtro = $this->filtroDeCuadros();
         $opciones = $this->opcionesDeCuadros();
-        $partes = array_filter([
-            $filtro->ruta === null ? null : ($opciones['rutas'][$filtro->ruta] ?? null),
-            $filtro->vendedor === null ? null : ($opciones['vendedores'][$filtro->vendedor] ?? null),
-        ]);
+        $partes = [
+            ...array_map(fn (int $id): ?string => $opciones['rutas'][$id] ?? null, $filtro->rutas),
+            ...array_map(fn (int $id): ?string => $opciones['vendedores'][$id] ?? null, $filtro->vendedores),
+        ];
+        $partes = array_filter($partes);
 
-        return $partes === [] ? null : implode(' · ', $partes);
+        return $partes === [] ? null : implode(', ', $partes);
     }
 
     /**

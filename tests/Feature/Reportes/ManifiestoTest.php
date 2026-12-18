@@ -343,6 +343,39 @@ test('Pendiente y Validado también se filtran por ruta: la que cada pedido va a
     expect($deMarlon->fresh()?->ruta_id)->toBe($this->r30->id);
 });
 
+test('arriba de los cuadros se escogen varias rutas o varios vendedores; Ver deja los de todas', function (): void {
+    $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($this->suave)->id, 1]]);
+    $deMarlon = pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->suave)->id, 1]]);
+    $manifiesto = (int) $deAna->manifiesto_id;
+
+    expect(DiasDeFacturacion::idsPendientes($this->encargado, $manifiesto, new FiltroDeCuadros(ruta: [$this->r22->id, $this->r30->id])))->toBe([$deAna->id, $deMarlon->id])
+        ->and(DiasDeFacturacion::idsPendientes($this->encargado, $manifiesto, new FiltroDeCuadros(vendedor: [$this->ana->id, $this->marlon->id])))->toBe([$deAna->id, $deMarlon->id])
+        ->and(DiasDeFacturacion::pendientes($this->encargado, 12, new FiltroDeCuadros(ruta: [$this->r22->id, $this->r30->id]))['dias'][0]->cuantas)->toBe(2);
+
+    $this->actingAs($this->encargado);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Pendiente->value)
+        ->call('alternarFiltroDeCuadros', 'ruta', $this->r22->id)
+        ->assertSee('Se ve solo lo de Ruta CO22.')
+        ->call('alternarFiltroDeCuadros', 'ruta', $this->r30->id)
+        ->assertSee(['2 rutas', 'Se ve solo lo de Ruta CO22, Ruta CO30.'])
+        // Otra vez la misma: se quita.
+        ->call('alternarFiltroDeCuadros', 'ruta', $this->r22->id)
+        ->assertSee('Se ve solo lo de Ruta CO30.')
+        ->call('alternarFiltroDeCuadros', 'ruta', $this->r22->id)
+        ->call('verManifiesto', $manifiesto)
+        ->assertCanSeeTableRecords([$deAna, $deMarlon]);
+
+    // "Todas las rutas" quita el filtro.
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Pendiente->value)
+        ->call('alternarFiltroDeCuadros', 'vendedor', $this->ana->id)
+        ->call('quitarUnFiltroDeCuadros', 'vendedor')
+        ->assertSet('vendedorDeCuadros', [])
+        ->assertDontSee('Se ve solo lo de');
+});
+
 test('en Pendiente y Validado las hojas salen de los pedidos (todavía sin factura), con la ruta que van a llevar', function (): void {
     $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[caja($this->jabon)->id, 1], [presentacion($this->suave)->id, 2]]);
     $deMarlon = pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->suave)->id, 4]]);

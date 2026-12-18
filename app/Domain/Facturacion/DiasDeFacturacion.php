@@ -39,7 +39,7 @@ use stdClass;
  *    imprimirlos o validarlos de un solo; idsImpresos(), para reimprimir
  *    sus facturas.
  *
- * Con un FiltroDeCuadros (bodega, ruta o vendedor) los cuadros cuentan solo
+ * Con un FiltroDeCuadros (bodega, rutas o vendedores) los cuadros cuentan solo
  * lo que pasa.
  */
 final class DiasDeFacturacion
@@ -109,7 +109,7 @@ final class DiasDeFacturacion
     {
         $vigente = EstadoFactura::Vigente->value;
         $filtro ??= new FiltroDeCuadros;
-        $filtrado = $filtro->ruta !== null || $filtro->vendedor !== null;
+        $filtrado = $filtro->rutas !== [] || $filtro->vendedores !== [];
 
         // Las de ventas en bodega que el cliente se llevó no van en camión: no cuentan.
         $facturas = $filtro->facturas(Factura::query()->visiblesPara($usuario))

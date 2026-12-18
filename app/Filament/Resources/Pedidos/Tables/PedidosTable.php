@@ -149,6 +149,7 @@ class PedidosTable
                     ->label('Vendedor')
                     // Solo los vendedores de los pedidos que esta persona ve.
                     ->relationship('vendedor', 'name', fn (Builder $query): Builder => self::vendedoresConPedidos($query))
+                    ->multiple()
                     ->searchable()
                     ->visible(! $esVendedor),
                 TernaryFilter::make('fuera_de_ruta')
@@ -177,10 +178,16 @@ class PedidosTable
                 SelectFilter::make('ruta')
                     ->label('Ruta')
                     ->options(fn (): array => self::rutas())
+                    ->multiple()
                     ->searchable()
-                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
-                        ? $query->whereRaw(Ruta::delPedidoEnSql().' = ?', [(int) $data['value']])
-                        : $query)
+                    ->query(function (Builder $query, array $data): Builder {
+                        // Una o varias: la ruta que cada pedido lleva o va a llevar.
+                        $rutas = array_values(array_map(intval(...), array_filter((array) ($data['values'] ?? []), is_numeric(...))));
+
+                        return $rutas === []
+                            ? $query
+                            : $query->whereRaw(Ruta::delPedidoEnSql().' IN ('.implode(', ', array_fill(0, count($rutas), '?')).')', $rutas);
+                    })
                     ->visible(! $esVendedor),
                 // El "Ver" de un cuadro: los pedidos de ese manifiesto.
                 SelectFilter::make('manifiesto')
