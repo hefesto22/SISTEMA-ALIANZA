@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\PlanesPromocion\Pages;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Pedidos\PreventasConStockInfinito;
 use App\Domain\Promociones\GuardarPlanPromocion;
 use App\Filament\Resources\PlanesPromocion\PlanPromocionResource;
 use App\Filament\Resources\PlanesPromocion\Schemas\PlanPromocionForm;
@@ -59,7 +60,19 @@ class EditPlanPromocion extends EditRecord
         }
 
         try {
-            return app(GuardarPlanPromocion::class)->ejecutar($record, PlanPromocionForm::datos($data), $usuario);
+            $plan = app(GuardarPlanPromocion::class)->ejecutar($record, PlanPromocionForm::datos($data), $usuario);
+            // A las preventas pendientes con stock infinito que cumplen una línea se les agrega la bonificación.
+            $preventas = app(PreventasConStockInfinito::class)->delPlan($plan, $usuario);
+
+            if ($preventas !== []) {
+                Notification::make()
+                    ->title(count($preventas) === 1 ? 'Se le agregó la bonificación a 1 preventa' : 'Se le agregó la bonificación a '.count($preventas).' preventas')
+                    ->body('Preventas pendientes con stock infinito que cumplen el plan: '.PreventasConStockInfinito::nombrar($preventas).'. Queda en la bitácora de su manifiesto.')
+                    ->success()
+                    ->send();
+            }
+
+            return $plan;
         } catch (ReglaNegocioException $e) {
             Notification::make()->title($e->getMessage())->danger()->send();
 

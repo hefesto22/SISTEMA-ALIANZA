@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Productos\Actions;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Pedidos\PreventasConStockInfinito;
 use App\Domain\Precios\ActualizarPrecioProducto;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Precios\PreciosDeBodega;
@@ -127,12 +128,16 @@ final class ActualizarPrecioAction
                     return;
                 }
 
+                // Mientras va con stock infinito, sus preventas pendientes toman el precio nuevo.
+                $preventas = app(PreventasConStockInfinito::class)->precios([$record->id], $bodega, $usuario, "Precio nuevo de {$record->descripcion} (stock infinito)");
+
                 Notification::make()
                     ->title($bodega === null ? 'Precios base actualizados' : 'Precios actualizados en '.ProductoResource::nombreDePrecios($bodega))
                     ->body(collect($cambios)
                         ->filter(fn (CambioPrecio $cambio): bool => $cambio->presentacion !== null)
                         ->map(fn (CambioPrecio $cambio): string => $cambio->presentacion?->sigla().': '.lempiras($antes[$cambio->presentacion_id] ?? 0).' → '.lempiras(CalculadoraPrecio::conIsv($cambio->precio_nuevo, $record->gravado)))
-                        ->implode(' · ').($record->gravado ? ' (con ISV).' : '.'))
+                        ->implode(' · ').($record->gravado ? ' (con ISV).' : '.')
+                        .($preventas === [] ? '' : ' Con stock infinito, se puso el precio nuevo en '.(count($preventas) === 1 ? '1 preventa pendiente' : count($preventas).' preventas pendientes').': '.PreventasConStockInfinito::nombrar($preventas).'.'))
                     ->success()
                     ->send();
             });
