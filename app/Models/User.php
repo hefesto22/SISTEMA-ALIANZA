@@ -59,6 +59,7 @@ class User extends Authenticatable implements FilamentUser
         'avatar_url',
         'is_active',
         'descuento_maximo',
+        'descuento_proveedor_id',
         'last_login_at',
         'last_login_ip',
         'created_by',
@@ -78,11 +79,12 @@ class User extends Authenticatable implements FilamentUser
     protected function casts(): array
     {
         return [
-            'email_verified_at' => 'datetime',
-            'password'          => 'hashed',
-            'is_active'         => 'boolean',
-            'last_login_at'     => 'datetime',
-            'descuento_maximo'  => 'float',
+            'email_verified_at'      => 'datetime',
+            'password'               => 'hashed',
+            'is_active'              => 'boolean',
+            'last_login_at'          => 'datetime',
+            'descuento_maximo'       => 'float',
+            'descuento_proveedor_id' => 'integer',
         ];
     }
 
@@ -198,6 +200,16 @@ class User extends Authenticatable implements FilamentUser
     public function bodega(): BelongsTo
     {
         return $this->belongsTo(Bodega::class);
+    }
+
+    /**
+     * Si su descuento es solo en los productos de un proveedor (vacío: en todo).
+     *
+     * @return BelongsTo<Proveedor, $this>
+     */
+    public function descuentoProveedor(): BelongsTo
+    {
+        return $this->belongsTo(Proveedor::class, 'descuento_proveedor_id');
     }
 
     /**

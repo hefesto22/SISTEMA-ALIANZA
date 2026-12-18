@@ -25,6 +25,7 @@ use App\Models\Pedido;
 use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\Promocion;
+use App\Models\Proveedor;
 use App\Models\User;
 use App\Support\Busqueda;
 use Closure;
@@ -294,7 +295,7 @@ class PedidoForm
                             ->disabled(fn (Get $get): bool => self::topeDe($get) <= 0)
                             ->helperText(fn (Get $get): string => self::topeDe($get) <= 0
                                 ? 'Este usuario no tiene descuento autorizado (se pone en Usuarios).'
-                                : 'Hasta '.self::porcentajeTexto(self::topeDe($get)).'. Va a todos los productos que no traen promoción, sin bajar del costo.'),
+                                : 'Hasta '.self::porcentajeTexto(self::topeDe($get)).'. Va a '.self::aQueProductos($get).' que no traen promoción, sin bajar del costo.'),
                         // Solo la venta en bodega escoge si se lo lleva; la preventa va en camión.
                         ToggleButtons::make('se_lo_lleva')
                             ->label('Entrega')
@@ -355,7 +356,7 @@ class PedidoForm
      *
      * @return array{total: float, ahorro: float, rebaja: float, promociones: string, descuentos: array<int, float>, regalos: array<int, int>, quedan: array<int, int>}
      */
-    public static function resumenDe(array $lineas, ?int $bodegaId = null, ?int $sinPedido = null, float $porcentaje = 0.0): array
+    public static function resumenDe(array $lineas, ?int $bodegaId = null, ?int $sinPedido = null, float $porcentaje = 0.0, ?int $soloProveedor = null): array
     {
         [$conProducto, $promociones, $quedan] = self::calcular($lineas, $bodegaId, $sinPedido);
         $tasaIsv = CalculadoraPrecio::tasaIsv();
@@ -376,8 +377,8 @@ class PedidoForm
             $aplicado = $promociones->descuentoDe($clave);
             $descuento = round(min($bruto, $aplicado->monto ?? 0.0), 2);
 
-            // Sin promoción: el descuento de venta en bodega (como RecalcularPedido).
-            if ($porcentaje > 0 && $descuento <= 0) {
+            // Sin promoción: el descuento del pedido (como RecalcularPedido; si es de un proveedor, a sus productos).
+            if ($porcentaje > 0 && $descuento <= 0 && ($soloProveedor === null || $linea['producto']->proveedor_id === $soloProveedor)) {
                 $mayoreo = RecalcularPedido::descuentoHastaElCosto($bruto, $linea['presentacion']->costo * $linea['cantidad'], $porcentaje);
                 $rebaja += $mayoreo;
                 $neto = round($bruto - $mayoreo, 2);
@@ -438,6 +439,17 @@ class PedidoForm
     }
 
     /**
+     * El proveedor al que se limita el descuento del vendedor del pedido
+     * (Usuarios); null: a todos los productos. El vendedor de ruta es él.
+     */
+    public static function proveedorDelDescuentoDe(mixed $vendedorId): ?int
+    {
+        $vendedor = is_numeric($vendedorId) ? User::query()->find((int) $vendedorId) : (Acceso::esVendedor() ? Acceso::usuario() : null);
+
+        return $vendedor?->descuento_proveedor_id;
+    }
+
+    /**
      * Hasta cuánto descuento puede dar el vendedor del pedido al cliente
      * escogido (VentaEnBodega::topeDeDescuento): el de bodega, su tope; el de
      * ruta, su tope si el cliente es mayorista; si no, 0.
@@ -448,6 +460,17 @@ class PedidoForm
         $vendedor = is_numeric($id) ? User::query()->find((int) $id) : (Acceso::esVendedor() ? Acceso::usuario() : null);
 
         return VentaEnBodega::topeDeDescuento($vendedor, $get('cliente_id'));
+    }
+
+    /**
+     * "todos los productos" o "los productos de EDT HONDURAS".
+     */
+    private static function aQueProductos(Get $get): string
+    {
+        $proveedor = self::proveedorDelDescuentoDe($get('vendedor_id'));
+        $nombre = $proveedor === null ? null : Proveedor::query()->whereKey($proveedor)->value('nombre');
+
+        return is_string($nombre) ? 'los productos de '.$nombre : 'todos los productos';
     }
 
     /**

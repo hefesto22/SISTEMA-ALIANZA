@@ -147,6 +147,14 @@ class UserForm
                     ->helperText(fn (Get $get): string => self::tieneRol($get('roles'), Rol::Vendedor)
                         ? 'Hasta cuánto le puede rebajar a un pedido de un cliente mayorista. 0 = no da descuento. Nunca baja del costo.'
                         : 'Venta en bodega (mayoreo): hasta cuánto le rebaja a un pedido. 0 = no da descuento. Nunca baja del costo.'),
+                Select::make('descuento_proveedor_id')
+                    ->label('Descuento solo en productos de')
+                    ->relationship('descuentoProveedor', 'nombre')
+                    ->searchable()
+                    ->preload()
+                    ->placeholder('Todos los proveedores')
+                    ->visible(fn (Get $get): bool => self::tieneRol($get('roles'), Rol::Bodega) || self::tieneRol($get('roles'), Rol::Vendedor))
+                    ->helperText('Vacío: el descuento va a todos los productos. Con un proveedor (ej. EDT), solo a los de ese proveedor.'),
                 Select::make('rutas')
                     ->label('Rutas')
                     ->relationship(

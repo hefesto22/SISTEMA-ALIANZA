@@ -50,7 +50,8 @@ use Illuminate\Support\Facades\DB;
  * línea que se cobra y no tiene promoción, sin bajar del costo de hoy de su
  * presentación: si el % lo dejaría por debajo, se rebaja solo hasta el costo
  * (y si ya está en el costo o abajo, nada). Va en `descuento` y, aparte, en
- * `descuento_mayoreo`.
+ * `descuento_mayoreo`. Si el pedido trae `descuento_proveedor_id`, solo a los
+ * productos de ese proveedor.
  *
  * Por línea: subtotal (bruto) − descuento = neto; el ISV va sobre el neto.
  */
@@ -110,6 +111,7 @@ final class RecalcularPedido
         $mayoreo = 0.0;
         $isv = 0.0;
         $porcentaje = max(0.0, min(100.0, $pedido->descuento_mayoreo_porcentaje));
+        $soloProveedor = $pedido->descuento_proveedor_id;
 
         foreach ($items as $item) {
             $item->subtotal = round($item->precio * $item->cantidadFacturable(), 2);
@@ -122,8 +124,9 @@ final class RecalcularPedido
                 $item->descuento = min($item->subtotal, $aplicado->monto ?? 0.0);
                 $item->promocion_id = $aplicado?->promocion->id;
 
-                // La promoción queda sola; sin promoción, el descuento de venta en bodega.
-                if ($porcentaje > 0 && $item->descuento <= 0) {
+                // La promoción queda sola; sin promoción, el descuento del pedido (si es
+                // solo de un proveedor, a sus productos).
+                if ($porcentaje > 0 && $item->descuento <= 0 && ($soloProveedor === null || $item->producto->proveedor_id === $soloProveedor)) {
                     $item->descuento_mayoreo = self::descuentoMayoreo($item, $porcentaje);
                     $item->descuento = $item->descuento_mayoreo;
                 }

@@ -212,7 +212,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
     {
         $this->sinRedibujar();
 
-        return PedidoForm::resumenDe(self::normalizar($lineas), $this->bodegaDelPedido(), $this->pedidoQueSeEdita(), $this->porcentajeMayoreo());
+        return PedidoForm::resumenDe(self::normalizar($lineas), $this->bodegaDelPedido(), $this->pedidoQueSeEdita(), $this->porcentajeMayoreo(), $this->proveedorDelDescuento());
     }
 
     /**
@@ -547,6 +547,14 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
         $get = $this->makeGetUtility();
 
         return PedidoForm::porcentajeDe($get('vendedor_id'), $get('descuento_mayoreo_porcentaje'), $get('cliente_id'));
+    }
+
+    /**
+     * Si el descuento del vendedor es solo en lo de un proveedor (Usuarios).
+     */
+    public function proveedorDelDescuento(): ?int
+    {
+        return PedidoForm::proveedorDelDescuentoDe($this->makeGetUtility()('vendedor_id'));
     }
 
     /**

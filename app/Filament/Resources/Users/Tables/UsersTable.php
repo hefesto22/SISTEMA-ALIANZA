@@ -106,6 +106,10 @@ class UsersTable
                     })
                     ->width('9rem')
                     ->toggleable(),
+                TextColumn::make('descuentoProveedor.nombre')
+                    ->label('Descuento en')
+                    ->placeholder('Todo')
+                    ->toggleable(),
                 ToggleColumn::make('is_active')
                     ->label('Activo')
                     ->onColor('success')

@@ -58,6 +58,8 @@ final class VentaEnBodega
 
         $data['en_bodega'] = $enBodega;
         $data['descuento_mayoreo_porcentaje'] = round(max(0.0, min($porcentaje, self::topeDeDescuento($vendedor, $data['cliente_id'] ?? null))), 2);
+        // Si su descuento es solo en lo de un proveedor (Usuarios), el pedido lo guarda.
+        $data['descuento_proveedor_id'] = $data['descuento_mayoreo_porcentaje'] > 0 ? $vendedor?->descuento_proveedor_id : null;
         $data['se_lo_lleva'] = $enBodega && filter_var($data['se_lo_lleva'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         return $data;

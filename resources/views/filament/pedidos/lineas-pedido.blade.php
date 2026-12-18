@@ -48,7 +48,7 @@
 
     $statePath = $getStatePath();
     $lineasIniciales = LineasPedido::normalizar($getState());
-    $resumen = PedidoForm::resumenDe($lineasIniciales, $field->bodegaDelPedido(), null, $field->porcentajeMayoreo());
+    $resumen = PedidoForm::resumenDe($lineasIniciales, $field->bodegaDelPedido(), null, $field->porcentajeMayoreo(), $field->proveedorDelDescuento());
     $hoy = $getPromocionesDeHoy();
     $productosIniciales = count(array_unique(array_column($lineasIniciales, 'producto_id')));
     $edicion = (bool) $getRecord()?->exists;

@@ -62,6 +62,7 @@ use Illuminate\Support\Facades\Auth;
  * @property bool $se_lo_lleva
  * @property bool $a_credito venta a crédito (30 días); sin marcar, al contado
  * @property float $descuento_mayoreo_porcentaje
+ * @property int|null $descuento_proveedor_id el descuento va solo a los productos de este proveedor (vacío: a todos)
  * @property float $descuento_mayoreo
  * @property float $subtotal
  * @property float $descuento
@@ -107,6 +108,7 @@ class Pedido extends Model
         'se_lo_lleva',
         'a_credito',
         'descuento_mayoreo_porcentaje',
+        'descuento_proveedor_id',
     ];
 
     /** @var array<string, mixed> */
@@ -134,6 +136,7 @@ class Pedido extends Model
             'se_lo_lleva'                  => 'boolean',
             'a_credito'                    => 'boolean',
             'descuento_mayoreo_porcentaje' => 'float',
+            'descuento_proveedor_id'       => 'integer',
             'descuento_mayoreo'            => 'float',
             'subtotal'                     => 'float',
             'descuento'                    => 'float',

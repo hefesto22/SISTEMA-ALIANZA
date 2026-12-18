@@ -158,6 +158,31 @@ test('el vendedor de ruta con descuento en Usuarios se lo da al cliente mayorist
     expect($validado->descuento_mayoreo)->toBe(1.5);
 });
 
+test('el descuento puede ser solo en los productos de un proveedor (Usuarios)', function (): void {
+    $otro = Producto::factory()->precio(8.0, 10.0)->create(['margen' => 0.20]);
+    $unOtro = presentacion($otro);
+    $this->encargado->update(['descuento_proveedor_id' => $this->jabon->proveedor_id]);
+
+    $datos = VentaEnBodega::datos(['vendedor_id' => $this->encargado->id, 'cliente_id' => $this->cliente->id, 'descuento_mayoreo_porcentaje' => 10]);
+
+    expect([$otro->proveedor_id !== $this->jabon->proveedor_id, $datos['descuento_proveedor_id']])->toBe([true, $this->jabon->proveedor_id]);
+
+    $pedido = Pedido::query()->create([
+        'bodega_id'                    => $this->bodega->id,
+        'cliente_id'                   => $this->cliente->id,
+        'vendedor_id'                  => $this->encargado->id,
+        'fecha'                        => now(),
+        'en_bodega'                    => true,
+        'descuento_mayoreo_porcentaje' => $datos['descuento_mayoreo_porcentaje'],
+        'descuento_proveedor_id'       => $datos['descuento_proveedor_id'],
+    ]);
+    $pedido->items()->create(['producto_id' => $this->jabon->id, 'presentacion_id' => $this->un->id, 'cantidad' => 5]);
+    $pedido->items()->create(['producto_id' => $otro->id, 'presentacion_id' => $unOtro->id, 'cantidad' => 5]);
+
+    // 5 UN de jabón a L 10 → 5 de descuento; el del otro proveedor, nada.
+    expect(descuentosDeBodega(app(RecalcularPedido::class)->ejecutar($pedido)))->toBe([5.0, 0.0]);
+});
+
 test('mayorista lo marcan administración, el encargado y el vendedor con descuento', function (): void {
     $sinDescuento = User::factory()->create(['bodega_id' => $this->bodega->id]);
     $sinDescuento->assignRole(Rol::Vendedor->value);
