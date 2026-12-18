@@ -186,7 +186,7 @@ final class BorrarPedidos
      *
      * @param list<int> $ids
      */
-    private function devolverExistencias(array $ids): int
+    public function devolverExistencias(array $ids): int
     {
         $movidos = MovimientoInventario::query()
             ->whereIn('pedido_id', $ids)
