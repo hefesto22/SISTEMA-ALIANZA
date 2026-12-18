@@ -1,0 +1,12 @@
+{
+  "nota": "Productos nuevos de Santa Bárbara en alianza, que mandó Ana Ivett (HO63, encargada de SB) por WhatsApp el 18/12/2026. Precios con ISV (todos gravados al 15 %, dijo el cliente); la UN, la que dio o, si no, la caja entre lo que trae. Proveedor: Alimiau, DIA; los demás, INVERSIONES 4A. Se venden solo en SB, con stock infinito. Códigos del sistema siguiendo los de la lista de SB (SB-0039 era el último).",
+  "bodega": "SB",
+  "historial": "Productos nuevos de Santa Bárbara (18/12/2026)",
+  "productos": [
+    {"codigo": "SB-0040", "descripcion": "GALLETA ARTESANA ORIGINAL", "proveedor": "INVERSIONES 4A", "categoria": "GENERAL", "unidad": "CJ", "contenido": 18, "precio": 612, "precio_un": 34},
+    {"codigo": "SB-0041", "descripcion": "JUGO MARINERO PICANTE", "proveedor": "INVERSIONES 4A", "categoria": "GENERAL", "unidad": "CJ", "contenido": 24, "precio": 365, "precio_un": null},
+    {"codigo": "SB-0042", "descripcion": "JUGO MARINERO SIN PICAR", "proveedor": "INVERSIONES 4A", "categoria": "GENERAL", "unidad": "CJ", "contenido": 24, "precio": 365, "precio_un": null},
+    {"codigo": "SB-0043", "descripcion": "ALIMENTO PARA GATOS ALIMIAU 17 LBS", "proveedor": "DIA", "categoria": "GENERAL", "unidad": null, "contenido": null, "precio": null, "precio_un": 430},
+    {"codigo": "SB-0044", "descripcion": "HARINA DE MAIZ MASASUAVE", "proveedor": "INVERSIONES 4A", "categoria": "GENERAL", "unidad": "FB", "contenido": 20, "precio": 215, "precio_un": null}
+  ]
+}

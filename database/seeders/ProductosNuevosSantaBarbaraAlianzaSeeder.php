@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Database\Seeders;
+
+use App\Domain\Inventario\StockInfinitoEnBodega;
+use App\Domain\Precios\PreciosDeBodega;
+use App\Enums\MotivoCambioPrecio;
+use App\Models\Bodega;
+use App\Models\CambioPrecio;
+use App\Models\Categoria;
+use App\Models\Presentacion;
+use App\Models\Producto;
+use App\Models\Proveedor;
+use App\Models\UnidadMedida;
+use App\Models\User;
+use App\Support\Texto;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+
+/**
+ * Productos nuevos de una bodega que manda el cliente con su precio, sin
+ * tocar los demás (database/seeders/data/alianza/santa-barbara-nuevos-2026-12-18.json;
+ * 18/12/2026: los que pidió Ana Ivett para Santa Bárbara).
+ *
+ *  - Se crean con su código, su proveedor (por nombre; si no existe, se
+ *    crea) y su categoría (si no existe en ese proveedor, con 16 %),
+ *    gravados, su UN y su caja o fardo, a los precios que dio (con ISV),
+ *    fijos y sin costo: el costo entra con la primera compra. La UN, la que
+ *    dio o, si no, la caja entre lo que trae.
+ *  - Se venden solo en esa bodega, con stock infinito; en las demás quedan
+ *    como "no se vende". Los demás productos de la bodega no se tocan.
+ *
+ * Se puede volver a correr: el que ya existe (por código) no se repite.
+ *
+ * Uso: php artisan db:seed --class=ProductosNuevosSantaBarbaraAlianzaSeeder --force
+ */
+class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
+{
+    protected string $archivo = 'seeders/data/alianza/santa-barbara-nuevos-2026-12-18.json';
+
+    public function run(StockInfinitoEnBodega $stock): void
+    {
+        /** @var array{bodega: string, historial: string, productos: list<array{codigo: string, descripcion: string, proveedor: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null}>} $datos */
+        $datos = json_decode(File::get(database_path($this->archivo)), true, flags: JSON_THROW_ON_ERROR);
+
+        $bodega = Bodega::query()->where('codigo', $datos['bodega'])->first();
+        $usuario = User::query()->where('is_active', true)->orderBy('id')->get()->first(fn (User $u): bool => $u->veTodasLasBodegas());
+
+        if (! $bodega instanceof Bodega || ! $usuario instanceof User) {
+            $this->command?->error('Hace falta la bodega '.$datos['bodega'].' y un usuario activo de administración.');
+
+            return;
+        }
+
+        DB::transaction(function () use ($datos, $bodega, $usuario, $stock): void {
+            $nuevos = [];
+            $yaEstaban = 0;
+
+            foreach ($datos['productos'] as $p) {
+                if (Producto::query()->where('codigo', $p['codigo'])->exists()) {
+                    $yaEstaban++;
+
+                    continue;
+                }
+
+                $proveedor = Proveedor::query()->firstOrCreate(['nombre' => Texto::mayusculas($p['proveedor'])], ['activo' => true]);
+                $nuevos[] = $this->crear($proveedor, $p, $datos['historial'])->id;
+            }
+
+            PreciosDeBodega::copiarBase($bodega->id, $nuevos);
+            PreciosDeBodega::marcar($bodega->id, $nuevos, true);
+
+            foreach (array_map(intval(...), Bodega::query()->whereKeyNot($bodega->id)->pluck('id')->all()) as $otra) {
+                PreciosDeBodega::marcar($otra, $nuevos, false);
+            }
+
+            $stock->poner($bodega->id, $nuevos, $datos['historial'].': se vende con stock infinito', $usuario);
+
+            $this->command?->info("✓ {$bodega->nombre}: ".count($nuevos).' productos nuevos, '.$yaEstaban.' que ya estaban. Se venden solo ahí, con stock infinito.');
+        });
+    }
+
+    /**
+     * El producto con su UN y su caja a los precios que dio (con ISV),
+     * fijos, sin costo y con su historial (carga inicial).
+     *
+     * @param array{codigo: string, descripcion: string, proveedor: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null} $p
+     */
+    private function crear(Proveedor $proveedor, array $p, string $nota): Producto
+    {
+        $categoria = Categoria::query()->firstOrCreate(
+            ['proveedor_id' => $proveedor->id, 'nombre' => Texto::mayusculas($p['categoria'])],
+            ['margen' => ListaDeBodegaSeeder::MARGEN],
+        );
+
+        $producto = new Producto([
+            'proveedor_id' => $proveedor->id,
+            'categoria_id' => $categoria->id,
+            'codigo'       => $p['codigo'],
+            'descripcion'  => $p['descripcion'],
+            'gravado'      => true,
+            'activo'       => true,
+        ]);
+        $producto->forceFill(['precio_actualizado_at' => now()])->save();
+
+        $caja = $p['contenido'] !== null && $p['contenido'] > 1 && $p['precio'] !== null ? (float) $p['precio'] : null;
+        $unidad = $p['precio_un'] !== null ? (float) $p['precio_un'] : ($caja !== null && $p['contenido'] !== null ? round($caja / $p['contenido'], 2) : 0.0);
+
+        // La UN nace con el producto.
+        $presentaciones = [Presentacion::query()->where('producto_id', $producto->id)->where('es_base', true)->firstOrFail()];
+        $presentaciones[0]->forceFill(['precio' => ListaDeBodegaSeeder::sinIsv($unidad, true), 'precio_fijo' => true])->save();
+
+        if ($caja !== null) {
+            $presentaciones[] = Presentacion::query()->create([
+                'producto_id'      => $producto->id,
+                'unidad_medida_id' => (int) UnidadMedida::query()->where('codigo', $p['unidad'] ?? 'CJ')->valueOrFail('id'),
+                'contenido'        => $p['contenido'],
+                'precio'           => ListaDeBodegaSeeder::sinIsv($caja, true),
+                'precio_fijo'      => true,
+            ]);
+        }
+
+        foreach ($presentaciones as $presentacion) {
+            CambioPrecio::query()->create([
+                'producto_id'     => $producto->id,
+                'presentacion_id' => $presentacion->id,
+                'user_id'         => null,
+                'bodega_id'       => null,
+                'motivo'          => MotivoCambioPrecio::CargaInicial,
+                'costo_anterior'  => null,
+                'costo_nuevo'     => 0,
+                'precio_anterior' => null,
+                'precio_nuevo'    => $presentacion->precio,
+                'margen'          => $categoria->margen,
+                'nota'            => $nota,
+            ]);
+        }
+
+        return $producto;
+    }
+}
