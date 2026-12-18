@@ -1,13 +1,14 @@
 {
     "bodega": "COP",
-    "origen": "Usuarios_Hosana_-_Santa_Rosa_de_Copán.xlsx (2026-12-16). Sin la fila de ejemplo (Juan Carlos Pérez López). Facturador = bodega. Sophia pone las promociones (pedido del cliente), sin bodega.",
+    "origen": "Las listas de Santa Rosa de Copán de alianza y de hosana (2026-12-16), juntas: el 2026-12-17 el cliente pidió todos los de bodega en los dos sistemas, con el mismo código. Antes de correrla en alianza: usuarios:cambiar-codigo HO55 HO66 (Facturador) y HO56 HO55 (Mayra). Sophia, bodega y promociones en los dos. Facturador = bodega.",
     "usuarios": [
-        {"codigo": "HO52", "nombre": "Mayra Liseth Torres Mateu", "cargo": "administracion", "telefono": "9895-5334"},
+        {"codigo": "HO55", "nombre": "Mayra Liseth Torres Mateu", "cargo": "administracion", "telefono": "9895-5334"},
+        {"codigo": "HO53", "nombre": "Sophia Denisse Cardona Velasquez", "cargo": "bodega", "promociones": true, "telefono": "3314-5426"},
         {"codigo": "HO56", "nombre": "Keren Daniela Tabora Torres", "cargo": "bodega", "telefono": "9655-8267"},
+        {"codigo": "HO57", "nombre": "Briyeth Larissa Morales Pacheco", "cargo": "bodega", "telefono": "9312-1486"},
+        {"codigo": "HO66", "nombre": "Facturador Copan", "cargo": "bodega", "telefono": "3314-5426"},
         {"codigo": "HO04", "nombre": "Jesus Humberto Martinez", "cargo": "vendedor", "telefono": "9779-7186"},
         {"codigo": "HO06", "nombre": "Juan Antonio Torres Mateu", "cargo": "vendedor", "telefono": "9976-5833"},
-        {"codigo": "HO54", "nombre": "Carlos Josue Erazo Santos", "cargo": "vendedor", "telefono": "9690-6692"},
-        {"codigo": "HO57", "nombre": "Briyeth Larissa Morales Pacheco", "cargo": "bodega", "telefono": "9312-1486"},
-        {"codigo": "HO53", "nombre": "Sophia Denisse Cardona Velasquez", "cargo": "promociones", "telefono": "3314-5426"}
+        {"codigo": "HO54", "nombre": "Carlos Josue Erazo Santos", "cargo": "vendedor", "telefono": "9690-6692"}
     ]
 }
