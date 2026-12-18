@@ -125,7 +125,10 @@ final class LiquidarCarga
             ])->save();
 
             // Ya liquidado, el manifiesto no recibe más: lo que no se entregó va al abierto de hoy.
-            $carga->manifiesto?->forceFill(['liquidado_at' => now()])->save();
+            // La de solo un vendedor no lo cierra: falta la general, con lo de los demás.
+            if (! $carga->esDeUnVendedor()) {
+                $carga->manifiesto?->forceFill(['liquidado_at' => now()])->save();
+            }
 
             foreach ($pasan as $renglon) {
                 $this->reposiciones->pasarAlSiguiente($renglon, $usuario);
@@ -134,7 +137,8 @@ final class LiquidarCarga
             Bitacora::anotar(
                 $carga->manifiesto_id,
                 AccionBitacora::Liquido,
-                "Entregadas {$cuenta['entregadas']} de ".($cuenta['entregadas'] + count($anuladas)).' · debía traer '.lempiras($cuenta['debe_traer']).' · trajo '.lempiras($cuenta['trajo']).' · '.CuentaCarga::texto($cuenta['diferencia'])
+                ($carga->esDeUnVendedor() ? 'Solo las de '.$carga->nombreDelVendedor().' · ' : '')
+                ."Entregadas {$cuenta['entregadas']} de ".($cuenta['entregadas'] + count($anuladas)).' · debía traer '.lempiras($cuenta['debe_traer']).' · trajo '.lempiras($cuenta['trajo']).' · '.CuentaCarga::texto($cuenta['diferencia'])
                     .($motivo === null ? '' : ' · '.$motivo->getLabel())
                     .($carga->nota === null ? '' : ' · '.$carga->nota),
                 $usuario,

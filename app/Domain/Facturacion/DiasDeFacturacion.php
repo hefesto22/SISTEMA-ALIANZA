@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Facturacion;
 
 use App\Domain\Cargas\LiquidacionDelManifiesto;
+use App\Enums\EstadoCarga;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
 use App\Enums\EstadoReposicion;
@@ -17,6 +18,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use stdClass;
@@ -138,10 +140,13 @@ final class DiasDeFacturacion
             ->selectRaw('manifiesto_id, COUNT(*) AS cambios')
             ->groupBy('manifiesto_id');
 
-        // Los pedidos que faltan de validar o de imprimir (así no se liquida).
+        // Los pedidos que faltan de validar o de imprimir (así no se liquida). Con un
+        // solo vendedor escogido se liquidan aparte sus facturas: cuentan solo los suyos.
+        $vendedor = $liquidadas ? null : $filtro->vendedorParaLiquidar();
         $sinImprimir = Pedido::query()
             ->toBase()
             ->whereNotNull('manifiesto_id')
+            ->when($vendedor !== null, fn (QueryBuilder $q): QueryBuilder => $q->where('vendedor_id', $vendedor))
             ->whereIn('estado', [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value])
             ->selectRaw('manifiesto_id, COUNT(*) AS sin_imprimir')
             ->groupBy('manifiesto_id');
@@ -153,7 +158,10 @@ final class DiasDeFacturacion
             ->leftJoinSub($facturas, 'f', 'f.manifiesto_id', '=', 'manifiestos.id')
             ->leftJoinSub($cambios, 'o', 'o.manifiesto_id', '=', 'manifiestos.id')
             ->leftJoinSub($sinImprimir, 'p', 'p.manifiesto_id', '=', 'manifiestos.id')
-            ->leftJoin('cargas', 'cargas.manifiesto_id', '=', 'manifiestos.id')
+            // La liquidación general; con un solo vendedor escogido, la suya que está por liquidar.
+            ->leftJoin('cargas', fn (JoinClause $j): JoinClause => $vendedor === null
+                ? $j->on('cargas.manifiesto_id', '=', 'manifiestos.id')->whereNull('cargas.vendedor_id')
+                : $j->on('cargas.manifiesto_id', '=', 'manifiestos.id')->where('cargas.vendedor_id', '=', $vendedor)->where('cargas.estado', '=', EstadoCarga::EnRuta->value))
             ->select([
                 'manifiestos.id AS manifiesto_id', 'manifiestos.codigo', 'manifiestos.fecha AS dia', 'manifiestos.bodega_id', 'manifiestos.liquidado_at',
                 'f.cuantas', 'f.total', 'f.anuladas', 'f.copias', 'f.desde', 'f.hasta', 'f.sustituciones', 'f.por_liquidar',

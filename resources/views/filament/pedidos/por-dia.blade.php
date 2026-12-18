@@ -53,6 +53,8 @@
     $filtros ??= null;
     $filtrando ??= false;
     $nombreDelFiltro ??= null;
+    /** Con un solo vendedor escogido, "Liquidar" es de solo sus facturas: su código. */
+    $aparte ??= null;
     /** @var \App\Domain\Facturacion\FiltroDeCuadros|null $filtro */
     $filtro ??= null;
 @endphp
@@ -277,7 +279,7 @@
     @if ($porDia && $filtrando && filled($nombreDelFiltro))
         <p class="pd-filtrado">
             {{ svg('heroicon-m-information-circle', 'pd-icono') }}
-            <span>Se ve solo lo de {{ $nombreDelFiltro }}.{{ $liquida ? ' «Liquidar» es de todo el manifiesto.' : '' }}</span>
+            <span>Se ve solo lo de {{ $nombreDelFiltro }}.{{ $liquida ? ($aparte !== null ? ' «Liquidar» liquida aparte solo las facturas de '.$aparte.', aunque falten las de los demás.' : ' «Liquidar» es de todo el manifiesto.') : '' }}</span>
         </p>
     @endif
 
@@ -388,12 +390,12 @@
                             @endif
                             @if ($liquida)
                                 @if ($d->sinImprimir > 0)
-                                    <x-filament::button size="sm" icon="heroicon-o-banknotes" :disabled="true" title="Faltan pedidos de este manifiesto por validar o imprimir">
-                                        Liquidar
+                                    <x-filament::button size="sm" icon="heroicon-o-banknotes" :disabled="true" :title="$aparte !== null ? 'Faltan pedidos de '.$aparte.' por validar o imprimir' : 'Faltan pedidos de este manifiesto por validar o imprimir'">
+                                        {{ $aparte !== null ? 'Liquidar las de '.$aparte : 'Liquidar' }}
                                     </x-filament::button>
                                 @else
-                                    <x-filament::button size="sm" icon="heroicon-o-banknotes" wire:click="mountAction('liquidarManifiesto', {{ $argumentos }})">
-                                        {{ $d->liquidando ? 'Seguir liquidando' : 'Liquidar' }}
+                                    <x-filament::button size="sm" icon="heroicon-o-banknotes" wire:click="mountAction('liquidarManifiesto', {{ $argumentos }})" :title="$aparte !== null ? 'Solo las facturas de '.$aparte.', con su propio cuadre; el resto del manifiesto se liquida después' : null">
+                                        {{ $aparte !== null ? ($d->liquidando ? 'Seguir con las de '.$aparte : 'Liquidar las de '.$aparte) : ($d->liquidando ? 'Seguir liquidando' : 'Liquidar') }}
                                     </x-filament::button>
                                 @endif
                             @elseif ($verLaLiquidacion !== null)

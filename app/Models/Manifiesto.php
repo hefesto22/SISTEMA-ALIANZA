@@ -237,14 +237,15 @@ class Manifiesto extends Model
     }
 
     /**
-     * Su liquidación (el cuadre): se abre sola al imprimir sus facturas;
-     * null si todavía no tiene facturas impresas.
+     * Su liquidación general (el cuadre que lo cierra): se abre sola al
+     * imprimir sus facturas; null si todavía no tiene facturas impresas. Las
+     * de solo un vendedor (vendedor_id) no son esta.
      *
      * @return HasOne<Carga, $this>
      */
     public function liquidacion(): HasOne
     {
-        return $this->hasOne(Carga::class);
+        return $this->hasOne(Carga::class)->whereNull('vendedor_id');
     }
 
     /**

@@ -266,6 +266,18 @@ class User extends Authenticatable implements FilamentUser
             && ! $this->hasRole(Rol::Vendedor->value);
     }
 
+    /**
+     * Puede marcar o quitar a un cliente como mayorista: administración, el
+     * encargado de bodega y el vendedor de ruta que tiene descuento (se lo da
+     * a los mayoristas: VentaEnBodega::topeDeDescuento).
+     */
+    public function marcaMayoristas(): bool
+    {
+        return $this->veTodasLasBodegas()
+            || $this->hasRole(Rol::Bodega->value)
+            || ($this->hasRole(Rol::Vendedor->value) && $this->descuento_maximo > 0);
+    }
+
     // ─── Relaciones jerárquicas ───────────────────────────────
 
     /**

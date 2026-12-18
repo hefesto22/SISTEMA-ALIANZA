@@ -539,14 +539,14 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
     }
 
     /**
-     * El descuento de venta en bodega que vale con el vendedor y el %
-     * escogidos (0 si el vendedor no vende en bodega).
+     * El descuento del pedido que vale con el vendedor, el cliente y el %
+     * escogidos (venta en bodega, o el vendedor de ruta con un mayorista).
      */
     public function porcentajeMayoreo(): float
     {
         $get = $this->makeGetUtility();
 
-        return PedidoForm::porcentajeDe($get('vendedor_id'), $get('descuento_mayoreo_porcentaje'));
+        return PedidoForm::porcentajeDe($get('vendedor_id'), $get('descuento_mayoreo_porcentaje'), $get('cliente_id'));
     }
 
     /**

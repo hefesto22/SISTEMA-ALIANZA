@@ -36,6 +36,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $bodega_id
  * @property int|null $manifiesto_id el que se liquida (las cargas de antes no tienen)
+ * @property int|null $vendedor_id solo las facturas de este vendedor del manifiesto (vacío: la general, la que cierra el manifiesto)
  * @property Carbon $fecha
  * @property int|null $repartidor_id quién salió (solo las cargas de antes)
  * @property string|null $camion
@@ -61,6 +62,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Bodega $bodega
  * @property-read Manifiesto|null $manifiesto
+ * @property-read User|null $vendedor
  * @property-read User|null $repartidor
  * @property-read User|null $liquidador
  * @property-read Collection<int, CargaFactura> $renglones
@@ -80,6 +82,7 @@ class Carga extends Model
     protected $fillable = [
         'bodega_id',
         'manifiesto_id',
+        'vendedor_id',
         'fecha',
         'repartidor_id',
         'estado',
@@ -101,6 +104,7 @@ class Carga extends Model
         return [
             'bodega_id'         => 'integer',
             'manifiesto_id'     => 'integer',
+            'vendedor_id'       => 'integer',
             'repartidor_id'     => 'integer',
             'fecha'             => 'date',
             'estado'            => EstadoCarga::class,
@@ -135,6 +139,16 @@ class Carga extends Model
     public function manifiesto(): BelongsTo
     {
         return $this->belongsTo(Manifiesto::class);
+    }
+
+    /**
+     * El vendedor de las facturas que liquida (solo las de un vendedor).
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function vendedor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'vendedor_id')->withTrashed();
     }
 
     /**
@@ -228,14 +242,41 @@ class Carga extends Model
     }
 
     /**
-     * Cómo se nombra: el código del manifiesto que liquida ("MAN-COP-00067")
-     * o, si es una carga de antes, su número ("CAR-000123").
+     * Cómo se nombra: el código del manifiesto que liquida ("MAN-COP-00067"),
+     * con el vendedor si es solo lo suyo ("MAN-COP-00067 · HO48 · HUMBERTO"), o, si es
+     * una carga de antes, su número ("CAR-000123").
      */
     public function nombre(): string
     {
         $manifiesto = $this->manifiesto;
 
-        return $manifiesto === null ? $this->numero() : $manifiesto->codigo;
+        if ($manifiesto === null) {
+            return $this->numero();
+        }
+
+        return $this->vendedor_id === null ? $manifiesto->codigo : $manifiesto->codigo.' · '.$this->nombreDelVendedor();
+    }
+
+    /**
+     * Solo las facturas de un vendedor (no la general del manifiesto).
+     */
+    public function esDeUnVendedor(): bool
+    {
+        return $this->vendedor_id !== null;
+    }
+
+    /**
+     * "HO48 · HUMBERTO MARTINEZ" (o solo el nombre, sin código).
+     */
+    public function nombreDelVendedor(): string
+    {
+        $vendedor = $this->vendedor;
+
+        if ($vendedor === null) {
+            return '';
+        }
+
+        return filled($vendedor->codigo) ? $vendedor->codigo.' · '.$vendedor->name : $vendedor->name;
     }
 
     public function enRuta(): bool

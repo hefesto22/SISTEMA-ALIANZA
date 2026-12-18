@@ -30,7 +30,7 @@
         $f['corto'], $f['numero'], $f['cliente'], $f['municipio'], $f['pedido'], $f['ruta'], $f['vendio'],
     ]))));
     $boton = $d['carga']->empezada() ? 'Seguir liquidando' : 'Liquidar';
-    $faltan = $d['carga']->manifiesto === null ? 0 : \App\Domain\Cargas\LiquidacionDelManifiesto::sinImprimir($d['carga']->manifiesto);
+    $faltan = $d['carga']->manifiesto === null ? 0 : \App\Domain\Cargas\LiquidacionDelManifiesto::sinImprimir($d['carga']->manifiesto, $d['carga']->vendedor_id);
 
     // El resumen: solo las facturas vigentes (las anuladas no cuentan).
     $vigentes = array_values(array_filter($facturas, fn (array $f): bool => $f['vigente']));

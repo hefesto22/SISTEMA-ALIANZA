@@ -132,6 +132,13 @@ class ClienteResource extends Resource
                     ->toggleable()
                     ->visible(fn (): bool => Acceso::veTodo())
                     ->visibleFrom('md'),
+                // Solo los mayoristas llevan el ícono.
+                IconColumn::make('mayorista')
+                    ->icon(fn (Cliente $record): ?Heroicon => $record->mayorista ? Heroicon::OutlinedReceiptPercent : null)
+                    ->color('primary')
+                    ->tooltip(fn (Cliente $record): ?string => $record->mayorista ? 'Mayorista: el vendedor con descuento autorizado se lo puede dar' : null)
+                    ->toggleable()
+                    ->visibleFrom('md'),
                 IconColumn::make('activo')
                     ->boolean()
                     ->visibleFrom('md'),
@@ -167,6 +174,8 @@ class ClienteResource extends Resource
                     ->query(fn (Builder $query): Builder => $query->whereNull('municipio_id'))
                     ->toggle()
                     ->visible(fn (): bool => Acceso::veTodo()),
+                TernaryFilter::make('mayorista')
+                    ->label('Mayorista'),
                 TernaryFilter::make('activo')
                     ->default(true)
                     ->visible(! $esVendedor),

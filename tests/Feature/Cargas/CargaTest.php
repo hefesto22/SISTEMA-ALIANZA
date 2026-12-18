@@ -152,6 +152,42 @@ test('el manifiesto se liquida completo: lleva sus facturas, no se abre con pedi
     expect(fn () => $preparar($otro))->toThrow(ReglaNegocioException::class, 'no es de su bodega');
 });
 
+test('las facturas de un vendedor se liquidan aparte aunque falten pedidos de otros; la general no las lleva y es la que cierra el manifiesto', function (): void {
+    $humberto = User::factory()->create(['bodega_id' => $this->bodega->id, 'codigo' => 'HO48']);
+    $humberto->assignRole(Rol::Vendedor->value);
+    $deSiempre = $this->vendedor;
+    $this->vendedor = $humberto;
+    $suyo = pedidoParaCarga($this, 10);
+    $this->vendedor = $deSiempre;
+    $ajeno = preventaParaLiquidar($this, 4);
+    $manifiesto = manifiestoDe($suyo);
+    $liquidacion = app(LiquidacionDelManifiesto::class);
+
+    // Todo el manifiesto no: falta el pedido del otro. Solo las de HO48 sí.
+    expect(fn () => $liquidacion->preparar($manifiesto, $this->encargado))->toThrow(ReglaNegocioException::class, 'Falta 1 pedido');
+
+    $aparte = $liquidacion->preparar($manifiesto, $this->encargado, $humberto->id);
+
+    expect([$aparte->vendedor_id, $aparte->esDeUnVendedor(), str_starts_with($aparte->nombre(), 'MAN-COP-00001 · HO48')])->toBe([$humberto->id, true, true])
+        ->and($aparte->renglones()->pluck('factura_id')->all())->toBe([facturaDe($suyo)->id]);
+
+    app(LiquidarCarga::class)->ejecutar($aparte, ['entregas' => [], 'efectivo' => facturaDe($suyo)->total, 'cheques' => [], 'transferencias' => []], $this->encargado);
+
+    // Liquidada la de él, el manifiesto sigue abierto.
+    expect(manifiestoDe($suyo)->liquidado_at)->toBeNull();
+
+    // La general lleva solo lo de los demás y cierra el manifiesto.
+    app(ValidarDespacho::class)->ejecutar($ajeno, [], $this->encargado);
+    imprimir($ajeno, $this->encargado);
+    $general = $liquidacion->preparar($manifiesto, $this->encargado);
+
+    expect([$general->vendedor_id, $general->renglones()->pluck('factura_id')->all()])->toBe([null, [facturaDe($ajeno)->id]]);
+
+    app(LiquidarCarga::class)->ejecutar($general, ['entregas' => [], 'efectivo' => facturaDe($ajeno)->total, 'cheques' => [], 'transferencias' => []], $this->encargado);
+
+    expect(manifiestoDe($suyo)->liquidado_at)->not->toBeNull();
+});
+
 test('la que sustituye a una corregida entra en la misma liquidación; una factura nueva entra sola, pero la pantalla abierta pide volver a abrirla', function (): void {
     $pedido = pedidoParaCarga($this, 10);
     $carga = app(LiquidacionDelManifiesto::class)->preparar(manifiestoDe($pedido), $this->encargado);

@@ -84,6 +84,10 @@ use Illuminate\Support\HtmlString;
  * "Venta en bodega": un descuento a todo el pedido hasta su tope (Usuarios)
  * y si el cliente se lo lleva o va en camión. Al guardar queda validada
  * (VentaEnBodega).
+ *
+ * Descuento al mayorista: el vendedor de ruta que tiene descuento en
+ * Usuarios, con un cliente mayorista, ve "Descuento al mayorista" con el
+ * mismo campo (hasta su tope). El pedido sigue siendo de preventa.
  */
 class PedidoForm
 {
@@ -269,13 +273,15 @@ class PedidoForm
                             ->columnSpanFull(),
                     ]),
 
-                Section::make('Venta en bodega')
-                    ->description('El cliente está en la bodega. Al guardar, la venta queda validada (sale de la bodega) y lista para imprimir.')
-                    ->icon(Heroicon::OutlinedBuildingStorefront)
+                Section::make(fn (Get $get): string => self::vendedorEnBodega($get) instanceof User ? 'Venta en bodega' : 'Descuento al mayorista')
+                    ->description(fn (Get $get): string => self::vendedorEnBodega($get) instanceof User
+                        ? 'El cliente está en la bodega. Al guardar, la venta queda validada (sale de la bodega) y lista para imprimir.'
+                        : 'El cliente es mayorista y usted tiene descuento autorizado.')
+                    ->icon(fn (Get $get): Heroicon => self::vendedorEnBodega($get) instanceof User ? Heroicon::OutlinedBuildingStorefront : Heroicon::OutlinedReceiptPercent)
                     ->columns(['default' => 1, 'md' => 2])
                     ->columnSpanFull()
                     ->extraAttributes(['class' => 'pv'])
-                    ->visible(fn (Get $get): bool => self::vendedorEnBodega($get) instanceof User)
+                    ->visible(fn (Get $get): bool => self::vendedorEnBodega($get) instanceof User || self::topeDe($get) > 0)
                     ->schema([
                         TextInput::make('descuento_mayoreo_porcentaje')
                             ->label('Descuento a todo el pedido')
@@ -289,6 +295,7 @@ class PedidoForm
                             ->helperText(fn (Get $get): string => self::topeDe($get) <= 0
                                 ? 'Este usuario no tiene descuento autorizado (se pone en Usuarios).'
                                 : 'Hasta '.self::porcentajeTexto(self::topeDe($get)).'. Va a todos los productos que no traen promoción, sin bajar del costo.'),
+                        // Solo la venta en bodega escoge si se lo lleva; la preventa va en camión.
                         ToggleButtons::make('se_lo_lleva')
                             ->label('Entrega')
                             ->boolean('Se lo lleva', 'Va en camión')
@@ -297,7 +304,8 @@ class PedidoForm
                             ->default(true)
                             ->required()
                             ->inline()
-                            ->helperText('Se lo lleva: no pasa por Cargar camión. Va en camión: queda en Impreso para cargarlo.'),
+                            ->helperText('Se lo lleva: no pasa por Cargar camión. Va en camión: queda en Impreso para cargarlo.')
+                            ->visible(fn (Get $get): bool => self::vendedorEnBodega($get) instanceof User),
                     ]),
 
                 Section::make('Productos')
@@ -402,13 +410,18 @@ class PedidoForm
     }
 
     /**
-     * El % de venta en bodega que vale con lo escogido en el formulario
-     * (vendedor y %): 0 si el vendedor no vende en bodega; si no, sin pasar
-     * de su tope. Para el total de la preventa.
+     * El % de descuento que vale con lo escogido en el formulario (vendedor,
+     * cliente y %): sin pasar del tope que tiene el vendedor con ese cliente
+     * (VentaEnBodega::topeDeDescuento). El vendedor de ruta no escoge
+     * vendedor: es él. Para el total de la preventa.
      */
-    public static function porcentajeDe(mixed $vendedorId, mixed $porcentaje): float
+    public static function porcentajeDe(mixed $vendedorId, mixed $porcentaje, mixed $clienteId = null): float
     {
-        $datos = VentaEnBodega::datos(['vendedor_id' => $vendedorId, 'descuento_mayoreo_porcentaje' => $porcentaje]);
+        if (! is_numeric($vendedorId) && Acceso::esVendedor()) {
+            $vendedorId = Acceso::usuario()?->id;
+        }
+
+        $datos = VentaEnBodega::datos(['vendedor_id' => $vendedorId, 'cliente_id' => $clienteId, 'descuento_mayoreo_porcentaje' => $porcentaje]);
 
         return is_float($datos['descuento_mayoreo_porcentaje']) ? $datos['descuento_mayoreo_porcentaje'] : 0.0;
     }
@@ -425,11 +438,16 @@ class PedidoForm
     }
 
     /**
-     * Hasta cuánto descuento puede dar el vendedor escogido (0 si no vende en bodega).
+     * Hasta cuánto descuento puede dar el vendedor del pedido al cliente
+     * escogido (VentaEnBodega::topeDeDescuento): el de bodega, su tope; el de
+     * ruta, su tope si el cliente es mayorista; si no, 0.
      */
     private static function topeDe(Get $get): float
     {
-        return self::vendedorEnBodega($get)->descuento_maximo ?? 0.0;
+        $id = $get('vendedor_id');
+        $vendedor = is_numeric($id) ? User::query()->find((int) $id) : (Acceso::esVendedor() ? Acceso::usuario() : null);
+
+        return VentaEnBodega::topeDeDescuento($vendedor, $get('cliente_id'));
     }
 
     /**

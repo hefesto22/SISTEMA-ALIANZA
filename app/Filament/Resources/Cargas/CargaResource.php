@@ -103,11 +103,13 @@ class CargaResource extends Resource
     {
         $usuario = Acceso::usuario();
         $query = Carga::query()
-            ->with(['bodega:id,nombre', 'manifiesto:id,codigo,fecha', 'repartidor:id,name'])
+            ->with(['bodega:id,nombre', 'manifiesto:id,codigo,fecha', 'repartidor:id,name', 'vendedor:id,name,codigo'])
             ->withCount('renglones')
+            // La de solo un vendedor cuenta solo los pedidos de él.
             ->addSelect(['pedidos_sin_imprimir' => Pedido::query()
                 ->selectRaw('count(*)')
                 ->whereColumn('pedidos.manifiesto_id', 'cargas.manifiesto_id')
+                ->whereRaw('(cargas.vendedor_id IS NULL OR pedidos.vendedor_id = cargas.vendedor_id)')
                 ->whereIn('pedidos.estado', [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value]),
             ]);
 
@@ -121,7 +123,7 @@ class CargaResource extends Resource
                 TextColumn::make('id')
                     ->label('Manifiesto')
                     ->formatStateUsing(fn (Carga $record): string => $record->nombre())
-                    ->description(fn (Carga $record): ?string => $record->manifiesto === null ? ($record->repartidor === null ? null : 'Carga de antes · '.$record->repartidor->name) : 'Pedidos del '.$record->manifiesto->fecha->format('d/m/Y'))
+                    ->description(fn (Carga $record): ?string => $record->manifiesto === null ? ($record->repartidor === null ? null : 'Carga de antes · '.$record->repartidor->name) : 'Pedidos del '.$record->manifiesto->fecha->format('d/m/Y').($record->esDeUnVendedor() ? ' · solo las de este vendedor' : ''))
                     ->fontFamily(FontFamily::Mono)
                     ->size(TextSize::Small)
                     ->weight(FontWeight::SemiBold)

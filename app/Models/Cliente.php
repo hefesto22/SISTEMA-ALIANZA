@@ -36,6 +36,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $municipio_id
  * @property int|null $bodega_id
  * @property bool $activo
+ * @property bool $mayorista el vendedor de ruta con descuento (Usuarios) solo se lo da a estos
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Bodega|null $bodega
@@ -63,6 +64,7 @@ class Cliente extends Model
         'municipio_id',
         'bodega_id',
         'activo',
+        'mayorista',
     ];
 
     /**
@@ -71,7 +73,8 @@ class Cliente extends Model
     protected function casts(): array
     {
         return [
-            'activo' => 'boolean',
+            'activo'    => 'boolean',
+            'mayorista' => 'boolean',
         ];
     }
 

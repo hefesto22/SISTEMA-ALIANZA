@@ -78,12 +78,14 @@ test('el teléfono guardado con +504 se ve en sus 8 dígitos', function (): void
     expect($usuario->fresh()?->phone)->toBe('99887766');
 });
 
-test('el descuento se pone desde la lista: del 0 al 100 y solo a los de bodega', function (): void {
+test('el descuento se pone desde la lista: del 0 al 100, a los de bodega y a los vendedores', function (): void {
     $bodega = Bodega::factory()->create();
     $encargado = User::factory()->create(['bodega_id' => $bodega->id, 'created_by' => $this->super->id]);
     $encargado->assignRole(Rol::Bodega->value);
     $vendedor = User::factory()->create(['bodega_id' => $bodega->id, 'created_by' => $this->super->id]);
     $vendedor->assignRole(Rol::Vendedor->value);
+    $promociones = User::factory()->create(['created_by' => $this->super->id]);
+    $promociones->assignRole(Rol::Promociones->value);
 
     Livewire::test(ListUsers::class)
         ->assertTableColumnVisible('descuento_maximo')
@@ -92,13 +94,15 @@ test('el descuento se pone desde la lista: del 0 al 100 y solo a los de bodega',
 
     expect($encargado->fresh()?->descuento_maximo)->toBe(12.5);
 
-    // Más de 100 no, y al vendedor de ruta no se le pone.
+    // Más de 100 no. Al vendedor de ruta sí (se lo da a los mayoristas); a los demás no.
     Livewire::test(ListUsers::class)
         ->call('updateTableColumnState', 'descuento_maximo', (string) $encargado->getKey(), '150')
-        ->call('updateTableColumnState', 'descuento_maximo', (string) $vendedor->getKey(), '10');
+        ->call('updateTableColumnState', 'descuento_maximo', (string) $vendedor->getKey(), '3')
+        ->call('updateTableColumnState', 'descuento_maximo', (string) $promociones->getKey(), '10');
 
     expect($encargado->fresh()?->descuento_maximo)->toBe(12.5)
-        ->and($vendedor->fresh()?->descuento_maximo)->toBe(0.0);
+        ->and($vendedor->fresh()?->descuento_maximo)->toBe(3.0)
+        ->and($promociones->fresh()?->descuento_maximo)->toBe(0.0);
 });
 
 test('los roles se ven con su nombre', function (): void {

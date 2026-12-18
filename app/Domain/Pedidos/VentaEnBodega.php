@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Pedidos;
 
 use App\Enums\Rol;
+use App\Models\Cliente;
 use App\Models\Pedido;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,7 +28,12 @@ use Illuminate\Database\Eloquent\Builder;
  *    (LineasPedido::controlaDisponible). En una bodega con stock infinito
  *    no hay límite y no sale nada (ModoInventario).
  *
- * Los vendedores de ruta no dan descuento.
+ * Descuento del vendedor de ruta (2026-12-18, pedido del cliente): el que
+ * tiene descuento en Usuarios (`descuento_maximo`) se lo puede dar, hasta
+ * su tope, a los clientes mayoristas (`clientes.mayorista`). El pedido sigue
+ * siendo de preventa (no es venta en bodega): va en camión, se valida como
+ * siempre y cuenta para su comisión, con la venta ya rebajada. Los demás
+ * vendedores de ruta no dan descuento. Ver topeDeDescuento().
  */
 final class VentaEnBodega
 {
@@ -36,11 +42,11 @@ final class VentaEnBodega
     ) {}
 
     /**
-     * Lo del formulario del pedido, revisado según quién vende: si es venta
-     * en bodega, el % no pasa del tope del vendedor (ni baja de 0); si no, va
-     * sin descuento y en camión. No confía en lo que mandó el formulario.
+     * Lo del formulario del pedido, revisado según quién vende y a quién: el
+     * % no pasa del tope que tiene (topeDeDescuento) ni baja de 0. Si no es
+     * venta en bodega, va en camión. No confía en lo que mandó el formulario.
      *
-     * @param array<string, mixed> $data con vendedor_id
+     * @param array<string, mixed> $data con vendedor_id y cliente_id
      *
      * @return array<string, mixed>
      */
@@ -51,10 +57,33 @@ final class VentaEnBodega
         $porcentaje = is_numeric($data['descuento_mayoreo_porcentaje'] ?? null) ? (float) $data['descuento_mayoreo_porcentaje'] : 0.0;
 
         $data['en_bodega'] = $enBodega;
-        $data['descuento_mayoreo_porcentaje'] = $enBodega ? round(max(0.0, min($porcentaje, $vendedor->descuento_maximo)), 2) : 0.0;
+        $data['descuento_mayoreo_porcentaje'] = round(max(0.0, min($porcentaje, self::topeDeDescuento($vendedor, $data['cliente_id'] ?? null))), 2);
         $data['se_lo_lleva'] = $enBodega && filter_var($data['se_lo_lleva'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         return $data;
+    }
+
+    /**
+     * Hasta cuánto descuento puede dar $vendedor en un pedido de $clienteId:
+     *  - el que vende en bodega, su tope (`descuento_maximo`), a cualquiera;
+     *  - el vendedor de ruta, su tope, solo si el cliente es mayorista;
+     *  - nadie más (0).
+     */
+    public static function topeDeDescuento(?User $vendedor, mixed $clienteId): float
+    {
+        if ($vendedor === null || $vendedor->descuento_maximo <= 0) {
+            return 0.0;
+        }
+
+        if ($vendedor->vendeEnBodega()) {
+            return $vendedor->descuento_maximo;
+        }
+
+        if (! $vendedor->hasRole(Rol::Vendedor->value) || ! is_numeric($clienteId)) {
+            return 0.0;
+        }
+
+        return Cliente::query()->whereKey((int) $clienteId)->where('mayorista', true)->exists() ? $vendedor->descuento_maximo : 0.0;
     }
 
     /**

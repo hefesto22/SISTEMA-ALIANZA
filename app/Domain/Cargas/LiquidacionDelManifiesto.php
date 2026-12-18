@@ -52,25 +52,42 @@ use Illuminate\Support\Facades\DB;
  *
  * porLiquidar(): las facturas que faltan de liquidar (Pedidos → Impreso);
  * las demás impresas ya se entregaron (Liquidado).
+ *
+ * Solo las de un vendedor (2026-12-18, pedido del cliente: el vendedor que
+ * factura el mismo día va liquidando lo suyo): preparar() con $vendedorId
+ * abre una liquidación aparte (Carga con vendedor_id) con solo las facturas
+ * de ese vendedor. Pide que estén impresos solo sus pedidos; los de los
+ * demás pueden seguir pendientes. No lleva órdenes de cambio y no cierra el
+ * manifiesto: lo cierra la general (vendedor_id vacío), que ya no lleva
+ * esas facturas. Puede haber varias del mismo vendedor (en la mañana y en
+ * la tarde), pero solo una por liquidar a la vez.
  */
 final class LiquidacionDelManifiesto
 {
-    public function preparar(Manifiesto $manifiesto, User $usuario): Carga
+    /**
+     * "Liquidar" del manifiesto (o, con $vendedorId, solo las facturas de ese
+     * vendedor): abre o retoma su liquidación y la pone al día.
+     */
+    public function preparar(Manifiesto $manifiesto, User $usuario, ?int $vendedorId = null): Carga
     {
         if (! $usuario->veTodasLasBodegas() && $usuario->bodega_id !== $manifiesto->bodega_id) {
             throw new ReglaNegocioException('Ese manifiesto no es de su bodega.');
         }
 
-        return DB::transaction(function () use ($manifiesto, $usuario): Carga {
+        return DB::transaction(function () use ($manifiesto, $usuario, $vendedorId): Carga {
             $manifiesto = Manifiesto::query()->lockForUpdate()->findOrFail($manifiesto->id);
 
             if ($manifiesto->estaLiquidado()) {
                 throw new ReglaNegocioException("El manifiesto {$manifiesto->codigo} ya se liquidó.");
             }
 
-            self::exigirImpresos($manifiesto);
+            self::exigirImpresos($manifiesto, $vendedorId);
 
-            $carga = self::liquidacionDe($manifiesto, $usuario);
+            if ($vendedorId === null) {
+                self::exigirSinAparte($manifiesto);
+            }
+
+            $carga = $vendedorId === null ? self::liquidacionDe($manifiesto, $usuario) : self::liquidacionDelVendedor($manifiesto, $vendedorId, $usuario);
 
             if (! $carga->enRuta()) {
                 throw new ReglaNegocioException("El manifiesto {$manifiesto->codigo} ya se liquidó.");
@@ -79,7 +96,9 @@ final class LiquidacionDelManifiesto
             $this->sincronizar($carga, $usuario);
 
             if (! $carga->renglones()->exists() && ! $carga->cambios()->exists()) {
-                throw new ReglaNegocioException("El manifiesto {$manifiesto->codigo} no tiene facturas que liquidar.");
+                throw new ReglaNegocioException($vendedorId === null
+                    ? "El manifiesto {$manifiesto->codigo} no tiene facturas que liquidar."
+                    : "El manifiesto {$manifiesto->codigo} no tiene facturas de ese vendedor que liquidar.");
             }
 
             return $carga;
@@ -93,22 +112,35 @@ final class LiquidacionDelManifiesto
      * imprime. No la marca empezada ni le sube las órdenes de cambio ni las
      * devoluciones (eso, al liquidar: sincronizar()). Nada si el manifiesto
      * ya se liquidó o no tiene facturas que vayan en camión (solo ventas en
-     * bodega).
+     * bodega). Si un vendedor se está liquidando aparte, sus facturas nuevas
+     * van a esa liquidación.
      */
     public function abrirAlImprimir(int $manifiestoId, ?User $usuario = null): ?Carga
     {
         return DB::transaction(function () use ($manifiestoId, $usuario): ?Carga {
             $manifiesto = Manifiesto::query()->lockForUpdate()->find($manifiestoId);
 
-            if ($manifiesto === null || $manifiesto->estaLiquidado() || ! self::facturasDe($manifiesto->id)->exists()) {
+            if ($manifiesto === null || $manifiesto->estaLiquidado() || ! self::sinLiquidacionAparte(self::facturasDe($manifiesto->id), $manifiesto->id)->exists()) {
                 return null;
             }
 
             $carga = self::liquidacionDe($manifiesto, $usuario);
 
             if ($carga->enRuta()) {
-                self::subirFacturas($carga, $manifiesto->id);
+                self::subirFacturas($carga);
                 self::conTotal($carga);
+            }
+
+            // La de un vendedor que se está liquidando aparte se lleva las suyas nuevas.
+            $aparte = Carga::query()
+                ->where('manifiesto_id', $manifiesto->id)
+                ->whereNotNull('vendedor_id')
+                ->where('estado', EstadoCarga::EnRuta->value)
+                ->get();
+
+            foreach ($aparte as $delVendedor) {
+                self::subirFacturas($delVendedor);
+                self::conTotal($delVendedor);
             }
 
             return $carga;
@@ -130,12 +162,13 @@ final class LiquidacionDelManifiesto
         }
 
         DB::transaction(function () use ($carga, $manifiesto, $usuario): void {
-            self::subirFacturas($carga, $manifiesto);
+            self::subirFacturas($carga);
 
-            // Las órdenes de cambio que van con el manifiesto.
+            // Las órdenes de cambio que van con el manifiesto (solo en la general).
             $ordenes = Reposicion::query()
                 ->where('manifiesto_id', $manifiesto)
                 ->where('estado', EstadoReposicion::PorEntregar->value)
+                ->when($carga->esDeUnVendedor(), fn (Builder $q): Builder => $q->whereRaw('1 = 0'))
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get();
@@ -159,7 +192,12 @@ final class LiquidacionDelManifiesto
             if (! $carga->empezada()) {
                 $carga->forceFill(['empezada_at' => now()])->save();
                 $facturas = $carga->renglones()->count();
-                Bitacora::anotar($manifiesto, AccionBitacora::AbrioLiquidacion, $facturas === 1 ? 'Con 1 factura' : "Con {$facturas} facturas", $usuario);
+                Bitacora::anotar(
+                    $manifiesto,
+                    AccionBitacora::AbrioLiquidacion,
+                    ($carga->esDeUnVendedor() ? 'Solo las de '.$carga->nombreDelVendedor().' · ' : '').($facturas === 1 ? 'Con 1 factura' : "Con {$facturas} facturas"),
+                    $usuario,
+                );
             }
         });
     }
@@ -177,9 +215,13 @@ final class LiquidacionDelManifiesto
             return;
         }
 
-        self::exigirImpresos($manifiesto);
+        self::exigirImpresos($manifiesto, $carga->vendedor_id);
 
-        $nuevas = self::facturasDe($manifiesto->id)
+        if (! $carga->esDeUnVendedor()) {
+            self::exigirSinAparte($manifiesto);
+        }
+
+        $nuevas = self::facturasPara($carga)
             ->where('facturas.estado', EstadoFactura::Vigente)
             ->whereNotIn('facturas.id', CargaFactura::query()->where('carga_id', $carga->id)->select('factura_id'))
             ->count();
@@ -190,12 +232,14 @@ final class LiquidacionDelManifiesto
     }
 
     /**
-     * Cuántos pedidos del manifiesto faltan de validar o de imprimir.
+     * Cuántos pedidos del manifiesto (o, con $vendedorId, de ese vendedor)
+     * faltan de validar o de imprimir.
      */
-    public static function sinImprimir(Manifiesto $manifiesto): int
+    public static function sinImprimir(Manifiesto $manifiesto, ?int $vendedorId = null): int
     {
         return Pedido::query()
             ->where('manifiesto_id', $manifiesto->id)
+            ->when($vendedorId !== null, fn (Builder $q): Builder => $q->where('vendedor_id', $vendedorId))
             ->whereIn('estado', [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value])
             ->count();
     }
@@ -260,12 +304,12 @@ final class LiquidacionDelManifiesto
     }
 
     /**
-     * La liquidación del manifiesto (la crea si todavía no tiene). Se crea
-     * sin empezar: la empieza sincronizar().
+     * La liquidación general del manifiesto (la crea si todavía no tiene).
+     * Se crea sin empezar: la empieza sincronizar().
      */
     private static function liquidacionDe(Manifiesto $manifiesto, ?User $usuario): Carga
     {
-        return Carga::query()->where('manifiesto_id', $manifiesto->id)->first() ?? Carga::query()->create([
+        return Carga::query()->where('manifiesto_id', $manifiesto->id)->whereNull('vendedor_id')->first() ?? Carga::query()->create([
             'bodega_id'     => $manifiesto->bodega_id,
             'manifiesto_id' => $manifiesto->id,
             'fecha'         => today()->toDateString(),
@@ -275,14 +319,42 @@ final class LiquidacionDelManifiesto
     }
 
     /**
-     * Sube a la liquidación las facturas del manifiesto que van en camión.
-     * Las que iban en una carga de antes, sin liquidar, pasan a esta; la
-     * carga de antes que se queda sin nada se borra.
+     * La liquidación de solo las facturas de un vendedor que está por
+     * liquidar (la crea si no hay). Las ya liquidadas se quedan como están.
      */
-    private static function subirFacturas(Carga $carga, int $manifiesto): void
+    private static function liquidacionDelVendedor(Manifiesto $manifiesto, int $vendedorId, ?User $usuario): Carga
+    {
+        $vendedor = User::withTrashed()->find($vendedorId);
+
+        if ($vendedor === null) {
+            throw new ReglaNegocioException('No se encontró el vendedor.');
+        }
+
+        return Carga::query()
+            ->where('manifiesto_id', $manifiesto->id)
+            ->where('vendedor_id', $vendedorId)
+            ->where('estado', EstadoCarga::EnRuta->value)
+            ->first() ?? Carga::query()->create([
+                'bodega_id'     => $manifiesto->bodega_id,
+                'manifiesto_id' => $manifiesto->id,
+                'vendedor_id'   => $vendedorId,
+                'fecha'         => today()->toDateString(),
+                'estado'        => EstadoCarga::EnRuta,
+                'created_by'    => $usuario?->id,
+            ]);
+    }
+
+    /**
+     * Sube a la liquidación las facturas que le tocan (facturasPara). Las que
+     * iban en otra sin liquidar pasan a esta: de una carga de antes, o de la
+     * general a la de un vendedor. La carga de antes, o la general que nadie
+     * empezó, que se queda sin nada se borra (la general se vuelve a abrir
+     * sola al imprimir).
+     */
+    private static function subirFacturas(Carga $carga): void
     {
         /** @var list<int> $ids */
-        $ids = array_map(intval(...), self::facturasDe($manifiesto)->orderBy('facturas.id')->pluck('facturas.id')->all());
+        $ids = array_map(intval(...), self::facturasPara($carga)->orderBy('facturas.id')->pluck('facturas.id')->all());
 
         $deOtras = CargaFactura::query()
             ->whereIn('factura_id', $ids)
@@ -295,7 +367,9 @@ final class LiquidacionDelManifiesto
             $otra = $renglon->carga;
             $renglon->delete();
 
-            if ($otra->manifiesto_id === null && $otra->enRuta() && ! $otra->renglones()->exists() && ! $otra->cambios()->exists() && ! $otra->devoluciones()->exists()) {
+            $seBorra = $otra->manifiesto_id === null || (! $otra->esDeUnVendedor() && ! $otra->empezada());
+
+            if ($seBorra && $otra->enRuta() && ! $otra->renglones()->exists() && ! $otra->cambios()->exists() && ! $otra->devoluciones()->exists()) {
                 $otra->delete();
 
                 continue;
@@ -309,6 +383,39 @@ final class LiquidacionDelManifiesto
         foreach (array_diff($ids, $ya) as $id) {
             $carga->renglones()->create(['factura_id' => $id, 'estado' => EntregaFactura::EnRuta]);
         }
+    }
+
+    /**
+     * Las que le tocan a una liquidación del manifiesto (facturasDe): a la de
+     * un vendedor, solo las suyas que no estén en otra de vendedor; a la
+     * general, las que no estén en una de vendedor.
+     *
+     * @return Builder<Factura>
+     */
+    private static function facturasPara(Carga $carga): Builder
+    {
+        $manifiesto = (int) $carga->manifiesto_id;
+
+        return self::sinLiquidacionAparte(self::facturasDe($manifiesto), $manifiesto, $carga->id)
+            ->when($carga->vendedor_id !== null, fn (Builder $q): Builder => $q->whereHas('pedido', fn (Builder $p): Builder => $p->where('vendedor_id', $carga->vendedor_id)));
+    }
+
+    /**
+     * Sin las que van (o fueron) en una liquidación de vendedor del
+     * manifiesto, salvo la de $menos.
+     *
+     * @param Builder<Factura> $query
+     *
+     * @return Builder<Factura>
+     */
+    private static function sinLiquidacionAparte(Builder $query, int $manifiestoId, ?int $menos = null): Builder
+    {
+        return $query->whereNotIn('facturas.id', CargaFactura::query()
+            ->join('cargas', 'cargas.id', '=', 'carga_factura.carga_id')
+            ->where('cargas.manifiesto_id', $manifiestoId)
+            ->whereNotNull('cargas.vendedor_id')
+            ->when($menos !== null, fn (Builder $q): Builder => $q->where('cargas.id', '!=', $menos))
+            ->select('carga_factura.factura_id'));
     }
 
     /**
@@ -333,12 +440,33 @@ final class LiquidacionDelManifiesto
             ->where('carga_factura.estado', EntregaFactura::Entregada->value);
     }
 
-    private static function exigirImpresos(Manifiesto $manifiesto): void
+    /**
+     * La general cierra el manifiesto: antes se terminan las de vendedor que
+     * están por liquidar (sus facturas no van en la general).
+     */
+    private static function exigirSinAparte(Manifiesto $manifiesto): void
     {
-        $faltan = self::sinImprimir($manifiesto);
+        $aparte = Carga::query()
+            ->where('manifiesto_id', $manifiesto->id)
+            ->whereNotNull('vendedor_id')
+            ->where('estado', EstadoCarga::EnRuta->value)
+            ->whereHas('renglones')
+            ->with('vendedor')
+            ->first();
+
+        if ($aparte instanceof Carga) {
+            throw new ReglaNegocioException("Las facturas de {$aparte->nombreDelVendedor()} del manifiesto {$manifiesto->codigo} se están liquidando aparte: termine esa liquidación antes de liquidar el manifiesto.");
+        }
+    }
+
+    private static function exigirImpresos(Manifiesto $manifiesto, ?int $vendedorId = null): void
+    {
+        $faltan = self::sinImprimir($manifiesto, $vendedorId);
 
         if ($faltan > 0) {
-            throw new ReglaNegocioException(($faltan === 1 ? 'Falta 1 pedido' : "Faltan {$faltan} pedidos")." del manifiesto {$manifiesto->codigo} por validar o imprimir: termínelos (o anúlelos) antes de liquidar.");
+            throw new ReglaNegocioException(($faltan === 1 ? 'Falta 1 pedido' : "Faltan {$faltan} pedidos")
+                .($vendedorId === null ? '' : ' de ese vendedor')
+                ." del manifiesto {$manifiesto->codigo} por validar o imprimir: termínelos (o anúlelos) antes de liquidar.");
         }
     }
 }

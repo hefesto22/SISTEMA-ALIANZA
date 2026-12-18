@@ -394,8 +394,9 @@ class ListPedidos extends ListRecords
                     return;
                 }
 
+                // Con un solo vendedor escogido arriba, solo sus facturas.
                 try {
-                    $liquidacion = app(LiquidacionDelManifiesto::class)->preparar($manifiesto, $usuario);
+                    $liquidacion = app(LiquidacionDelManifiesto::class)->preparar($manifiesto, $usuario, $this->filtroDeCuadros()->vendedorParaLiquidar());
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title($e->getMessage())->warning()->send();
 
@@ -693,6 +694,7 @@ class ListPedidos extends ListRecords
             'imprime'         => Acceso::puede('Validar:Pedido'),
             'hojas'           => $this->veHojas(),
             'liquida'         => $impresos && ! $liquidados && Gate::allows('create', Carga::class),
+            'aparte'          => $impresos && ! $liquidados ? $this->quienSeLiquidaAparte() : null,
             'verLiquidacion'  => Gate::allows('viewAny', Carga::class),
             'valida'          => Acceso::puede('Validar:Pedido'),
         ];
@@ -745,6 +747,27 @@ class ListPedidos extends ListRecords
         $ids = in_array($id, $ids, true) ? array_diff($ids, [$id]) : [...$ids, $id];
 
         return array_values(array_map(strval(...), $ids));
+    }
+
+    /**
+     * Con un solo vendedor escogido (y sin ruta), "Liquidar" es de solo sus
+     * facturas: su código ("HO48") o, sin código, su nombre. Si no, null.
+     */
+    private function quienSeLiquidaAparte(): ?string
+    {
+        $id = $this->filtroDeCuadros()->vendedorParaLiquidar();
+
+        if ($id === null) {
+            return null;
+        }
+
+        $vendedor = User::withTrashed()->find($id, ['id', 'name', 'codigo']);
+
+        if ($vendedor === null) {
+            return null;
+        }
+
+        return filled($vendedor->codigo) ? (string) $vendedor->codigo : $vendedor->name;
     }
 
     /**

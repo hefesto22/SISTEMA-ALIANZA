@@ -17,8 +17,10 @@ use App\Domain\Reportes\VentasDelPeriodo;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
 use App\Enums\Rol;
+use App\Filament\Resources\Clientes\Schemas\ClienteForm;
 use App\Filament\Resources\Pedidos\Pages\CreatePedido;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
+use App\Filament\Resources\Pedidos\Schemas\PedidoForm;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Models\Bodega;
 use App\Models\Cliente;
@@ -76,7 +78,7 @@ beforeEach(function (): void {
  */
 function pedidoEnBodega(object $prueba, User $vendedor, array $lineas, float $porcentaje, bool $seLoLleva = true): Pedido
 {
-    $datos = VentaEnBodega::datos(['vendedor_id' => $vendedor->id, 'descuento_mayoreo_porcentaje' => $porcentaje, 'se_lo_lleva' => $seLoLleva]);
+    $datos = VentaEnBodega::datos(['vendedor_id' => $vendedor->id, 'cliente_id' => $prueba->cliente->id, 'descuento_mayoreo_porcentaje' => $porcentaje, 'se_lo_lleva' => $seLoLleva]);
 
     $pedido = Pedido::query()->create([
         'bodega_id'                    => $prueba->bodega->id,
@@ -103,7 +105,7 @@ function descuentosDeBodega(Pedido $pedido): array
     return array_values($pedido->items()->orderBy('id')->get()->map(fn (PedidoItem $item): float => $item->descuento_mayoreo)->all());
 }
 
-test('el % va a todo el pedido hasta el tope del usuario y nunca por debajo del costo; el vendedor de ruta no da descuento', function (): void {
+test('el % va a todo el pedido hasta el tope del usuario y nunca por debajo del costo; el vendedor de ruta no da descuento a quien no es mayorista', function (): void {
     expect([$this->encargado->vendeEnBodega(), $this->vendedor->vendeEnBodega()])->toBe([true, false])
         ->and(VentaEnBodega::datos(['vendedor_id' => $this->encargado->id, 'descuento_mayoreo_porcentaje' => 25, 'se_lo_lleva' => '1']))
         ->toMatchArray(['en_bodega' => true, 'descuento_mayoreo_porcentaje' => 10.0, 'se_lo_lleva' => true])
@@ -123,8 +125,49 @@ test('el % va a todo el pedido hasta el tope del usuario y nunca por debajo del 
     expect(descuentosDeBodega($pedido))->toBe([10.0, 24.0])
         ->and($pedido->descuento_mayoreo)->toBe(34.0);
 
-    // El vendedor de ruta, aunque tenga tope: sin descuento.
+    // El vendedor de ruta, aunque tenga tope: a un cliente que no es mayorista, sin descuento.
     expect(pedidoEnBodega($this, $this->vendedor, [[$this->un->id, 5]], 10)->descuento_mayoreo)->toBe(0.0);
+});
+
+test('el vendedor de ruta con descuento en Usuarios se lo da al cliente mayorista, hasta su tope; el pedido sigue siendo de preventa', function (): void {
+    $this->vendedor->update(['descuento_maximo' => 3]);
+    $vendedor = $this->vendedor->fresh() ?? $this->vendedor;
+
+    // A uno que no es mayorista, nada; al mayorista, hasta el 3 %. Va en camión.
+    expect(VentaEnBodega::datos(['vendedor_id' => $vendedor->id, 'cliente_id' => $this->cliente->id, 'descuento_mayoreo_porcentaje' => 3])['descuento_mayoreo_porcentaje'])->toBe(0.0);
+
+    $this->cliente->update(['mayorista' => true]);
+
+    expect(VentaEnBodega::datos(['vendedor_id' => $vendedor->id, 'cliente_id' => $this->cliente->id, 'descuento_mayoreo_porcentaje' => 5, 'se_lo_lleva' => true]))
+        ->toMatchArray(['en_bodega' => false, 'descuento_mayoreo_porcentaje' => 3.0, 'se_lo_lleva' => false]);
+
+    // 5 UN a L 10 = 50 → 3 % = 1.50.
+    $pedido = pedidoEnBodega($this, $vendedor, [[$this->un->id, 5]], 3);
+
+    expect([$pedido->en_bodega, $pedido->descuento_mayoreo_porcentaje, $pedido->descuento_mayoreo, $pedido->subtotal])->toBe([false, 3.0, 1.5, 50.0]);
+
+    // En su preventa (no escoge vendedor: es él) el total ya lo trae.
+    $this->actingAs($vendedor);
+
+    expect(PedidoForm::porcentajeDe(null, 5, $this->cliente->id))->toBe(3.0)
+        ->and(PedidoForm::porcentajeDe(null, 2, $this->cliente->id))->toBe(2.0);
+
+    // Al validar se vuelve a calcular con el mismo %.
+    $validado = app(ValidarDespacho::class)->ejecutar($pedido, [], $this->encargado);
+
+    expect($validado->descuento_mayoreo)->toBe(1.5);
+});
+
+test('mayorista lo marcan administración, el encargado y el vendedor con descuento', function (): void {
+    $sinDescuento = User::factory()->create(['bodega_id' => $this->bodega->id]);
+    $sinDescuento->assignRole(Rol::Vendedor->value);
+
+    expect([$this->admin->marcaMayoristas(), $this->encargado->marcaMayoristas(), $this->vendedor->marcaMayoristas(), $sinDescuento->marcaMayoristas()])
+        ->toBe([true, true, true, false]);
+
+    $this->actingAs($sinDescuento);
+
+    expect(ClienteForm::completar(['nombre' => 'X', 'mayorista' => true]))->not->toHaveKey('mayorista');
 });
 
 test('la promoción queda sola: a esa línea no se le da descuento, a las demás sí', function (): void {
@@ -274,7 +317,7 @@ test('con stock infinito la bodega vende sin límite y no descuenta nada', funct
         ->and(Existencia::de($this->bodega->id, $this->cj12->id))->toBe(3);
 });
 
-test('el tope se pone en Usuarios, solo a los usuarios de bodega', function (): void {
+test('el tope se pone en Usuarios: a los de bodega (venta en bodega) y a los vendedores (a mayoristas)', function (): void {
     // Edita usuarios de cualquier rama.
     $superAdmin = User::factory()->create();
     $superAdmin->assignRole(Utils::getSuperAdminName());
@@ -289,5 +332,11 @@ test('el tope se pone en Usuarios, solo a los usuarios de bodega', function (): 
     expect($this->encargado->fresh()?->descuento_maximo)->toBe(12.5);
 
     Livewire::test(EditUser::class, ['record' => $this->vendedor->getRouteKey()])
-        ->assertDontSee('Venta en bodega (mayoreo)');
+        ->assertDontSee('Venta en bodega (mayoreo)')
+        ->assertSee('pedido de un cliente mayorista')
+        ->fillForm(['descuento_maximo' => 3])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($this->vendedor->fresh()?->descuento_maximo)->toBe(3.0);
 });

@@ -81,9 +81,9 @@ class UsersTable
                     ->expandableLimitedList()
                     ->placeholder('—')
                     ->toggleable(),
-                // El tope de descuento se escribe aquí mismo (0 a 100). Solo lo dan
-                // los de bodega que no son vendedores de ruta: a los demás no se les
-                // pone (la casilla sale vacía y apagada).
+                // El tope de descuento se escribe aquí mismo (0 a 100). Lo dan los de
+                // bodega (venta en bodega) y los vendedores de ruta (solo a clientes
+                // mayoristas): a los demás no se les pone (la casilla sale vacía y apagada).
                 TextInputColumn::make('descuento_maximo')
                     ->label('Descuento máx.')
                     ->state(fn (User $record): ?float => self::daDescuento($record) ? $record->descuento_maximo : null)
@@ -93,9 +93,11 @@ class UsersTable
                     ->rules(['required', 'numeric', 'min:0', 'max:100'])
                     ->validationAttribute('descuento máximo')
                     ->disabled(fn (User $record): bool => ! self::daDescuento($record) || ! UserResource::canEdit($record))
-                    ->tooltip(fn (User $record): string => self::daDescuento($record)
-                        ? 'Venta en bodega (mayoreo): hasta cuánto le rebaja a un pedido. 0 = no da descuento.'
-                        : 'Solo los usuarios de bodega dan descuento; los vendedores de ruta no.')
+                    ->tooltip(fn (User $record): string => match (true) {
+                        $record->hasRole(Rol::Vendedor->value) => 'Hasta cuánto le rebaja a un pedido de un cliente mayorista. 0 = no da descuento.',
+                        self::daDescuento($record)             => 'Venta en bodega (mayoreo): hasta cuánto le rebaja a un pedido. 0 = no da descuento.',
+                        default                                => 'Solo dan descuento los usuarios de bodega y los vendedores.',
+                    })
                     ->afterStateUpdated(function (User $record): void {
                         Notification::make()
                             ->title('Descuento máximo de '.$record->name.': '.self::porcentaje($record->descuento_maximo))
@@ -191,12 +193,12 @@ class UsersTable
     }
 
     /**
-     * Da descuento (venta en bodega): tiene el rol de bodega y no el de vendedor,
-     * igual que en el formulario.
+     * Da descuento: el de bodega (venta en bodega) o el vendedor de ruta (a
+     * clientes mayoristas), igual que en el formulario.
      */
     private static function daDescuento(User $usuario): bool
     {
-        return $usuario->hasRole(Rol::Bodega->value) && ! $usuario->hasRole(Rol::Vendedor->value);
+        return $usuario->hasRole(Rol::Bodega->value) || $usuario->hasRole(Rol::Vendedor->value);
     }
 
     /**

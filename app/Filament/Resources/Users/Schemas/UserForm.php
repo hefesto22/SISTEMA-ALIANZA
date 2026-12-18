@@ -143,8 +143,10 @@ class UserForm
                     ->suffix('%')
                     ->default(0)
                     ->required()
-                    ->visible(fn (Get $get): bool => self::tieneRol($get('roles'), Rol::Bodega) && ! self::tieneRol($get('roles'), Rol::Vendedor))
-                    ->helperText('Venta en bodega (mayoreo): hasta cuánto le rebaja a un pedido. 0 = no da descuento. Nunca baja del costo.'),
+                    ->visible(fn (Get $get): bool => self::tieneRol($get('roles'), Rol::Bodega) || self::tieneRol($get('roles'), Rol::Vendedor))
+                    ->helperText(fn (Get $get): string => self::tieneRol($get('roles'), Rol::Vendedor)
+                        ? 'Hasta cuánto le puede rebajar a un pedido de un cliente mayorista. 0 = no da descuento. Nunca baja del costo.'
+                        : 'Venta en bodega (mayoreo): hasta cuánto le rebaja a un pedido. 0 = no da descuento. Nunca baja del costo.'),
                 Select::make('rutas')
                     ->label('Rutas')
                     ->relationship(

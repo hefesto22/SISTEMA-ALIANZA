@@ -398,8 +398,9 @@
 
                 this.$watch('lineas', () => this.recalcular())
 
-                {{-- Venta en bodega: el total cambia con el vendedor y el descuento. --}}
+                {{-- El descuento (venta en bodega, o al mayorista): el total cambia con el vendedor, el cliente y el %. --}}
                 this.$wire.$watch('data.vendedor_id', () => this.recalcular())
+                this.$wire.$watch('data.cliente_id', () => this.recalcular())
                 this.$wire.$watch('data.descuento_mayoreo_porcentaje', () => this.recalcular())
 
                 {{-- Administración: al cambiar la bodega, las promociones son las de esa bodega. --}}

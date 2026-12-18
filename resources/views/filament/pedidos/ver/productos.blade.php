@@ -54,7 +54,7 @@
                         @endif
 
                         @if ($item->descuento_mayoreo > 0)
-                            <div class="vp-ahorro">Descuento venta en bodega −{{ lempiras($item->descuento_mayoreo) }} (sin ISV)</div>
+                            <div class="vp-ahorro">{{ $pedido->en_bodega ? 'Descuento venta en bodega' : 'Descuento al mayorista' }} −{{ lempiras($item->descuento_mayoreo) }} (sin ISV)</div>
                         @elseif ($item->descuento > 0 && ! $item->bonificacion)
                             <div class="vp-ahorro">Promoción{{ $mecanica($item) }} −{{ lempiras($item->descuento) }} (sin ISV)</div>
                         @endif
@@ -83,7 +83,7 @@
         @endif
         @if ($pedido->descuento_mayoreo > 0)
             <div class="vp-ahorro">
-                <dt>Descuento venta en bodega ({{ \App\Filament\Resources\Pedidos\Schemas\PedidoForm::porcentajeTexto($pedido->descuento_mayoreo_porcentaje) }})</dt>
+                <dt>{{ $pedido->en_bodega ? 'Descuento venta en bodega' : 'Descuento al mayorista' }} ({{ \App\Filament\Resources\Pedidos\Schemas\PedidoForm::porcentajeTexto($pedido->descuento_mayoreo_porcentaje) }})</dt>
                 <dd>−{{ lempiras($pedido->descuento_mayoreo) }}</dd>
             </div>
         @endif

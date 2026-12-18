@@ -147,7 +147,8 @@ class ManifiestoController extends Controller
         $cuantos = fn (string ...$estados): int => count(array_filter($pedidos, fn (array $p): bool => in_array($p['estado'], $estados, true)));
         $cambiados = array_sum(array_column($pedidos, 'cambiados'));
         $devoluciones = array_sum(array_map(fn (array $p): int => count($p['devoluciones']), $pedidos));
-        $liquidacion = Carga::query()->with('liquidador')->where('manifiesto_id', $manifiesto->id)->whereNotNull('liquidada_at')->latest('liquidada_at')->first();
+        // La general (la que cierra el manifiesto), no las de solo un vendedor.
+        $liquidacion = Carga::query()->with('liquidador')->where('manifiesto_id', $manifiesto->id)->whereNull('vendedor_id')->whereNotNull('liquidada_at')->latest('liquidada_at')->first();
 
         $como = array_filter([
             $cuantos('entregada', 'se_lo_llevo') > 0 ? $cuantos('entregada', 'se_lo_llevo').' entregados' : null,

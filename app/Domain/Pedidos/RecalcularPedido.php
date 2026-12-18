@@ -44,8 +44,9 @@ use Illuminate\Support\Facades\DB;
  * promociones se bloquean mientras se calcula, para que dos pedidos al mismo
  * tiempo no tomen las mismas unidades; si ya no queda, no hay regalo.
  *
- * Venta en bodega (`en_bodega`): el % del pedido (`descuento_mayoreo_porcentaje`,
- * ya revisado contra el tope del usuario: VentaEnBodega) se le quita a cada
+ * Descuento del pedido (venta en bodega, o el vendedor de ruta con descuento
+ * a un cliente mayorista): el % (`descuento_mayoreo_porcentaje`, ya revisado
+ * contra el tope del usuario: VentaEnBodega::datos) se le quita a cada
  * línea que se cobra y no tiene promoción, sin bajar del costo de hoy de su
  * presentación: si el % lo dejaría por debajo, se rebaja solo hasta el costo
  * (y si ya está en el costo o abajo, nada). Va en `descuento` y, aparte, en
@@ -108,7 +109,7 @@ final class RecalcularPedido
         $descuento = 0.0;
         $mayoreo = 0.0;
         $isv = 0.0;
-        $porcentaje = $pedido->en_bodega ? max(0.0, min(100.0, $pedido->descuento_mayoreo_porcentaje)) : 0.0;
+        $porcentaje = max(0.0, min(100.0, $pedido->descuento_mayoreo_porcentaje));
 
         foreach ($items as $item) {
             $item->subtotal = round($item->precio * $item->cantidadFacturable(), 2);

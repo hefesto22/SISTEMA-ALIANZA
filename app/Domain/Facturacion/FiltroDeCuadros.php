@@ -90,6 +90,16 @@ final readonly class FiltroDeCuadros
     }
 
     /**
+     * El vendedor cuyas facturas se liquidan aparte ("Liquidar" del cuadro
+     * con un solo vendedor escogido y sin ruta); null: se liquida todo el
+     * manifiesto.
+     */
+    public function vendedorParaLiquidar(): ?int
+    {
+        return count($this->vendedores) === 1 && $this->rutas === [] ? $this->vendedores[0] : null;
+    }
+
+    /**
      * @param int|list<int>|null $valor
      *
      * @return list<int>

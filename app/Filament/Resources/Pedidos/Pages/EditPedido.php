@@ -130,8 +130,12 @@ class EditPedido extends EditRecord
 
         $pedido = $this->getRecord();
 
-        // Venta en bodega o no, según el vendedor que queda.
-        return VentaEnBodega::datos([...$data, 'vendedor_id' => $data['vendedor_id'] ?? ($pedido instanceof Pedido ? $pedido->vendedor_id : null)]);
+        // Venta en bodega o no, y el descuento, según el vendedor y el cliente que quedan.
+        return VentaEnBodega::datos([
+            ...$data,
+            'vendedor_id' => $data['vendedor_id'] ?? ($pedido instanceof Pedido ? $pedido->vendedor_id : null),
+            'cliente_id'  => $data['cliente_id'] ?? ($pedido instanceof Pedido ? $pedido->cliente_id : null),
+        ]);
     }
 
     /**

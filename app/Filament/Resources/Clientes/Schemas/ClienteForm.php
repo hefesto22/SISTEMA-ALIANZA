@@ -35,6 +35,9 @@ use Illuminate\Support\HtmlString;
  *   nombre (se esconden). Si no da ninguno se guarda igual: sus facturas
  *   salen a consumidor final (hasta L 10,000). Al editar uno que no los
  *   tiene se avisa; el pedido se los vuelve a pedir.
+ * - Mayorista: el vendedor de ruta con descuento (Usuarios) se lo da solo a
+ *   estos. Lo marcan administración, el encargado y ese vendedor
+ *   (User::marcaMayoristas); a los demás les sale apagado.
  */
 class ClienteForm
 {
@@ -109,6 +112,12 @@ class ClienteForm
                         ->required()
                         ->visible(Acceso::veTodo())
                         ->columnSpanFull(),
+                    Toggle::make('mayorista')
+                        ->label('Cliente mayorista')
+                        ->default(false)
+                        ->inline(false)
+                        ->disabled(fn (): bool => ! (Acceso::usuario()?->marcaMayoristas() ?? false))
+                        ->columnSpanFull(),
                     // Un cliente nuevo siempre está activo; se desactiva al editarlo.
                     Toggle::make('activo')
                         ->default(true)
@@ -148,7 +157,8 @@ class ClienteForm
     }
 
     /**
-     * Si quien crea no es administración, el cliente queda en su bodega.
+     * Si quien crea no es administración, el cliente queda en su bodega, y
+     * mayorista solo si lo puede marcar.
      *
      * @param array<string, mixed> $data
      *
@@ -163,6 +173,11 @@ class ClienteForm
         }
 
         $data['bodega_id'] = $usuario->bodega_id;
+
+        // Mayorista solo lo marca quien puede (la casilla le sale apagada a los demás).
+        if (! $usuario->marcaMayoristas()) {
+            unset($data['mayorista']);
+        }
 
         return $data;
     }
