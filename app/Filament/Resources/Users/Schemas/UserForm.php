@@ -8,6 +8,7 @@ use App\Enums\Rol;
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Schemas\Components\TelefonoHondurasField;
 use App\Filament\Support\Acceso;
+use App\Models\Pedido;
 use App\Models\Ruta;
 use App\Models\User;
 use App\Support\Texto;
@@ -155,6 +156,11 @@ class UserForm
                     ->placeholder('Todos los proveedores')
                     ->visible(fn (Get $get): bool => self::tieneRol($get('roles'), Rol::Bodega) || self::tieneRol($get('roles'), Rol::Vendedor))
                     ->helperText('Vacío: el descuento va a todos los productos. Con un proveedor (ej. EDT), solo a los de ese proveedor.'),
+                Toggle::make('factura_el_mismo_dia')
+                    ->label('Se factura el mismo día')
+                    ->visible(fn (Get $get): bool => self::tieneRol($get('roles'), Rol::Vendedor))
+                    ->helperText(fn (): string => self::ayudaDelMismoDia())
+                    ->columnSpanFull(),
                 Select::make('rutas')
                     ->label('Rutas')
                     ->relationship(
@@ -200,6 +206,17 @@ class UserForm
                     ->placeholder('Nunca')
                     ->visibleOn('edit'),
             ]);
+    }
+
+    /**
+     * Lo que dice debajo de "Se factura el mismo día", con la hora de config.
+     */
+    private static function ayudaDelMismoDia(): string
+    {
+        $desde = Pedido::horaEnQueBodegaVeLasDelDia();
+
+        return 'Bodega ve sus preventas desde que las guarda, para validarlas, imprimirlas y liquidarlas el mismo día.'
+            .($desde !== null ? ' Las de los demás vendedores, bodega las ve a partir de las '.$desde->format('g:i a').' del día en que se levantan.' : '');
     }
 
     /**

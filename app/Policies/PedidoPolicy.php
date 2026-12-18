@@ -87,7 +87,8 @@ class PedidoPolicy
     }
 
     /**
-     * Administración, o el encargado de la bodega del pedido.
+     * Administración, o el encargado de la bodega del pedido (las preventas
+     * de hoy, desde la hora en que ya las ve: Pedido::bodegaTodaviaNoLoVe).
      */
     private function leTocaABodega(User $user, Pedido $pedido): bool
     {
@@ -96,6 +97,6 @@ class PedidoPolicy
         }
 
         return $user->veTodasLasBodegas()
-            || ($user->bodega_id !== null && $pedido->bodega_id === $user->bodega_id);
+            || ($user->bodega_id !== null && $pedido->bodega_id === $user->bodega_id && ! $pedido->bodegaTodaviaNoLoVe($user));
     }
 }

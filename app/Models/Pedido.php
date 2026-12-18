@@ -346,7 +346,10 @@ class Pedido extends Model
      *    fecha del pedido: si le pone otra fecha, igual le sigue saliendo hoy.
      *  - Encargado de bodega: los de su bodega (la del pedido, que es la del
      *    vendedor cuando lo levantó). Si después mueven al vendedor a otra
-     *    bodega, su historial no se va con él.
+     *    bodega, su historial no se va con él. Las preventas que se levantaron
+     *    HOY no le salen hasta la hora de config pedidos.bodega_ve_las_del_dia_desde
+     *    (11:59 pm), salvo las del vendedor que se factura el mismo día
+     *    (Usuarios). 2026-12-18, pedido del cliente: lo de hoy se imprime mañana.
      *
      * @param Builder<Pedido> $query
      *
@@ -360,7 +363,18 @@ class Pedido extends Model
                 ->whereDate('pedidos.created_at', today());
         }
 
-        return $this->scopeDelAlcanceDe($query, $user);
+        $query = $this->scopeDelAlcanceDe($query, $user);
+
+        if ($user->veTodasLasBodegas() || ! self::bodegaEsperaLasDeHoy()) {
+            return $query;
+        }
+
+        // La misma regla que bodegaTodaviaNoLoVe, en SQL.
+        return $query->where(fn (Builder $q): Builder => $q
+            ->where('pedidos.estado', '!=', EstadoPedido::Pendiente)
+            ->orWhere('pedidos.created_at', '<', today())
+            ->orWhere('pedidos.vendedor_id', $user->id)
+            ->orWhereIn('pedidos.vendedor_id', User::query()->withTrashed()->where('factura_el_mismo_dia', true)->select('id')));
     }
 
     /**
@@ -399,7 +413,44 @@ class Pedido extends Model
             return $this->vendedor_id === $user->id && $this->estaPendiente() && $this->created_at?->isToday() === true;
         }
 
-        return $user->bodega_id !== null && $this->bodega_id === $user->bodega_id;
+        return $user->bodega_id !== null && $this->bodega_id === $user->bodega_id && ! $this->bodegaTodaviaNoLoVe($user);
+    }
+
+    /**
+     * Bodega todavía no ve este pedido: una preventa pendiente que se levantó
+     * hoy, de un vendedor que no se factura el mismo día (Usuarios), antes de
+     * la hora de config pedidos.bodega_ve_las_del_dia_desde. Administración
+     * lo ve siempre.
+     */
+    public function bodegaTodaviaNoLoVe(User $user): bool
+    {
+        return ! $user->veTodasLasBodegas()
+            && $this->estaPendiente()
+            && $this->created_at?->isToday() === true
+            && $this->vendedor_id !== $user->id
+            && self::bodegaEsperaLasDeHoy()
+            && ! $this->vendedor->factura_el_mismo_dia;
+    }
+
+    /**
+     * Desde qué hora de hoy bodega ve las preventas del día (config
+     * pedidos.bodega_ve_las_del_dia_desde, ej. "23:59"); null: desde que se guardan.
+     */
+    public static function horaEnQueBodegaVeLasDelDia(): ?Carbon
+    {
+        $desde = config('pedidos.bodega_ve_las_del_dia_desde');
+
+        return is_string($desde) && $desde !== '' ? today()->setTimeFromTimeString($desde) : null;
+    }
+
+    /**
+     * Si a esta hora bodega todavía no ve las preventas que se levantaron hoy.
+     */
+    public static function bodegaEsperaLasDeHoy(): bool
+    {
+        $desde = self::horaEnQueBodegaVeLasDelDia();
+
+        return $desde !== null && now()->lt($desde);
     }
 
     /**

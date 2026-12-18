@@ -251,3 +251,36 @@ test('el encargado busca y agrega al validar un producto que no venía en el ped
         ->and($agregada->cantidad_despachada)->toBe(1)
         ->and($pedido->fresh()?->total)->toBe(437.0);
 });
+
+test('las preventas de hoy, bodega las ve hasta las 11:59 pm; las del vendedor que se factura el mismo día, desde que se guardan', function (): void {
+    config(['pedidos.bodega_ve_las_del_dia_desde' => '23:59']);
+    $this->travelTo(today()->setTime(10, 0));
+
+    $humberto = User::factory()->create(['bodega_id' => $this->bodega->id, 'factura_el_mismo_dia' => true]);
+    $humberto->assignRole(Rol::Vendedor->value);
+
+    $deHoy = pedidoDeAlcance($this->bodega, $this->vendedor, $this->producto);
+    $delMismoDia = pedidoDeAlcance($this->bodega, $humberto, $this->producto);
+    $deAyer = pedidoDeAlcance($this->bodega, $this->vendedor, $this->producto);
+    $deAyer->forceFill(['created_at' => now()->subDay()])->saveQuietly();
+
+    expect(Pedido::query()->visiblePara($this->encargado)->orderBy('id')->pluck('id')->all())->toBe([$delMismoDia->id, $deAyer->id])
+        ->and($deHoy->esVisiblePara($this->encargado))->toBeFalse()
+        ->and($this->encargado->can('validar', $deHoy))->toBeFalse()
+        ->and($this->encargado->can('validar', $delMismoDia))->toBeTrue()
+        ->and(Pedido::query()->visiblePara($this->vendedor)->pluck('id')->all())->toBe([$deHoy->id]);
+
+    $this->actingAs($this->encargado);
+
+    expect(PedidoResource::getNavigationBadge())->toBe('2');
+
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+
+    expect(Pedido::query()->visiblePara($admin)->count())->toBe(3);
+
+    $this->travelTo(today()->setTime(23, 59));
+
+    expect(Pedido::query()->visiblePara($this->encargado)->count())->toBe(3)
+        ->and($this->encargado->can('validar', $deHoy))->toBeTrue();
+});

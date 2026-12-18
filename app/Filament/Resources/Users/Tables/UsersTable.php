@@ -19,6 +19,7 @@ use Filament\Actions\RestoreAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\TextInputColumn;
@@ -109,6 +110,12 @@ class UsersTable
                 TextColumn::make('descuentoProveedor.nombre')
                     ->label('Descuento en')
                     ->placeholder('Todo')
+                    ->toggleable(),
+                IconColumn::make('factura_el_mismo_dia')
+                    ->label('Mismo día')
+                    ->state(fn (User $record): ?bool => $record->hasRole(Rol::Vendedor->value) ? $record->factura_el_mismo_dia : null)
+                    ->boolean()
+                    ->tooltip('Se factura el mismo día: bodega ve sus preventas desde que las guarda')
                     ->toggleable(),
                 ToggleColumn::make('is_active')
                     ->label('Activo')
