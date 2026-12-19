@@ -30,13 +30,13 @@
     .es-modos { display: inline-flex; gap: 2px; padding: 3px; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-suave); }
     .es-modo { height: 2rem; padding: 0 0.8rem; border-radius: 0.45rem; font-size: 0.82rem; font-weight: 700; color: var(--es-tenue); }
     .es-modo.activo { background: var(--es-fondo); color: inherit; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
-    .es-buscar { flex: 1; min-width: 12rem; height: 2.35rem; padding: 0 0.75rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.875rem; }
+    .es-buscar { flex: 1; min-width: 8rem; height: 2.35rem; padding: 0 0.75rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.875rem; }
     .es-boton { height: 2.15rem; padding: 0 0.75rem; border-radius: 0.55rem; border: 1px solid var(--es-borde); font-size: 0.82rem; font-weight: 600; }
     .es-lista { display: flex; flex-direction: column; gap: 0.65rem; max-height: 60vh; overflow: auto; padding-inline-end: 0.15rem; }
     .es-man { flex-shrink: 0; border: 1px solid var(--es-borde); border-radius: 0.75rem; overflow: hidden; background: var(--es-fondo); }
     .es-vistas { display: inline-flex; gap: 2px; padding: 3px; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-suave); }
     .es-filtro { position: relative; }
-    .es-filtro-boton { height: 2.35rem; max-width: 18rem; padding: 0 0.75rem; display: inline-flex; align-items: center; gap: 0.4rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .es-filtro-boton { height: 2.35rem; max-width: 14rem; padding: 0 0.75rem; display: inline-flex; align-items: center; gap: 0.4rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .es-filtro-boton.activo { border-color: var(--primary-500); color: var(--primary-600); }
     .dark .es-filtro-boton.activo { color: var(--primary-400); }
     .es-flecha { width: 1rem; height: 1rem; flex-shrink: 0; }
@@ -77,6 +77,10 @@
     .es-renglon span:first-child { font-family: ui-monospace, Menlo, monospace; }
     .es-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
     .es-chip { padding: 0.1rem 0.5rem; border-radius: 0.4rem; border: 1px solid var(--es-borde); font-size: 0.76rem; font-weight: 600; }
+    .es-ver { width: 100%; height: 2.45rem; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.84rem; font-weight: 700; }
+    .es-ver.principal { border-color: var(--primary-500); color: var(--primary-600); }
+    .dark .es-ver.principal { color: var(--primary-400); }
+    .es-ver:disabled { opacity: 0.45; cursor: not-allowed; }
     .es-nota { font-size: 0.78rem; color: var(--es-tenue); line-height: 1.45; }
     @media (max-width: 900px) { .es { grid-template-columns: 1fr; } .es-fila { grid-template-columns: 1.4rem 4.5rem minmax(0, 1fr) 6rem; } .es-fila .es-ocultable { display: none; } }
 </style>
@@ -362,6 +366,14 @@
             </div>
         </div>
 
-        <p class="es-nota" style="margin: 0">El tabulado, la sublista de facturas y la hoja de cobro salen solo de lo que va en esta salida («Hojas»). Cuando regrese el camión, se liquida con un solo cuadre.</p>
+        <div style="display: grid; gap: 0.45rem">
+            <h4>Antes de crearla</h4>
+            <button type="button" class="es-ver principal" x-show="vista !== 'tabulado'" x-on:click="verVista('tabulado')" x-bind:disabled="estado.length === 0">{{ svg('heroicon-o-document-text', 'es-flecha') }} Previsualizar tabulado de productos</button>
+            <button type="button" class="es-ver" x-show="vista !== 'sublista'" x-on:click="verVista('sublista')" x-bind:disabled="estado.length === 0">{{ svg('heroicon-o-list-bullet', 'es-flecha') }} Previsualizar sublista de facturas</button>
+            <button type="button" class="es-ver" x-show="vista !== 'facturas'" x-on:click="verVista('facturas')">{{ svg('heroicon-o-arrow-uturn-left', 'es-flecha') }} Volver a escoger facturas</button>
+            <span class="es-nota" x-show="estado.length === 0">Marque facturas para ver lo que saldría.</span>
+        </div>
+
+        <p class="es-nota" style="margin: 0">Ya creada, el tabulado, la sublista de facturas y la hoja de cobro salen en «Hojas» de la salida. Cuando regrese el camión, se liquida con un solo cuadre.</p>
     </aside>
 </div>
