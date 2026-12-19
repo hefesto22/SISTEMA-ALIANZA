@@ -13,8 +13,8 @@ use Illuminate\Support\Carbon;
 /**
  * Tipo de producto, sin importar el proveedor: GALLETAS, MASCOTAS, JUGOS Y
  * NÉCTARES… La sublista de productos va por tipo (2026-12-19, pedido del
- * cliente); el producto sin tipo va con su proveedor y su categoría
- * (App\Domain\Reportes\Sublista::grupoDe). Se pone en Productos y precios
+ * cliente; sin el proveedor); el producto sin tipo va al final, en "SIN
+ * TIPO" (App\Domain\Reportes\Sublista::grupoDe). Se pone en Productos y precios
  * (al editar el producto o a varios a la vez con «Poner tipo»).
  *
  * @property int $id

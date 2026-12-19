@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\File;
  * El tipo de cada producto de alianza (database/seeders/data/alianza/tipos.json;
  * 2026-12-19, pedido del cliente: la sublista de productos por tipo, sin
  * importar el proveedor, como en la de Jaremar). Es el de entrada: después
- * se cambia en Productos y precios.
+ * se cambia en Productos y precios. El de hosana es TiposDeProductoHosanaSeeder
+ * (el mismo, con su archivo).
  *
  *  - Crea los tipos que falten (ABARROTES Y SALSAS, GALLETAS, MASCOTAS…).
  *  - A cada producto le pone el suyo, por su código y su descripción: si la

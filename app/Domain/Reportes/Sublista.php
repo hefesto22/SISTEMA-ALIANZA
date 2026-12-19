@@ -80,6 +80,9 @@ use Illuminate\Support\Collection;
  */
 final class Sublista
 {
+    /** El grupo de los productos que todavía no tienen tipo: va al final de la sublista. */
+    public const SIN_TIPO = 'SIN TIPO';
+
     /** Lo que se carga de cada pedido para la sublista de productos. */
     private const ITEMS = ['items.presentacion.unidadMedida', 'items.producto:id,codigo,descripcion,proveedor_id,categoria_id,tipo_producto_id', 'items.producto.proveedor:id,nombre,nombre_corto', 'items.producto.categoria:id,nombre', 'items.producto.tipo:id,nombre'];
 
@@ -508,22 +511,34 @@ final class Sublista
     }
 
     /**
-     * El grupo del producto en la sublista: su tipo ("GALLETAS", sea del
-     * proveedor que sea; 2026-12-19, pedido del cliente) o, si todavía no
-     * tiene, su proveedor y su categoría ("MERHONSA · DETERGENTES"). Así lo
-     * del mismo tipo va seguido.
+     * El grupo del producto en la sublista: su tipo ("GALLETAS"), sea del
+     * proveedor que sea, o "SIN TIPO" si todavía no tiene (2026-12-19, pedido
+     * del cliente: que lo del mismo tipo vaya seguido y que no salga el
+     * proveedor).
      */
     public static function grupoDe(Producto $producto): string
     {
         $tipo = $producto->tipo_producto_id === null ? null : $producto->tipo;
 
-        return $tipo === null ? $producto->proveedor->etiqueta().' · '.$producto->categoria->nombre : $tipo->nombre;
+        return $tipo === null ? self::SIN_TIPO : $tipo->nombre;
     }
 
     /**
-     * Los renglones por grupo (el tipo o, sin tipo, proveedor y categoría;
-     * 2026-12-19, pedido del cliente: "que los detergentes y cosas así vayan
-     * seguidos") y dentro de cada grupo por descripción y código.
+     * Para ordenar los renglones: por grupo (los tipos por nombre y "SIN
+     * TIPO" al final), descripción y código. Lo usa también la vista
+     * Productos del modal de validar, para que vaya en el mismo orden.
+     *
+     * @return array{0: int, 1: string, 2: string, 3: string}
+     */
+    public static function claveDeOrden(string $grupo, string $descripcion, string $codigo): array
+    {
+        return [$grupo === self::SIN_TIPO ? 1 : 0, $grupo, $descripcion, $codigo];
+    }
+
+    /**
+     * Los renglones por grupo (el tipo; 2026-12-19, pedido del cliente: "que
+     * los detergentes y cosas así vayan seguidos") y dentro de cada grupo por
+     * descripción y código; los que no tienen tipo, al final.
      *
      * @param array<int, array{grupo: string, codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}> $filas
      *
@@ -561,7 +576,7 @@ final class Sublista
             ];
         }
 
-        usort($renglones, fn (array $a, array $b): int => [$a['grupo'], $a['descripcion'], $a['codigo']] <=> [$b['grupo'], $b['descripcion'], $b['codigo']]);
+        usort($renglones, fn (array $a, array $b): int => self::claveDeOrden($a['grupo'], $a['descripcion'], $a['codigo']) <=> self::claveDeOrden($b['grupo'], $b['descripcion'], $b['codigo']));
 
         return $renglones;
     }

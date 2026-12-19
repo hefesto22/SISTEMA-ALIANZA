@@ -288,8 +288,8 @@ final class ValidarVariosAction
      * validan): número, cliente, vendedor, cuántos productos y cuánto. De
      * entrada van todos marcados. Cada uno trae su detalle (detalle()): un
      * renglón por producto con sus medidas, y los regalos. Aparte, en qué
-     * lugar va cada producto en la vista Productos: por grupo (su tipo o,
-     * sin tipo, proveedor y categoría), descripción y código, igual que la sublista de productos
+     * lugar va cada producto en la vista Productos: por grupo (su tipo;
+     * "SIN TIPO" al final), descripción y código, igual que la sublista de productos
      * que se imprime (Sublista), para
      * cotejar una con la otra renglón por renglón. La dibuja y la cuenta
      * filament/pedidos/validar-varios-lista.
@@ -362,7 +362,7 @@ final class ValidarVariosAction
 
     /**
      * En qué lugar va cada producto ([producto => 0, 1, 2…]): por grupo
-     * (su tipo o, sin tipo, proveedor y categoría), descripción y código, como Sublista ordena
+     * (su tipo; "SIN TIPO" al final), descripción y código, como Sublista ordena
      * los renglones de la sublista de productos que se imprime.
      *
      * @param array<int, array{0: string, 1: string, 2: string}> $productos [producto => [grupo, descripción, código]]
@@ -371,7 +371,7 @@ final class ValidarVariosAction
      */
     public static function ordenDeProductos(array $productos): array
     {
-        uasort($productos, fn (array $a, array $b): int => $a <=> $b);
+        uasort($productos, fn (array $a, array $b): int => Sublista::claveDeOrden(...$a) <=> Sublista::claveDeOrden(...$b));
 
         return array_flip(array_keys($productos));
     }

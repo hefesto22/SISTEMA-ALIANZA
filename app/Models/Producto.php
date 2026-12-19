@@ -147,7 +147,7 @@ class Producto extends Model
     }
 
     /**
-     * El tipo para la sublista de productos (GALLETAS, MASCOTAS…); sin tipo, va con su proveedor y su categoría.
+     * El tipo para la sublista de productos (GALLETAS, MASCOTAS…); sin tipo, va al final, en "SIN TIPO".
      *
      * @return BelongsTo<TipoProducto, $this>
      */

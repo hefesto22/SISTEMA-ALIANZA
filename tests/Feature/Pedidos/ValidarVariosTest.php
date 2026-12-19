@@ -6,6 +6,7 @@ use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Pedidos\HojaDeAlisto;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarVarios;
+use App\Domain\Reportes\Sublista;
 use App\Enums\EstadoPedido;
 use App\Enums\Rol;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
@@ -408,14 +409,15 @@ test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca 
         ->and(ValidarVariosAction::marcados([], [$uno->id, $dos->id]))->toBe([$uno->id, $dos->id]);
 });
 
-test('la vista Productos va en el orden de la sublista de productos: por grupo (proveedor y categoría), descripción y código', function (): void {
+test('la vista Productos va en el orden de la sublista de productos: por tipo, descripción y código; lo que no tiene tipo, al final', function (): void {
     expect(ValidarVariosAction::ordenDeProductos([
-        5 => ['UNILEVER · GENERAL', 'JABON X', '2002'],
-        9 => ['DCASA · ALIMENTOS', 'AL DEL_MONTE COCTEL', '2900'],
-        7 => ['UNILEVER · GENERAL', 'JABON X', '1001'],
-        3 => ['DCASA · ALIMENTOS', 'AL DELICIA', '1000'],
-        4 => ['MERHONSA · DETERGENTES', 'ZZ DETERGENTE', '3000'],
-    ]))->toBe([3 => 0, 9 => 1, 4 => 2, 7 => 3, 5 => 4]);
+        5 => ['JABONES DE TOCADOR', 'JABON X', '2002'],
+        9 => ['ABARROTES', 'AL DEL_MONTE COCTEL', '2900'],
+        7 => ['JABONES DE TOCADOR', 'JABON X', '1001'],
+        3 => ['ABARROTES', 'AL DELICIA', '1000'],
+        4 => [Sublista::SIN_TIPO, 'AA SIN TIPO', '3000'],
+        8 => ['TOALLAS HÚMEDAS', 'TOALLA', '4000'],
+    ]))->toBe([3 => 0, 9 => 1, 7 => 2, 5 => 3, 8 => 4, 4 => 5]);
 });
 
 test('en la tabla del modal no hay comillas dobles dentro de x-data: cierran el atributo y el modal sale como texto', function (): void {

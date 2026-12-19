@@ -292,7 +292,7 @@ class ProductosTable
             ->icon(Heroicon::OutlinedTag)
             ->color('gray')
             ->modalHeading(fn (Collection $records): string => 'Tipo de '.($records->count() === 1 ? '1 producto' : $records->count().' productos'))
-            ->modalDescription('En la sublista de productos lo del mismo tipo sale junto, sea del proveedor que sea. Sin tipo, sale con su proveedor y su categoría.')
+            ->modalDescription('En la sublista de productos lo del mismo tipo sale junto, sea del proveedor que sea. Sin tipo, sale al final, en «SIN TIPO».')
             ->schema([
                 Select::make('tipo')
                     ->label('Tipo de producto')

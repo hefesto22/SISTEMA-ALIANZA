@@ -22,7 +22,6 @@ use App\Filament\Resources\Facturas\Pages\ListFacturas;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Models\Bitacora;
 use App\Models\Bodega;
-use App\Models\Categoria;
 use App\Models\Cliente;
 use App\Models\Configuracion;
 use App\Models\Factura;
@@ -549,51 +548,41 @@ test('cada pedido a detalle: lo que pidió, lo que salió, lo que se entregó y 
         ->and(array_column($antes['pasos'], 'que')[2] ?? null)->toBe('Validó');
 });
 
-test('la sublista de productos va por grupo (proveedor y categoría) y dentro de cada grupo por descripción: los detergentes, seguidos', function (): void {
-    $detergentes = Categoria::factory()->create(['nombre' => 'DETERGENTES']);
-    $fuerza = Producto::factory()->precio(50.0, 60.0)->create(['descripcion' => '9KG FUERZA EXTREMA', 'categoria_id' => $detergentes->id]);
-    $xedex = Producto::factory()->precio(20.0, 25.0)->create(['descripcion' => 'XEDEX 1KG', 'categoria_id' => $detergentes->id]);
+test('la sublista de productos va por tipo y dentro de cada tipo por descripción: los detergentes, seguidos; sin el proveedor', function (): void {
+    $detergentes = TipoProducto::llamado('DETERGENTES');
+    $jabones = TipoProducto::llamado('JABONES');
+    // Cada uno de su proveedor (la fábrica les da uno distinto).
+    $fuerza = Producto::factory()->precio(50.0, 60.0)->create(['descripcion' => '9KG FUERZA EXTREMA', 'tipo_producto_id' => $detergentes->id]);
+    $xedex = Producto::factory()->precio(20.0, 25.0)->create(['descripcion' => 'XEDEX 1KG', 'tipo_producto_id' => $detergentes->id]);
+    $this->jabon->forceFill(['tipo_producto_id' => $jabones->id])->save();
+    $fuerza->proveedor->forceFill(['nombre' => 'PROVEEDOR QUE NO SALE'])->save();
     pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($xedex)->id, 1], [presentacion($this->jabon)->id, 1], [presentacion($fuerza)->id, 1]]);
 
     $d = Sublista::dePedidos($this->encargado, Manifiesto::query()->sole(), EstadoPedido::Pendiente, null);
-    $orden = array_column($d['productos'], 'descripcion');
-    $grupo = Sublista::grupoDe($fuerza->load(['proveedor', 'categoria']));
 
-    // Por nombre solo, el jabón quedaría en medio de los dos detergentes.
-    expect(abs((int) array_search('XEDEX 1KG', $orden, true) - (int) array_search('9KG FUERZA EXTREMA', $orden, true)))->toBe(1)
-        ->and(array_column(array_filter($d['productos'], fn (array $p): bool => $p['grupo'] === $grupo), 'descripcion'))->toBe(['9KG FUERZA EXTREMA', 'XEDEX 1KG'])
-        ->and($grupo)->toEndWith(' · DETERGENTES');
+    expect($fuerza->proveedor_id)->not->toBe($xedex->proveedor_id)
+        ->and(array_column($d['productos'], 'descripcion'))->toBe(['9KG FUERZA EXTREMA', 'XEDEX 1KG', 'JABON DE PRUEBA'])
+        ->and(array_column($d['productos'], 'grupo'))->toBe(['DETERGENTES', 'DETERGENTES', 'JABONES']);
 
     $this->actingAs($this->encargado);
 
     $this->get(route('manifiestos.hoja', [Manifiesto::query()->sole(), 'productos', 'de' => 'pendiente']))
         ->assertOk()
-        ->assertSeeInOrder([$grupo, '9KG FUERZA EXTREMA', 'XEDEX 1KG']);
+        ->assertSeeInOrder(['DETERGENTES', '9KG FUERZA EXTREMA', 'XEDEX 1KG', 'JABONES', 'JABON DE PRUEBA'])
+        ->assertDontSee('PROVEEDOR QUE NO SALE');
 });
 
-test('con tipo de producto, la sublista va por tipo sin importar el proveedor; el que no tiene tipo sale con su proveedor y su categoría', function (): void {
-    $galletas = TipoProducto::llamado('GALLETAS');
-    // Cada una de su proveedor (la fábrica les da uno distinto).
-    $maria = Producto::factory()->precio(10.0, 12.0)->create(['descripcion' => 'GALLETA MARIA', 'tipo_producto_id' => $galletas->id]);
-    $soda = Producto::factory()->precio(10.0, 12.0)->create(['descripcion' => 'GALLETA SODA', 'tipo_producto_id' => $galletas->id]);
-    pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($soda)->id, 1], [presentacion($this->jabon)->id, 1], [presentacion($maria)->id, 1]]);
+test('el producto que todavía no tiene tipo sale al final, en SIN TIPO, aunque su nombre vaya antes', function (): void {
+    $toallas = TipoProducto::llamado('TOALLAS');
+    $humeda = Producto::factory()->precio(10.0, 12.0)->create(['descripcion' => 'TOALLA HUMEDA', 'tipo_producto_id' => $toallas->id]);
+    pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($humeda)->id, 1], [presentacion($this->jabon)->id, 1], [presentacion($this->suave)->id, 1]]);
 
     $d = Sublista::dePedidos($this->encargado, Manifiesto::query()->sole(), EstadoPedido::Pendiente, null);
-    $grupos = array_column($d['productos'], 'grupo', 'descripcion');
-    $orden = array_column($d['productos'], 'descripcion');
 
-    expect($maria->proveedor_id)->not->toBe($soda->proveedor_id)
-        ->and([$grupos['GALLETA MARIA'] ?? null, $grupos['GALLETA SODA'] ?? null])->toBe(['GALLETAS', 'GALLETAS'])
-        ->and(abs((int) array_search('GALLETA MARIA', $orden, true) - (int) array_search('GALLETA SODA', $orden, true)))->toBe(1)
-        // El jabón no tiene tipo: va con su proveedor y su categoría, como antes.
-        ->and($grupos['JABON DE PRUEBA'] ?? null)->toBe(Sublista::grupoDe($this->jabon->load(['proveedor', 'categoria'])))
-        ->and($grupos['JABON DE PRUEBA'] ?? '')->toContain(' · ');
-
-    $this->actingAs($this->encargado);
-
-    $this->get(route('manifiestos.hoja', [Manifiesto::query()->sole(), 'productos', 'de' => 'pendiente']))
-        ->assertOk()
-        ->assertSeeInOrder(['GALLETAS', 'GALLETA MARIA', 'GALLETA SODA']);
+    // Por nombre, SIN TIPO iría antes que TOALLAS.
+    expect(array_column($d['productos'], 'grupo'))->toBe(['TOALLAS', Sublista::SIN_TIPO, Sublista::SIN_TIPO])
+        ->and(array_column($d['productos'], 'descripcion'))->toBe(['TOALLA HUMEDA', 'JABON DE PRUEBA', 'SUAVIZANTE DE PRUEBA'])
+        ->and(Sublista::grupoDe($this->jabon))->toBe(Sublista::SIN_TIPO);
 });
 
 test('en las hojas se escogen varias rutas o varios vendedores; con rutas y vendedores, salen los de esos vendedores en esas rutas', function (): void {

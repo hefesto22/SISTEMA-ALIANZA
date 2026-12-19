@@ -9,6 +9,7 @@ use App\Models\Producto;
 use App\Models\TipoProducto;
 use App\Models\User;
 use Database\Seeders\TiposDeProductoAlianzaSeeder;
+use Database\Seeders\TiposDeProductoHosanaSeeder;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 
@@ -82,4 +83,20 @@ test('el seeder de alianza pone el tipo por código y descripción, sin tocar el
         ->and($cachorro->fresh()?->tipo_producto_id)->toBe($propio->id)
         // Los 14 del archivo y el que se puso a mano.
         ->and(TipoProducto::query()->count())->toBe(15);
+});
+
+test('el seeder de hosana pone los suyos: sus desodorantes, pañales y detergentes, también los de nombre corto', function (): void {
+    $dove = Producto::factory()->create(['codigo' => '64922492', 'descripcion' => 'DOVE MEN AER AP COMFORT PROT12X89G/150ML']);
+    $panal = Producto::factory()->create(['codigo' => 'SB-0010', 'descripcion' => 'PAÑAL QUERUBÍN G']);
+    $intensa = Producto::factory()->create(['codigo' => '7401001681442', 'descripcion' => 'INTENSA 400']);
+    // En hosana el SB-0009 son las servilletas; esta galleta (la de alianza) es otro producto.
+    $otro = Producto::factory()->create(['codigo' => 'SB-0009', 'descripcion' => 'GALLETA MARIA']);
+
+    $this->seed(TiposDeProductoHosanaSeeder::class);
+
+    expect($dove->fresh()?->tipo?->nombre)->toBe('DESODORANTES')
+        ->and($panal->fresh()?->tipo?->nombre)->toBe('PAÑALES')
+        ->and($intensa->fresh()?->tipo?->nombre)->toBe('DETERGENTES')
+        ->and($otro->fresh()?->tipo_producto_id)->toBeNull()
+        ->and(TipoProducto::query()->count())->toBe(22);
 });

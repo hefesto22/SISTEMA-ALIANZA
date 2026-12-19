@@ -126,7 +126,7 @@ class ProductoForm
                             ->searchable()
                             ->preload()
                             ->placeholder('Sin tipo')
-                            ->helperText('En la sublista de productos lo del mismo tipo sale junto, sea del proveedor que sea. Sin tipo, sale con su proveedor y su categoría.')
+                            ->helperText('En la sublista de productos lo del mismo tipo sale junto, sea del proveedor que sea. Sin tipo, sale al final, en «SIN TIPO».')
                             ->createOptionForm([
                                 TextInput::make('nombre')
                                     ->label('Tipo nuevo')
