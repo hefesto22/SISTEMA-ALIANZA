@@ -28,6 +28,7 @@
     <meta name="google" content="notranslate">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Acta de baja · {{ $periodo }} · {{ $reporte->nombreBodega() }}</title>
+    <link rel="icon" href="{{ \App\Support\MarcaDelPanel::urlDelFavicon() }}">
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #111; background: #f3f4f6; font-size: 12.5px; }

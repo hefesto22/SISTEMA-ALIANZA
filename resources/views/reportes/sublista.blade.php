@@ -35,6 +35,7 @@
     <meta name="google" content="notranslate">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $titulo }} · {{ $folio }}</title>
+    <link rel="icon" href="{{ \App\Support\MarcaDelPanel::urlDelFavicon() }}">
     <style>
         :root {
             --azul: #16324f; --azul-2: #22507a; --azul-claro: #e9f0f8; --oro: #c9973f;

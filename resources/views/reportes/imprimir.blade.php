@@ -14,6 +14,7 @@
     <meta name="google" content="notranslate">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $titulo }} · {{ $subtitulo }}</title>
+    <link rel="icon" href="{{ \App\Support\MarcaDelPanel::urlDelFavicon() }}">
     @include('reportes.partes.estilos')
     <style>
         * { box-sizing: border-box; }

@@ -23,6 +23,7 @@
     <meta name="google" content="notranslate">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $titulo }}</title>
+    <link rel="icon" href="{{ \App\Support\MarcaDelPanel::urlDelFavicon() }}">
     <style>
         * { box-sizing: border-box; }
         body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #111; margin: 0; background: #f3f4f6; font-size: 13px; }

@@ -19,6 +19,7 @@ declare(strict_types=1);
 | /horizon, etc.) las gestiona Filament automáticamente.
 */
 
+use App\Http\Controllers\FaviconController;
 use App\Http\Controllers\ImprimirCargaController;
 use App\Http\Controllers\ImprimirDevolucionController;
 use App\Http\Controllers\ImprimirOrdenDeCambioController;
@@ -36,6 +37,9 @@ use Illuminate\Support\Facades\Route;
 // Públicas: se abren antes de entrar. El manifest lo leen Chrome y Safari para instalar.
 Route::get('instalar', [InstalarAppController::class, 'pagina'])->name('app.instalar');
 Route::get('manifest.webmanifest', [InstalarAppController::class, 'manifest'])->name('app.manifest');
+
+// El ícono de la pestaña si no hay uno cargado en Configuración: las iniciales ("DH", "DA").
+Route::get('favicon.svg', FaviconController::class)->name('favicon');
 
 // Hojas para imprimir. Solo muestran (no emiten facturas): eso lo hace la
 // acción Imprimir. Pasan por el mismo acceso que el panel, así un usuario

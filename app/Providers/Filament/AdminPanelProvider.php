@@ -7,6 +7,7 @@ namespace App\Providers\Filament;
 use App\Enums\TemaPanel;
 use App\Filament\Pages\Auth\Login;
 use App\Models\BrandingSetting;
+use App\Support\MarcaDelPanel;
 use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -135,7 +136,8 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogo(fn (): string|HtmlString => self::brandingValue('logoUrl') ?? new HtmlString(view('filament.menu.marca')->render()))
             ->darkModeBrandLogo(fn (): ?string => self::brandingValue('logoUrl'))
             ->brandLogoHeight('2.5rem')
-            ->favicon(fn (): ?string => self::brandingValue('faviconUrl'))
+            // Sin favicon cargado: las iniciales ("DH", "DA") en el color del tema (MarcaDelPanel).
+            ->favicon(fn (): string => MarcaDelPanel::urlDelFavicon())
             // Closure: se evalúa en cada request, ya con la app completa, así
             // el tema recién escogido se ve al recargar.
             ->colors(fn (): array => [

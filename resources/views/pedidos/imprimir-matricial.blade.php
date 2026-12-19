@@ -31,6 +31,7 @@
     <meta name="google" content="notranslate">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $titulo }}</title>
+    <link rel="icon" href="{{ \App\Support\MarcaDelPanel::urlDelFavicon() }}">
     <style>
         @page { size: 8.5in 5.5in; margin: 0; }
         * { box-sizing: border-box; }

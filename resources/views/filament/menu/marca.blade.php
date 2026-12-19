@@ -4,11 +4,8 @@
 --}}
 @php
     $nombre = trim(strip_tags((string) filament()->getBrandName()));
-    $iniciales = collect(preg_split('/\s+/u', $nombre) ?: [])
-        ->filter()
-        ->take(2)
-        ->map(fn (string $palabra): string => mb_strtoupper(mb_substr($palabra, 0, 1)))
-        ->implode('');
+    // Las mismas del ícono de la pestaña (MarcaDelPanel): "DH", "DA".
+    $iniciales = \App\Support\MarcaDelPanel::iniciales($nombre);
 @endphp
 
 <span class="mn-marca">
