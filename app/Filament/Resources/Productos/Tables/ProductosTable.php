@@ -91,6 +91,8 @@ class ProductosTable
                 TextColumn::make('proveedor_etiqueta')
                     ->label('Proveedor')
                     ->state(fn (Producto $record): string => $record->proveedor->etiqueta())
+                    // Los otros que también lo venden (la compra los anota sola).
+                    ->description(fn (Producto $record): ?string => $record->otrosProveedores->isEmpty() ? null : 'También: '.$record->otrosProveedores->pluck('nombre')->implode(', '))
                     ->badge()
                     ->color('gray')
                     ->toggleable(isToggledHiddenByDefault: true),

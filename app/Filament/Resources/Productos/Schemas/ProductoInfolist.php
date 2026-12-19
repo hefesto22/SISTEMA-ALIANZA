@@ -49,6 +49,11 @@ class ProductoInfolist
                             ->copyable(),
                         TextEntry::make('proveedor.nombre')
                             ->label('Proveedor'),
+                        TextEntry::make('otrosProveedores.nombre')
+                            ->label('También lo venden')
+                            ->badge()
+                            ->color('gray')
+                            ->placeholder('Solo su proveedor'),
                         TextEntry::make('categoria.nombre')
                             ->label('Categoría'),
                         TextEntry::make('tipo.nombre')

@@ -20,6 +20,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rules\Unique;
 
 /**
@@ -137,6 +138,16 @@ class ProductoForm
                             // Si ya existe con ese nombre, se usa ese (no se repite).
                             ->createOptionUsing(fn (array $data): int => TipoProducto::llamado((string) $data['nombre'])->id)
                             ->columnSpan(['md' => 2]),
+                        // Un producto lo puede vender más de un proveedor (2026-12-19): la compra anota sola al que falte.
+                        Select::make('otrosProveedores')
+                            ->label('También lo venden')
+                            ->relationship('otrosProveedores', 'nombre', fn (Builder $query, Get $get): Builder => $query->whereKeyNot((int) $get('proveedor_id')))
+                            ->multiple()
+                            ->searchable()
+                            ->preload()
+                            ->placeholder('Solo su proveedor')
+                            ->helperText('Otros proveedores a los que se les compra (por ejemplo, en otra bodega). La categoría y el % son los del proveedor de arriba. Si se le compra a otro, la compra lo agrega aquí sola.')
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Presentaciones')

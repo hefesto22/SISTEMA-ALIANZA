@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
@@ -52,6 +53,7 @@ use LogicException;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Proveedor $proveedor
+ * @property-read Collection<int, Proveedor> $otrosProveedores los demás que también lo venden (producto_proveedor)
  * @property-read Categoria $categoria
  * @property-read TipoProducto|null $tipo
  * @property-read UnidadMedida $unidadMedida
@@ -136,6 +138,27 @@ class Producto extends Model
     public function proveedor(): BelongsTo
     {
         return $this->belongsTo(Proveedor::class);
+    }
+
+    /**
+     * Los otros proveedores que también lo venden (2026-12-19): se les puede
+     * comprar. El principal es proveedor(): de él son su categoría, su % y
+     * sus planes. La compra anota sola al que todavía no estaba.
+     *
+     * @return BelongsToMany<Proveedor, $this>
+     */
+    public function otrosProveedores(): BelongsToMany
+    {
+        return $this->belongsToMany(Proveedor::class, 'producto_proveedor')->withTimestamps();
+    }
+
+    /**
+     * Si ese proveedor lo vende: es el principal o uno de los otros.
+     */
+    public function loVende(int $proveedorId): bool
+    {
+        return $this->proveedor_id === $proveedorId
+            || $this->otrosProveedores()->whereKey($proveedorId)->exists();
     }
 
     /**
@@ -341,6 +364,25 @@ class Producto extends Model
     public function scopeActivos(Builder $query): Builder
     {
         return $query->where('activo', true);
+    }
+
+    /**
+     * Los que vende ese proveedor: es su principal o uno de los otros
+     * (otrosProveedores).
+     *
+     * @param Builder<Producto> $query
+     *
+     * @return Builder<Producto>
+     */
+    public function scopeDeProveedor(Builder $query, int $proveedorId): Builder
+    {
+        return $query->where(fn (Builder $q): Builder => $q
+            ->where('productos.proveedor_id', $proveedorId)
+            ->orWhereExists(fn (QueryBuilder $otro): QueryBuilder => $otro
+                ->selectRaw('1')
+                ->from('producto_proveedor')
+                ->whereColumn('producto_proveedor.producto_id', 'productos.id')
+                ->where('producto_proveedor.proveedor_id', $proveedorId)));
     }
 
     /**

@@ -302,17 +302,19 @@ test('el buscador de compras trae las presentaciones que se compran, con el cost
         ->and(array_column($presentaciones, 'existencia'))->toBe([2, 6]);
 });
 
-test('no entra un producto de otro proveedor: no se guarda nada', function (): void {
+test('si una línea no se puede, no se guarda nada (tampoco que otro proveedor vende el producto)', function (): void {
+    // De otro proveedor sí entra (queda anotado que este también lo vende), pero sin costo no.
     $ajeno = Producto::factory()->create();
 
     expect(fn () => app(RegistrarCompra::class)->ejecutar($this->bodega, $this->proveedor, [
         ['producto_id' => $this->producto->id, 'presentacion_id' => presentacion($this->producto, 12)->id, 'cantidad' => 1, 'costo' => 1380.0],
-        ['producto_id' => $ajeno->id, 'presentacion_id' => presentacion($ajeno, 12)->id, 'cantidad' => 1, 'costo' => 100.0],
-    ], $this->admin))->toThrow(ReglaNegocioException::class);
+        ['producto_id' => $ajeno->id, 'presentacion_id' => presentacion($ajeno, 12)->id, 'cantidad' => 1, 'costo' => 0.0],
+    ], $this->admin))->toThrow(ReglaNegocioException::class, 'debe ser mayor que cero');
 
     expect(Compra::query()->count())->toBe(0)
         ->and(Existencia::en($this->bodega->id, $this->producto->id))->toBe(0)
-        ->and($this->caja->fresh()?->costo)->toBe(960.0);
+        ->and($this->caja->fresh()?->costo)->toBe(960.0)
+        ->and($ajeno->otrosProveedores()->count())->toBe(0);
 });
 
 test('el despacho saca cada presentación de la suya en la bodega del pedido; sin controlar la existencia puede quedar en negativo', function (): void {
@@ -592,6 +594,40 @@ test('al de stock infinito en todas las bodegas la compra también le pide cuán
         ->and(StockInfinitoEnBodega::de($this->bodega->id, [$this->producto->id]))->toBe([])
         ->and(StockInfinitoEnBodega::de($this->otra->id, [$this->producto->id]))->toBe([$this->producto->id])
         ->and([Existencia::de($this->bodega->id, $this->caja->id), Existencia::de($this->bodega->id, $this->base->id)])->toBe([7, 4]);
+});
+
+test('un producto lo puede vender más de un proveedor: la compra a otro lo anota y desde ahí le sale como suyo', function (): void {
+    $rosaValle = Proveedor::factory()->create(['nombre' => 'ROSA VALLE']);
+    $this->actingAs($this->encargado);
+
+    $buscar = fn (string $texto): array => Livewire::test(CreateCompra::class)
+        ->fillForm(['proveedor_id' => $rosaValle->id])
+        ->instance()
+        ->callSchemaComponentMethod('form.lineas', 'buscarProductos', ['buscar' => $texto]);
+
+    // Sin escribir no sale (no es de ROSA VALLE); buscándolo sale, con su proveedor.
+    $encontrado = $buscar($this->producto->codigo);
+
+    expect($buscar(''))->toBe([])
+        ->and([$encontrado[0]['id'], $encontrado[0]['deOtro'], $encontrado[0]['proveedorNombre']])->toBe([$this->producto->id, true, $this->proveedor->nombre]);
+
+    // Se le compra a ROSA VALLE: entra igual y queda anotado que también lo vende. Su proveedor sigue siendo el mismo.
+    Livewire::test(CreateCompra::class)
+        ->fillForm([
+            'proveedor_id' => $rosaValle->id,
+            'fecha'        => now()->toDateString(),
+            'lineas'       => [['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 2, 'costo' => 1380]],
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $ahora = $buscar('');
+
+    expect(Compra::query()->sole()->proveedor_id)->toBe($rosaValle->id)
+        ->and($this->producto->otrosProveedores()->pluck('proveedores.id')->all())->toBe([$rosaValle->id])
+        ->and($this->producto->fresh()?->proveedor_id)->toBe($this->proveedor->id)
+        ->and(Producto::query()->deProveedor($rosaValle->id)->pluck('id')->all())->toBe([$this->producto->id])
+        ->and([$ahora[0]['id'], $ahora[0]['deOtro']])->toBe([$this->producto->id, false]);
 });
 
 test('la compra pide al menos un producto y el costo de cada uno', function (): void {

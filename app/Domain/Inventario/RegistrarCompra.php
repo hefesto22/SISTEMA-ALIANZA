@@ -47,6 +47,11 @@ use Illuminate\Support\Facades\DB;
  * 4. Suma a la existencia de esa presentación en ESA bodega y deja el
  *    renglón en el kárdex.
  *
+ * Un producto lo puede vender más de un proveedor (2026-12-19): si se le
+ * compra a uno que no es el suyo, queda anotado en sus otros proveedores
+ * (Producto::otrosProveedores). La categoría y el % siguen siendo los del
+ * principal.
+ *
  * Costo, precio, existencia y compras son de cada bodega
  * (App\Domain\Precios\PreciosDeBodega): la que todavía no tiene los suyos
  * de ese producto parte de los de base y desde esta compra queda con los
@@ -212,8 +217,9 @@ final class RegistrarCompra
     {
         $producto = Producto::query()->with('categoria')->lockForUpdate()->findOrFail($linea['producto_id']);
 
-        if ((int) $producto->proveedor_id !== (int) $proveedor->id) {
-            throw new ReglaNegocioException("{$producto->etiqueta()} no es de {$proveedor->etiqueta()}.");
+        // Se le compró a otro proveedor que el suyo: queda anotado que ese también lo vende.
+        if (! $producto->loVende($proveedor->id)) {
+            $producto->otrosProveedores()->syncWithoutDetaching([$proveedor->id]);
         }
 
         $presentacion = Presentacion::query()->with('unidadMedida')->whereKey($linea['presentacion_id'])->where('producto_id', $producto->id)->first();

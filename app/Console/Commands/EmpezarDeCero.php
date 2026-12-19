@@ -47,6 +47,7 @@ class EmpezarDeCero extends Command
         'precios_bodega',
         'producto_bodega',
         'comision_grupo_productos',
+        'producto_proveedor',
         'presentaciones',
         'productos',
         'categorias',

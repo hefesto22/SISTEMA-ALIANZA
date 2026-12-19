@@ -21,7 +21,12 @@
     cantidad; Enter en la cantidad pasa al costo; Enter en el costo vuelve
     al buscador.
 
-    Si se cambia el proveedor, se quitan los productos que eran de otro.
+    Si se cambia el proveedor, se quitan los productos que no vende el nuevo.
+
+    Un producto lo puede vender más de un proveedor (2026-12-19): el
+    buscador trae primero los de este proveedor (el suyo o los que también
+    lo vende) y, si se escribió algo, después los de otros, con «De DCASA».
+    Al registrar la compra queda anotado que este también lo vende.
     Todo pasa en el teléfono; al servidor solo van la búsqueda y Registrar.
     Los estilos van aquí mismo, sin compilar.
 
@@ -71,6 +76,8 @@
             .dark .lc-resultado:hover, .dark .lc-resultado:focus-visible { background: rgb(255 255 255 / 0.05); }
             .lc-resultado-nombre { display: block; font-size: 0.85rem; font-weight: 600; line-height: 1.3; }
             .lc-resultado-meta { display: block; font-size: 0.72rem; color: var(--lc-tenue); font-variant-numeric: tabular-nums; }
+            .lc-resultado-otro { display: block; margin-top: 0.1rem; font-size: 0.72rem; font-weight: 600; color: var(--warning-700); }
+            .dark .lc-resultado-otro { color: var(--warning-300); }
             .lc-resultado-costo { display: grid; justify-items: end; font-size: 0.72rem; color: var(--lc-tenue); line-height: 1.25; white-space: nowrap; }
             .lc-resultado-costo strong { font-size: 0.85rem; font-weight: 700; color: var(--gray-700); font-variant-numeric: tabular-nums; }
             .dark .lc-resultado-costo strong { color: var(--gray-200); }
@@ -291,10 +298,10 @@
                 this.cerrarBusqueda()
 
                 const antes = this.lineas.length
-                this.lineas = this.lineas.filter((linea) => Number(this.productos[linea.producto_id]?.proveedor_id) === Number(id))
+                this.lineas = this.lineas.filter((linea) => (this.productos[linea.producto_id]?.proveedores ?? []).map(Number).includes(Number(id)))
 
                 const quitados = antes - this.lineas.length
-                this.avisoProveedor = quitados === 0 ? '' : (quitados === 1 ? 'Se quitó 1 producto: era' : 'Se quitaron ' + quitados + ' productos: eran') + ' de otro proveedor.'
+                this.avisoProveedor = quitados === 0 ? '' : (quitados === 1 ? 'Se quitó 1 producto: no lo vende' : 'Se quitaron ' + quitados + ' productos: no los vende') + ' este proveedor.'
             },
 
             {{-- ── Buscador ── --}}
@@ -694,7 +701,10 @@
                     return ''
                 }
 
-                return p.codigo + (p.gravado ? '' : ' · exento')
+                // De otro proveedor: queda anotado que este también lo vende.
+                const deOtro = ! (p.proveedores ?? []).map(Number).includes(Number(this.proveedor))
+
+                return p.codigo + (p.gravado ? '' : ' · exento') + (deOtro ? ' · de ' + (p.proveedorNombre ?? 'otro proveedor') + ' (queda que este también lo vende)' : '')
             },
         }"
     >
@@ -734,6 +744,7 @@
                         <span>
                             <span class="lc-resultado-nombre" x-text="p.descripcion"></span>
                             <span class="lc-resultado-meta" x-text="p.codigo + ' · ' + (p.presentaciones ?? []).map((pr) => pr.sigla).join(' · ') + (p.gravado ? '' : ' · exento') + (p.infinito === 'aqui' ? ' · ∞ stock infinito en esta bodega' : (p.infinito === 'todas' ? ' · ∞ stock infinito' : ''))"></span>
+                            <span class="lc-resultado-otro" x-show="p.deOtro" x-text="'De ' + (p.proveedorNombre ?? 'otro proveedor') + ': al registrar queda que este proveedor también lo vende'"></span>
                         </span>
                         <span class="lc-resultado-costo">
                             <span>costo hoy</span>
@@ -743,7 +754,7 @@
                     </button>
                 </template>
 
-                <div class="lc-nota" x-show="resultados.length === 0">No hay productos activos de este proveedor con ese código o nombre.</div>
+                <div class="lc-nota" x-show="resultados.length === 0">No hay productos activos con ese código o nombre.</div>
             </div>
         </div>
 

@@ -15,6 +15,8 @@ use Closure;
 use Filament\Forms\Components\Field;
 use Filament\Support\Components\Attributes\ExposedLivewireMethod;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Renderless;
 
@@ -92,9 +94,12 @@ class LineasCompra extends Field
     }
 
     /**
-     * Buscador: productos activos del proveedor escogido que se venden en la
-     * bodega de la compra (sin escogerla todavía, todos), por código o nombre
-     * (vacío: los primeros por nombre). Primero el código exacto.
+     * Buscador: productos activos del proveedor escogido (el suyo o uno de
+     * los que también lo venden) que se venden en la bodega de la compra
+     * (sin escogerla todavía, todos), por código o nombre (vacío: los
+     * primeros por nombre). Primero el código exacto. Si se escribió algo,
+     * después hasta 10 de otros proveedores ('deOtro'): al registrar la
+     * compra queda anotado que este también lo vende (RegistrarCompra).
      *
      * @return list<array<string, mixed>>
      */
@@ -112,23 +117,46 @@ class LineasCompra extends Field
         $buscar = trim($buscar);
         $bodega = $this->bodegaDeLaCompra();
 
-        $productos = Producto::query()
+        $productos = self::buscados($buscar, $bodega)->deProveedor((int) $proveedor)->limit(30)->get();
+
+        // De otros proveedores, solo buscando algo: un producto lo puede vender más de uno.
+        $deOtros = $buscar === ''
+            ? new Collection
+            : self::buscados($buscar, $bodega)
+                ->where('productos.proveedor_id', '!=', (int) $proveedor)
+                ->whereNotExists(fn (QueryBuilder $q): QueryBuilder => $q
+                    ->selectRaw('1')
+                    ->from('producto_proveedor')
+                    ->whereColumn('producto_proveedor.producto_id', 'productos.id')
+                    ->where('producto_proveedor.proveedor_id', (int) $proveedor))
+                ->limit(10)
+                ->get();
+
+        $todos = $productos->concat($deOtros);
+        PreciosDeBodega::aProductos($todos, $bodega);
+        $existencias = self::existencias($todos->modelKeys(), $bodega);
+        $otros = array_flip(array_map(intval(...), $deOtros->modelKeys()));
+
+        return array_values($todos
+            ->map(fn (Producto $producto): array => [...self::datosDe($producto, $existencias), 'deOtro' => isset($otros[$producto->id])])
+            ->all());
+    }
+
+    /**
+     * Los activos que se venden en la bodega con ese código o nombre, el
+     * código exacto primero.
+     *
+     * @return Builder<Producto>
+     */
+    private static function buscados(string $buscar, ?int $bodega): Builder
+    {
+        return Producto::query()
             ->activos()
             ->seVendeEn($bodega)
-            ->where('proveedor_id', (int) $proveedor)
             ->buscar($buscar)
             ->orderByRaw('CASE WHEN UPPER(codigo) = ? THEN 0 ELSE 1 END', [mb_strtoupper($buscar)])
             ->orderBy('descripcion')
-            ->limit(30)
-            ->with(['categoria', 'presentaciones.unidadMedida'])
-            ->get();
-
-        PreciosDeBodega::aProductos($productos, $bodega);
-        $existencias = self::existencias($productos->modelKeys(), $bodega);
-
-        return array_values($productos
-            ->map(fn (Producto $producto): array => self::datosDe($producto, $existencias))
-            ->all());
+            ->with(['categoria', 'proveedor:id,nombre', 'otrosProveedores:id', 'presentaciones.unidadMedida']);
     }
 
     /**
@@ -150,7 +178,7 @@ class LineasCompra extends Field
         $productos = [];
         $bodega = $this->bodegaDeLaCompra();
         $existencias = self::existencias(array_values(array_unique($ids)), $bodega);
-        $deLineas = Producto::query()->whereKey(array_unique($ids))->with(['categoria', 'presentaciones.unidadMedida'])->get();
+        $deLineas = Producto::query()->whereKey(array_unique($ids))->with(['categoria', 'proveedor:id,nombre', 'otrosProveedores:id', 'presentaciones.unidadMedida'])->get();
         PreciosDeBodega::aProductos($deLineas, $bodega);
 
         foreach ($deLineas as $producto) {
@@ -222,16 +250,19 @@ class LineasCompra extends Field
         }
 
         return [
-            'id'             => $producto->id,
-            'codigo'         => $producto->codigo,
-            'descripcion'    => $producto->descripcion,
-            'gravado'        => $producto->gravado,
-            'proveedor_id'   => $producto->proveedor_id,
-            'presentaciones' => $presentaciones,
-            'margen'         => $producto->margenAplicado(),
-            'unidades'       => $unidades,
-            'costoUnidad'    => $producto->costoReferencia(),
-            'infinito'       => match (true) {
+            'id'           => $producto->id,
+            'codigo'       => $producto->codigo,
+            'descripcion'  => $producto->descripcion,
+            'gravado'      => $producto->gravado,
+            'proveedor_id' => $producto->proveedor_id,
+            // El suyo y los que también lo venden; y de quién es (para "de DCASA").
+            'proveedores'     => [$producto->proveedor_id, ...array_map(intval(...), $producto->otrosProveedores->modelKeys())],
+            'proveedorNombre' => $producto->proveedor->nombre,
+            'presentaciones'  => $presentaciones,
+            'margen'          => $producto->margenAplicado(),
+            'unidades'        => $unidades,
+            'costoUnidad'     => $producto->costoReferencia(),
+            'infinito'        => match (true) {
                 $producto->stock_infinito    => 'todas',
                 $producto->sinLimiteEnBodega => 'aqui',
                 default                      => null,

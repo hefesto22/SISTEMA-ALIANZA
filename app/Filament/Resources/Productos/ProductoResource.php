@@ -129,6 +129,7 @@ class ProductoResource extends Resource
         return parent::getEloquentQuery()
             ->with([
                 'proveedor',
+                'otrosProveedores:id,nombre',
                 'categoria',
                 'tipo',
                 'presentaciones.unidadMedida',
