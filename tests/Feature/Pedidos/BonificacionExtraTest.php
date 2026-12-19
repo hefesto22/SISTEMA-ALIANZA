@@ -15,6 +15,7 @@ use App\Models\Configuracion;
 use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\User;
+use Database\Seeders\VendedorBonificacionesExtraSeeder;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 
@@ -115,4 +116,20 @@ test('el botón «Bonificación extra» lo tienen bodega y administración; el v
     Livewire::test(ListPedidos::class)->assertActionHidden('bonificacionExtra');
 
     expect(CreateBonificacionExtra::canAccess())->toBeFalse();
+});
+
+test('el seeder deja a LENIN AQUINO como vendedor de bonificaciones, sin bodega y en todas; corrido otra vez no lo repite', function (): void {
+    $this->lenin->forceDelete();
+
+    $this->seed(VendedorBonificacionesExtraSeeder::class);
+    $this->seed(VendedorBonificacionesExtraSeeder::class);
+
+    $lenin = User::query()->where('name', 'LENIN AQUINO')->sole();
+
+    expect($lenin->codigo)->toBe('BONIF')
+        ->and($lenin->bodega_id)->toBeNull()
+        ->and($lenin->is_active)->toBeTrue()
+        ->and($lenin->bonificaciones_extra)->toBeTrue()
+        ->and($lenin->hasRole(Rol::Vendedor->value))->toBeTrue()
+        ->and(BonificacionExtra::vendedor()?->id)->toBe($lenin->id);
 });
