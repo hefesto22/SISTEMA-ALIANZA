@@ -14,7 +14,7 @@
 # falta), DESPUÉS de actualizar alianza, para que las dos estén en la misma
 # versión:
 #
-#   ~/actualizar-alianza-pruebas.sh
+#   ~/actualizar-alianza.sh
 #   bash /var/www/pruebas-alianza-hozana/deploy/montar-hosana.sh
 #
 # Antes, en el DNS de hozana.cloud: registro A "hosana" → 2.24.87.163.
@@ -34,7 +34,7 @@ ALIANZA=/var/www/pruebas-alianza-hozana
 ALIANZA_BD=alianza_pruebas
 ALIANZA_APP_USER=app_alianza_pruebas
 ALIANZA_POOL=/etc/php/8.5/fpm/pool.d/alianza_pruebas.conf
-ALIANZA_ACTUALIZAR=$HOME/actualizar-alianza-pruebas.sh
+ALIANZA_ACTUALIZAR=$HOME/actualizar-alianza.sh
 
 POOL=/etc/php/8.5/fpm/pool.d/$BD.conf
 NGINX=/etc/nginx/sites-available/$BD.conf
