@@ -64,7 +64,7 @@
             <label class="hj-filtro" x-bind:class="{ 'apagado': ! actual().filtra }">
                 <span>Sacar de</span>
                 <select x-model="filtro" x-on:change="cargando = true" x-bind:disabled="! actual().filtra">
-                    <option value="">Todo (todas las rutas)</option>
+                    <option value="">Todo (todas las rutas y vendedores)</option>
                     @if ($rutas !== [])
                         <optgroup label="Una ruta">
                             @foreach ($rutas as $clave => $nombre)

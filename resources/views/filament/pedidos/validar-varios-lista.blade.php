@@ -53,6 +53,8 @@
     $agregadosPath ??= 'agregados';
     /** @var array<int, int> $orden En qué lugar va cada producto en la vista Productos (ValidarVariosAction::campoPedidos). */
     $orden ??= [];
+    /** @var array<int, string> $grupos El grupo de cada producto (proveedor · categoría), como en la sublista de productos. */
+    $grupos ??= [];
     $statePath = $getStatePath();
     $cambiosStatePath = \Illuminate\Support\Str::beforeLast($statePath, '.').'.'.$cambiosPath;
     $agregadosStatePath = \Illuminate\Support\Str::beforeLast($statePath, '.').'.'.$agregadosPath;
@@ -103,6 +105,9 @@
         .vv-prod.titulos { position: sticky; top: 0; z-index: 1; padding-block: 0.5rem; border-bottom-color: var(--vv-borde); background: var(--gray-50); font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--vv-tenue); }
         .dark .vv-prod.titulos { background: var(--gray-900); }
         .vv-prod.corto { background: color-mix(in oklab, var(--warning-500) 8%, transparent); }
+        /* Título de cada grupo (proveedor · categoría), como en la sublista de productos impresa. */
+        .vv-grupo { padding: 0.35rem 1rem; border-bottom: 1px solid var(--vv-linea); background: color-mix(in oklab, var(--primary-500) 8%, transparent); font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--primary-700); }
+        .dark .vv-grupo { color: var(--primary-300); }
         .vv-prod-num { font-size: 0.75rem; color: var(--vv-tenue); font-variant-numeric: tabular-nums; }
         .vv-prod-codigo { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.78rem; color: var(--gray-600); }
         .dark .vv-prod-codigo { color: var(--gray-400); }
@@ -256,6 +261,8 @@
             pedidos: @js($paraAlpine),
             // [producto => lugar]: el orden de la sublista de productos (por proveedor y categoría, descripción y código).
             orden: @js((object) $orden),
+            // [producto => grupo]: el renglón de título de cada grupo, como en la hoja impresa.
+            grupos: @js((object) $grupos),
             // Lo que se ve arriba: 'productos' (lo sumado, con cuánto hay) o 'pedidos' (la tabla).
             vista: 'productos',
             // Lo que se bajó en Productos: [bodega|producto|sigla => cuántas hay]; lo completo no va.
@@ -549,6 +556,7 @@
                             lista[k] ??= {
                                 clave: k,
                                 orden: this.orden[l.id] ?? 999999,
+                                grupo: this.grupos[l.id] ?? '',
                                 codigo: l.codigo ?? '',
                                 producto: l.producto,
                                 bodega: p.nombreBodega,
@@ -1058,36 +1066,39 @@
                 </div>
 
                 <template x-for="(x, i) in productosQueSeVen" x-bind:key="x.clave">
-                    <div class="vv-prod" x-bind:class="{ 'corto': corto(x) }">
-                        <span class="vv-prod-num" x-text="i + 1"></span>
-                        <span class="vv-prod-codigo" x-text="x.codigo"></span>
-                        <span class="vv-prod-info">
-                            <b x-text="x.producto"></b>
-                            <small>
-                                <span x-text="pidieron(x)"></span><span x-show="variasBodegas" x-text="' · ' + x.bodega"></span><span class="vv-falta" x-show="falta(x) !== ''" x-text="' · ' + falta(x)"></span><span x-show="sistema(x) !== ''" x-text="' · ' + sistema(x)"></span>
-                            </small>
-                        </span>
-                        <span class="vv-prod-hay">
-                            <template x-for="m in x.medidas" x-bind:key="m.clave">
-                                <span class="vv-contador grande">
-                                    <button type="button" x-on:click="ponerEncontre(m, encontro(m) - 1)" x-bind:disabled="encontro(m) === 0" x-bind:aria-label="'Uno menos (' + m.sigla + ') de ' + x.producto">−</button>
-                                    <input
-                                        type="number"
-                                        inputmode="numeric"
-                                        min="0"
-                                        x-bind:max="m.pidieron"
-                                        x-bind:value="encontro(m)"
-                                        x-bind:class="{ 'menos': encontro(m) < m.pidieron }"
-                                        x-on:change="ponerEncontre(m, $event.target.value); $event.target.value = encontro(m)"
-                                        x-on:keydown.enter.prevent="$event.target.blur()"
-                                        x-on:focus="$event.target.select()"
-                                        x-bind:aria-label="'Cuántas ' + m.sigla + ' de ' + x.producto + ' hay'"
-                                    />
-                                    <button type="button" x-on:click="ponerEncontre(m, encontro(m) + 1)" x-bind:disabled="encontro(m) >= m.pidieron" x-bind:aria-label="'Uno más (' + m.sigla + ') de ' + x.producto">+</button>
-                                    <span class="vv-medida" x-bind:class="'vv-m-' + m.color" x-text="m.sigla"></span>
-                                </span>
-                            </template>
-                        </span>
+                    <div>
+                        <div class="vv-grupo" x-show="x.grupo !== '' && (i === 0 || x.grupo !== productosQueSeVen[i - 1].grupo)" x-text="x.grupo"></div>
+                        <div class="vv-prod" x-bind:class="{ 'corto': corto(x) }">
+                            <span class="vv-prod-num" x-text="i + 1"></span>
+                            <span class="vv-prod-codigo" x-text="x.codigo"></span>
+                            <span class="vv-prod-info">
+                                <b x-text="x.producto"></b>
+                                <small>
+                                    <span x-text="pidieron(x)"></span><span x-show="variasBodegas" x-text="' · ' + x.bodega"></span><span class="vv-falta" x-show="falta(x) !== ''" x-text="' · ' + falta(x)"></span><span x-show="sistema(x) !== ''" x-text="' · ' + sistema(x)"></span>
+                                </small>
+                            </span>
+                            <span class="vv-prod-hay">
+                                <template x-for="m in x.medidas" x-bind:key="m.clave">
+                                    <span class="vv-contador grande">
+                                        <button type="button" x-on:click="ponerEncontre(m, encontro(m) - 1)" x-bind:disabled="encontro(m) === 0" x-bind:aria-label="'Uno menos (' + m.sigla + ') de ' + x.producto">−</button>
+                                        <input
+                                            type="number"
+                                            inputmode="numeric"
+                                            min="0"
+                                            x-bind:max="m.pidieron"
+                                            x-bind:value="encontro(m)"
+                                            x-bind:class="{ 'menos': encontro(m) < m.pidieron }"
+                                            x-on:change="ponerEncontre(m, $event.target.value); $event.target.value = encontro(m)"
+                                            x-on:keydown.enter.prevent="$event.target.blur()"
+                                            x-on:focus="$event.target.select()"
+                                            x-bind:aria-label="'Cuántas ' + m.sigla + ' de ' + x.producto + ' hay'"
+                                        />
+                                        <button type="button" x-on:click="ponerEncontre(m, encontro(m) + 1)" x-bind:disabled="encontro(m) >= m.pidieron" x-bind:aria-label="'Uno más (' + m.sigla + ') de ' + x.producto">+</button>
+                                        <span class="vv-medida" x-bind:class="'vv-m-' + m.color" x-text="m.sigla"></span>
+                                    </span>
+                                </template>
+                            </span>
+                        </div>
                     </div>
                 </template>
 

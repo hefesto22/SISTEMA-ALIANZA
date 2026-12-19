@@ -310,6 +310,7 @@ final class ValidarVariosAction
         $sinLimite = self::sinLimite($pedidos);
         $lista = [];
         $productos = [];
+        $grupos = [];
 
         foreach ($pedidos as $pedido) {
             $numero = $pedido->numero ?? '#'.$pedido->id;
@@ -321,7 +322,8 @@ final class ValidarVariosAction
 
             foreach ($detalle['lineas'] as $linea) {
                 $producto = $delPedido->get($linea['id'])?->producto;
-                $productos[$linea['id']] = [$producto === null ? '' : Sublista::grupoDe($producto), $linea['producto'], $linea['codigo']];
+                $grupos[$linea['id']] = $producto === null ? '' : Sublista::grupoDe($producto);
+                $productos[$linea['id']] = [$grupos[$linea['id']], $linea['producto'], $linea['codigo']];
             }
 
             $lista[] = [
@@ -346,7 +348,7 @@ final class ValidarVariosAction
         return TablaDeValidarVarios::make(self::PEDIDOS)
             ->pedidosDelModal($todos)
             ->view('filament.pedidos.validar-varios-lista')
-            ->viewData(['pedidos' => $lista, 'orden' => $orden, 'cambiosPath' => self::CAMBIOS, 'agregadosPath' => self::AGREGADOS])
+            ->viewData(['pedidos' => $lista, 'orden' => $orden, 'grupos' => $grupos, 'cambiosPath' => self::CAMBIOS, 'agregadosPath' => self::AGREGADOS])
             ->hiddenLabel()
             ->afterStateHydrated(function (ViewField $component, mixed $state) use ($todos): void {
                 // De entrada van todos.
