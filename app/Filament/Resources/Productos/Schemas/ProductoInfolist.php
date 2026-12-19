@@ -51,6 +51,9 @@ class ProductoInfolist
                             ->label('Proveedor'),
                         TextEntry::make('categoria.nombre')
                             ->label('Categoría'),
+                        TextEntry::make('tipo.nombre')
+                            ->label('Tipo de producto')
+                            ->placeholder('Sin tipo'),
                         TextEntry::make('unidadMedida.nombre')
                             ->label('Se cuenta en')
                             ->formatStateUsing(fn (Producto $record): string => "{$record->unidadMedida->codigo} · ".mb_ucfirst(mb_strtolower($record->unidadMedida->nombre))),

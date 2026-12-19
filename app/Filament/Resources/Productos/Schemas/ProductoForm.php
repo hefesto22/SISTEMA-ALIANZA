@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Productos\Schemas;
 use App\Models\Categoria;
 use App\Models\Presentacion;
 use App\Models\Producto;
+use App\Models\TipoProducto;
 use App\Models\UnidadMedida;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -118,6 +119,23 @@ class ProductoForm
                             ->helperText('Se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (las compras y los conteos sí). Para facturarlo aunque no se haya contado.')
                             ->inline(false)
                             ->default(false)
+                            ->columnSpan(['md' => 2]),
+                        Select::make('tipo_producto_id')
+                            ->label('Tipo de producto')
+                            ->relationship('tipo', 'nombre')
+                            ->searchable()
+                            ->preload()
+                            ->placeholder('Sin tipo')
+                            ->helperText('En la sublista de productos lo del mismo tipo sale junto, sea del proveedor que sea. Sin tipo, sale con su proveedor y su categoría.')
+                            ->createOptionForm([
+                                TextInput::make('nombre')
+                                    ->label('Tipo nuevo')
+                                    ->placeholder('GALLETAS, MASCOTAS, JUGOS Y NÉCTARES…')
+                                    ->required()
+                                    ->maxLength(80),
+                            ])
+                            // Si ya existe con ese nombre, se usa ese (no se repite).
+                            ->createOptionUsing(fn (array $data): int => TipoProducto::llamado((string) $data['nombre'])->id)
                             ->columnSpan(['md' => 2]),
                     ]),
 

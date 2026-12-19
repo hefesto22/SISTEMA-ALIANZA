@@ -13,7 +13,9 @@ use App\Models\User;
 test('empezar de cero borra el catálogo, los clientes y las rutas, deja usuarios y bodegas y apaga el stock infinito; pregunta antes y en producción no corre', function (): void {
     $bodega = Bodega::factory()->create(['stock_infinito' => true]);
     $usuario = User::factory()->create(['bodega_id' => $bodega->id]);
-    Producto::factory()->conCaja(12)->create(['stock_infinito' => true]);
+    $producto = Producto::factory()->conCaja(12)->create(['stock_infinito' => true]);
+    // Con descuento solo en los productos de ese proveedor (users.descuento_proveedor_id).
+    $conDescuento = User::factory()->create(['bodega_id' => $bodega->id, 'descuento_proveedor_id' => $producto->proveedor_id]);
     Cliente::factory()->create(['bodega_id' => $bodega->id]);
     Ruta::factory()->create(['bodega_id' => $bodega->id])->vendedores()->attach($usuario->id);
 
@@ -31,6 +33,10 @@ test('empezar de cero borra el catálogo, los clientes y las rutas, deja usuario
         ->and(Cliente::query()->count())->toBe(0)
         ->and(Ruta::query()->count())->toBe(0)
         ->and(User::query()->whereKey($usuario->id)->exists())->toBeTrue()
+        // El usuario se queda; sin el proveedor, su descuento es en todo.
+        ->and(User::query()->whereKey($conDescuento->id)->value('descuento_proveedor_id'))->toBeNull()
+        // La numeración de los proveedores vuelve a 1.
+        ->and(Proveedor::query()->create(['nombre' => 'PROVEEDOR NUEVO', 'activo' => true])->id)->toBe(1)
         ->and($bodega->fresh()?->stock_infinito)->toBeFalse();
 
     app()->instance('env', 'production');

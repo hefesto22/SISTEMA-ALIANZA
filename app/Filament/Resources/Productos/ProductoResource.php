@@ -130,6 +130,7 @@ class ProductoResource extends Resource
             ->with([
                 'proveedor',
                 'categoria',
+                'tipo',
                 'presentaciones.unidadMedida',
                 'unidadMedida',
                 // Al cargar la relación llega la relación (no un Builder); se filtra en ella.

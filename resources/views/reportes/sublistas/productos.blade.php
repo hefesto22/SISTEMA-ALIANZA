@@ -7,9 +7,11 @@
     desde el 18/12/2026, antes decía «Recib.») y una casilla para ir
     marcando lo que sí está completo. Lo que faltó se baja después en Hay,
     en la vista Productos del modal de validar (mismo orden que esta hoja).
-    Van por grupo, su proveedor y su categoría ("MERHONSA · DETERGENTES"),
-    con un renglón de título, y dentro de cada grupo por descripción
-    (2026-12-19, pedido del cliente: que lo del mismo tipo vaya seguido).
+    Van por grupo, con un renglón de título: su tipo ("GALLETAS", sea del
+    proveedor que sea; se pone en Productos y precios) o, si todavía no
+    tiene, su proveedor y su categoría ("MERHONSA · DETERGENTES"); dentro de
+    cada grupo por descripción (2026-12-19, pedido del cliente: que lo del
+    mismo tipo vaya seguido).
     Los regalos de las promociones van aparte (no están sumados).
     En Pendiente y Validado (todavía sin factura) es lo que se va a cobrar
     en esos pedidos ($d['dePedidos']).

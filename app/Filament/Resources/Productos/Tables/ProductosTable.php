@@ -13,6 +13,7 @@ use App\Filament\Support\Acceso;
 use App\Models\Bodega;
 use App\Models\Presentacion;
 use App\Models\Producto;
+use App\Models\TipoProducto;
 use App\Support\Busqueda;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
@@ -20,6 +21,7 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\Size;
@@ -61,6 +63,9 @@ use Illuminate\Support\HtmlString;
  */
 class ProductosTable
 {
+    /** En el filtro «Tipo de producto»: los que todavía no tienen. */
+    private const SIN_TIPO = 'sin';
+
     public static function configure(Table $table): Table
     {
         $verCostos = ProductoResource::puedeVerCostos();
@@ -179,6 +184,16 @@ class ProductosTable
                     ->relationship('categoria', 'nombre')
                     ->searchable()
                     ->preload(),
+                // El tipo de la sublista de productos; «Sin tipo», para encontrar los que faltan.
+                SelectFilter::make('tipo')
+                    ->label('Tipo de producto')
+                    ->options(fn (): array => [self::SIN_TIPO => 'Sin tipo'] + TipoProducto::opciones())
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => match (true) {
+                        blank($data['value'] ?? null)     => $query,
+                        $data['value'] === self::SIN_TIPO => $query->whereNull('productos.tipo_producto_id'),
+                        default                           => $query->where('productos.tipo_producto_id', (int) $data['value']),
+                    }),
                 TernaryFilter::make('gravado')
                     ->label('ISV')
                     ->trueLabel('Gravados (G)')
@@ -261,7 +276,59 @@ class ProductosTable
                     ->label('Stock infinito')
                     ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
                     ->visible($verCostos),
+                self::tipoEnVarios()->visible($verCostos),
             ]);
+    }
+
+    /**
+     * Poner (o quitar) el tipo de los productos marcados: en la sublista de
+     * productos lo del mismo tipo sale junto, sea del proveedor que sea
+     * (2026-12-19, pedido del cliente). Se puede crear un tipo nuevo ahí mismo.
+     */
+    private static function tipoEnVarios(): BulkAction
+    {
+        return BulkAction::make('ponerTipo')
+            ->label('Poner tipo')
+            ->icon(Heroicon::OutlinedTag)
+            ->color('gray')
+            ->modalHeading(fn (Collection $records): string => 'Tipo de '.($records->count() === 1 ? '1 producto' : $records->count().' productos'))
+            ->modalDescription('En la sublista de productos lo del mismo tipo sale junto, sea del proveedor que sea. Sin tipo, sale con su proveedor y su categoría.')
+            ->schema([
+                Select::make('tipo')
+                    ->label('Tipo de producto')
+                    ->options(fn (): array => TipoProducto::opciones())
+                    ->searchable()
+                    ->placeholder('Sin tipo (se lo quita)')
+                    ->createOptionForm([
+                        TextInput::make('nombre')
+                            ->label('Tipo nuevo')
+                            ->placeholder('GALLETAS, MASCOTAS, JUGOS Y NÉCTARES…')
+                            ->required()
+                            ->maxLength(80),
+                    ])
+                    // Si ya existe con ese nombre, se usa ese (no se repite).
+                    ->createOptionUsing(fn (array $data): int => TipoProducto::llamado((string) $data['nombre'])->id),
+            ])
+            ->modalSubmitActionLabel('Guardar')
+            ->action(function (Collection $records, array $data): void {
+                $ids = [];
+
+                foreach ($records as $producto) {
+                    if ($producto instanceof Producto) {
+                        $ids[] = $producto->id;
+                    }
+                }
+
+                $tipo = filled($data['tipo'] ?? null) ? TipoProducto::query()->find((int) $data['tipo']) : null;
+                $cuantos = Producto::query()->whereKey($ids)->update(['tipo_producto_id' => $tipo?->id]);
+                $productos = $cuantos === 1 ? '1 producto' : "{$cuantos} productos";
+
+                Notification::make()
+                    ->title($tipo === null ? "Sin tipo: {$productos}" : "{$tipo->nombre}: {$productos}")
+                    ->success()
+                    ->send();
+            })
+            ->deselectRecordsAfterCompletion();
     }
 
     /**
@@ -460,7 +527,8 @@ class ProductosTable
             : '<span class="pp-isv" title="Exento">E</span>';
 
         return new HtmlString(
-            '<span class="pp-codigo">'.e($producto->codigo).'</span> · '.e($producto->categoria->nombre).' '.$isv
+            '<span class="pp-codigo">'.e($producto->codigo).'</span> · '.e($producto->categoria->nombre)
+            .($producto->tipo === null ? '' : ' · '.e($producto->tipo->nombre)).' '.$isv
             .($verCostos ? ' · '.e(self::porcentaje(self::margen($producto))).' util.' : ''),
         );
     }

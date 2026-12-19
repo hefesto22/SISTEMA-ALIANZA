@@ -39,6 +39,7 @@ use LogicException;
  * @property int $id
  * @property int $proveedor_id
  * @property int $categoria_id
+ * @property int|null $tipo_producto_id tipo para la sublista (GALLETAS, MASCOTAS…), sin importar el proveedor
  * @property string $codigo
  * @property string $descripcion
  * @property int $unidad_medida_id
@@ -52,6 +53,7 @@ use LogicException;
  * @property Carbon|null $updated_at
  * @property-read Proveedor $proveedor
  * @property-read Categoria $categoria
+ * @property-read TipoProducto|null $tipo
  * @property-read UnidadMedida $unidadMedida
  * @property-read Collection<int, Presentacion> $presentaciones
  * @property-read Collection<int, Existencia> $existencias
@@ -69,6 +71,7 @@ class Producto extends Model
     protected $fillable = [
         'proveedor_id',
         'categoria_id',
+        'tipo_producto_id',
         'codigo',
         'descripcion',
         'unidad_medida_id',
@@ -141,6 +144,16 @@ class Producto extends Model
     public function categoria(): BelongsTo
     {
         return $this->belongsTo(Categoria::class);
+    }
+
+    /**
+     * El tipo para la sublista de productos (GALLETAS, MASCOTAS…); sin tipo, va con su proveedor y su categoría.
+     *
+     * @return BelongsTo<TipoProducto, $this>
+     */
+    public function tipo(): BelongsTo
+    {
+        return $this->belongsTo(TipoProducto::class, 'tipo_producto_id');
     }
 
     /**

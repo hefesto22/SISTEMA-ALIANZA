@@ -81,7 +81,7 @@ use Illuminate\Support\Collection;
 final class Sublista
 {
     /** Lo que se carga de cada pedido para la sublista de productos. */
-    private const ITEMS = ['items.presentacion.unidadMedida', 'items.producto:id,codigo,descripcion,proveedor_id,categoria_id', 'items.producto.proveedor:id,nombre,nombre_corto', 'items.producto.categoria:id,nombre'];
+    private const ITEMS = ['items.presentacion.unidadMedida', 'items.producto:id,codigo,descripcion,proveedor_id,categoria_id,tipo_producto_id', 'items.producto.proveedor:id,nombre,nombre_corto', 'items.producto.categoria:id,nombre', 'items.producto.tipo:id,nombre'];
 
     /**
      * De las facturas del manifiesto (Impreso y Liquidado).
@@ -98,9 +98,10 @@ final class Sublista
                 'pedido.vendedor:id,name,codigo',
                 'pedido.ruta.bodega',
                 'pedido.items.presentacion.unidadMedida',
-                'pedido.items.producto:id,codigo,descripcion,proveedor_id,categoria_id',
+                'pedido.items.producto:id,codigo,descripcion,proveedor_id,categoria_id,tipo_producto_id',
                 'pedido.items.producto.proveedor:id,nombre,nombre_corto',
                 'pedido.items.producto.categoria:id,nombre',
+                'pedido.items.producto.tipo:id,nombre',
             ])
             ->orderBy('facturas.numero')
             ->get();
@@ -507,18 +508,22 @@ final class Sublista
     }
 
     /**
-     * El grupo del producto en la sublista: su proveedor y su categoría
-     * ("MERHONSA · DETERGENTES"). Así lo del mismo tipo va seguido.
+     * El grupo del producto en la sublista: su tipo ("GALLETAS", sea del
+     * proveedor que sea; 2026-12-19, pedido del cliente) o, si todavía no
+     * tiene, su proveedor y su categoría ("MERHONSA · DETERGENTES"). Así lo
+     * del mismo tipo va seguido.
      */
     public static function grupoDe(Producto $producto): string
     {
-        return $producto->proveedor->etiqueta().' · '.$producto->categoria->nombre;
+        $tipo = $producto->tipo_producto_id === null ? null : $producto->tipo;
+
+        return $tipo === null ? $producto->proveedor->etiqueta().' · '.$producto->categoria->nombre : $tipo->nombre;
     }
 
     /**
-     * Los renglones por grupo (proveedor y categoría; 2026-12-19, pedido del
-     * cliente: "que los detergentes y cosas así vayan seguidos") y dentro de
-     * cada grupo por descripción y código.
+     * Los renglones por grupo (el tipo o, sin tipo, proveedor y categoría;
+     * 2026-12-19, pedido del cliente: "que los detergentes y cosas así vayan
+     * seguidos") y dentro de cada grupo por descripción y código.
      *
      * @param array<int, array{grupo: string, codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}> $filas
      *

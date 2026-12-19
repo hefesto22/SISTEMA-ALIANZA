@@ -32,6 +32,7 @@ use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\Promocion;
 use App\Models\Ruta;
+use App\Models\TipoProducto;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
@@ -568,6 +569,31 @@ test('la sublista de productos va por grupo (proveedor y categoría) y dentro de
     $this->get(route('manifiestos.hoja', [Manifiesto::query()->sole(), 'productos', 'de' => 'pendiente']))
         ->assertOk()
         ->assertSeeInOrder([$grupo, '9KG FUERZA EXTREMA', 'XEDEX 1KG']);
+});
+
+test('con tipo de producto, la sublista va por tipo sin importar el proveedor; el que no tiene tipo sale con su proveedor y su categoría', function (): void {
+    $galletas = TipoProducto::llamado('GALLETAS');
+    // Cada una de su proveedor (la fábrica les da uno distinto).
+    $maria = Producto::factory()->precio(10.0, 12.0)->create(['descripcion' => 'GALLETA MARIA', 'tipo_producto_id' => $galletas->id]);
+    $soda = Producto::factory()->precio(10.0, 12.0)->create(['descripcion' => 'GALLETA SODA', 'tipo_producto_id' => $galletas->id]);
+    pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($soda)->id, 1], [presentacion($this->jabon)->id, 1], [presentacion($maria)->id, 1]]);
+
+    $d = Sublista::dePedidos($this->encargado, Manifiesto::query()->sole(), EstadoPedido::Pendiente, null);
+    $grupos = array_column($d['productos'], 'grupo', 'descripcion');
+    $orden = array_column($d['productos'], 'descripcion');
+
+    expect($maria->proveedor_id)->not->toBe($soda->proveedor_id)
+        ->and([$grupos['GALLETA MARIA'] ?? null, $grupos['GALLETA SODA'] ?? null])->toBe(['GALLETAS', 'GALLETAS'])
+        ->and(abs((int) array_search('GALLETA MARIA', $orden, true) - (int) array_search('GALLETA SODA', $orden, true)))->toBe(1)
+        // El jabón no tiene tipo: va con su proveedor y su categoría, como antes.
+        ->and($grupos['JABON DE PRUEBA'] ?? null)->toBe(Sublista::grupoDe($this->jabon->load(['proveedor', 'categoria'])))
+        ->and($grupos['JABON DE PRUEBA'] ?? '')->toContain(' · ');
+
+    $this->actingAs($this->encargado);
+
+    $this->get(route('manifiestos.hoja', [Manifiesto::query()->sole(), 'productos', 'de' => 'pendiente']))
+        ->assertOk()
+        ->assertSeeInOrder(['GALLETAS', 'GALLETA MARIA', 'GALLETA SODA']);
 });
 
 test('en las hojas se escogen varias rutas o varios vendedores; con rutas y vendedores, salen los de esos vendedores en esas rutas', function (): void {

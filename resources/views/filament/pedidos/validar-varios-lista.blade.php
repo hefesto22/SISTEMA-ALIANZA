@@ -259,7 +259,7 @@
             abierto: null,
             buscar: '',
             pedidos: @js($paraAlpine),
-            // [producto => lugar]: el orden de la sublista de productos (por proveedor y categoría, descripción y código).
+            // [producto => lugar]: el orden de la sublista de productos (por tipo, descripción y código).
             orden: @js((object) $orden),
             // [producto => grupo]: el renglón de título de cada grupo, como en la hoja impresa.
             grupos: @js((object) $grupos),

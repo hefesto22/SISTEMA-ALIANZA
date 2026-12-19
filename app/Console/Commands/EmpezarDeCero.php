@@ -32,7 +32,10 @@ use Illuminate\Support\Facades\DB;
  */
 class EmpezarDeCero extends Command
 {
-    /** Además de la operación (van en el mismo TRUNCATE: se apuntan entre sí). */
+    /**
+     * Además de la operación (van en el mismo TRUNCATE: se apuntan entre sí).
+     * Los proveedores van aparte (borrarProveedores()).
+     */
     public const TABLAS = [
         'abonos',
         'promocion_bodega',
@@ -47,7 +50,6 @@ class EmpezarDeCero extends Command
         'presentaciones',
         'productos',
         'categorias',
-        'proveedores',
         'ruta_municipio',
         'ruta_vendedor',
         'rutas',
@@ -98,11 +100,25 @@ class EmpezarDeCero extends Command
 
         DB::transaction(function () use ($limpiar): void {
             $limpiar->ejecutar(self::TABLAS);
+            self::borrarProveedores();
             Bodega::query()->where('stock_infinito', true)->update(['stock_infinito' => false]);
         });
 
         $this->info('✓ Listo: sin operación, sin catálogo, sin clientes ni rutas, y todo con stock 0 (sin stock infinito).');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Los proveedores no caben en el TRUNCATE: los usuarios, que se quedan,
+     * los apuntan (users.descuento_proveedor_id, desde el 2026-12-18) y
+     * PostgreSQL no deja vaciar con TRUNCATE una tabla a la que apunta otra
+     * que no se vacía. Se borran con DELETE (al usuario se le queda el
+     * descuento en todo, como dice su llave) y su numeración vuelve a 1.
+     */
+    private static function borrarProveedores(): void
+    {
+        DB::table('proveedores')->delete();
+        DB::statement("SELECT setval(pg_get_serial_sequence('proveedores', 'id'), 1, false)");
     }
 }
