@@ -11,6 +11,7 @@ use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
+use App\Models\Producto;
 use App\Models\Reposicion;
 use App\Models\Ruta;
 use App\Models\User;
@@ -40,7 +41,7 @@ use Illuminate\Support\Collection;
  * Hoja: App\Http\Controllers\ManifiestoController.
  *
  * @phpstan-type SublistaCajas list<array{sigla: string, cantidad: int}>
- * @phpstan-type SublistaProducto array{codigo: string, descripcion: string, udc: string, cajas: SublistaCajas, unidades: int, total: float, facturas: int}
+ * @phpstan-type SublistaProducto array{grupo: string, codigo: string, descripcion: string, udc: string, cajas: SublistaCajas, unidades: int, total: float, facturas: int}
  * @phpstan-type SublistaFactura array{numero: string, cliente: string, codigo: string, vendedor: string, total: float, regalo: bool}
  * @phpstan-type SublistaRuta array{ruta: string, facturas: list<SublistaFactura>, total: float}
  * @phpstan-type SublistaCambio array{numero: string, cliente: string, ruta: string|null, lleva: string, devolucion: string}
@@ -80,7 +81,7 @@ use Illuminate\Support\Collection;
 final class Sublista
 {
     /** Lo que se carga de cada pedido para la sublista de productos. */
-    private const ITEMS = ['items.presentacion.unidadMedida', 'items.producto:id,codigo,descripcion'];
+    private const ITEMS = ['items.presentacion.unidadMedida', 'items.producto:id,codigo,descripcion,proveedor_id,categoria_id', 'items.producto.proveedor:id,nombre,nombre_corto', 'items.producto.categoria:id,nombre'];
 
     /**
      * De las facturas del manifiesto (Impreso y Liquidado).
@@ -97,7 +98,9 @@ final class Sublista
                 'pedido.vendedor:id,name,codigo',
                 'pedido.ruta.bodega',
                 'pedido.items.presentacion.unidadMedida',
-                'pedido.items.producto:id,codigo,descripcion',
+                'pedido.items.producto:id,codigo,descripcion,proveedor_id,categoria_id',
+                'pedido.items.producto.proveedor:id,nombre,nombre_corto',
+                'pedido.items.producto.categoria:id,nombre',
             ])
             ->orderBy('facturas.numero')
             ->get();
@@ -436,7 +439,7 @@ final class Sublista
      */
     private static function productos(Collection $documentos): array
     {
-        /** @var array<int, array{codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}> $cobra */
+        /** @var array<int, array{grupo: string, codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}> $cobra */
         $cobra = [];
         $regalo = $cobra;
 
@@ -450,7 +453,7 @@ final class Sublista
 
                 $id = $item->producto_id;
                 $fila = $item->bonificacion ? ($regalo[$id] ?? null) : ($cobra[$id] ?? null);
-                $fila ??= ['codigo' => (string) $item->producto->codigo, 'descripcion' => $item->producto->descripcion, 'cajas' => [], 'unidades' => 0, 'base' => 'UN', 'total' => 0.0, 'facturas' => []];
+                $fila ??= ['grupo' => self::grupoDe($item->producto), 'codigo' => (string) $item->producto->codigo, 'descripcion' => $item->producto->descripcion, 'cajas' => [], 'unidades' => 0, 'base' => 'UN', 'total' => 0.0, 'facturas' => []];
                 $presentacion = $item->presentacion;
 
                 if ($presentacion->es_base || $presentacion->contenido <= 1) {
@@ -475,7 +478,20 @@ final class Sublista
     }
 
     /**
-     * @param array<int, array{codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}> $filas
+     * El grupo del producto en la sublista: su proveedor y su categoría
+     * ("MERHONSA · DETERGENTES"). Así lo del mismo tipo va seguido.
+     */
+    public static function grupoDe(Producto $producto): string
+    {
+        return $producto->proveedor->etiqueta().' · '.$producto->categoria->nombre;
+    }
+
+    /**
+     * Los renglones por grupo (proveedor y categoría; 2026-12-19, pedido del
+     * cliente: "que los detergentes y cosas así vayan seguidos") y dentro de
+     * cada grupo por descripción y código.
+     *
+     * @param array<int, array{grupo: string, codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}> $filas
      *
      * @return list<SublistaProducto>
      */
@@ -500,6 +516,7 @@ final class Sublista
             }
 
             $renglones[] = [
+                'grupo'       => $fila['grupo'],
                 'codigo'      => $fila['codigo'],
                 'descripcion' => $fila['descripcion'],
                 'udc'         => implode('/', $udc),
@@ -510,7 +527,7 @@ final class Sublista
             ];
         }
 
-        usort($renglones, fn (array $a, array $b): int => [$a['descripcion'], $a['codigo']] <=> [$b['descripcion'], $b['codigo']]);
+        usort($renglones, fn (array $a, array $b): int => [$a['grupo'], $a['descripcion'], $a['codigo']] <=> [$b['grupo'], $b['descripcion'], $b['codigo']]);
 
         return $renglones;
     }

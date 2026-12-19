@@ -7,6 +7,9 @@
     desde el 18/12/2026, antes decía «Recib.») y una casilla para ir
     marcando lo que sí está completo. Lo que faltó se baja después en Hay,
     en la vista Productos del modal de validar (mismo orden que esta hoja).
+    Van por grupo, su proveedor y su categoría ("MERHONSA · DETERGENTES"),
+    con un renglón de título, y dentro de cada grupo por descripción
+    (2026-12-19, pedido del cliente: que lo del mismo tipo vaya seguido).
     Los regalos de las promociones van aparte (no están sumados).
     En Pendiente y Validado (todavía sin factura) es lo que se va a cobrar
     en esos pedidos ($d['dePedidos']).
@@ -60,6 +63,9 @@
                 </thead>
                 <tbody>
                     @foreach ($productos as $i => $p)
+                        @if ($i === 0 || $p['grupo'] !== $productos[$i - 1]['grupo'])
+                            <tr class="grupo"><td colspan="9">{{ $p['grupo'] }}</td></tr>
+                        @endif
                         <tr class="fila">
                             <td class="num">{{ $i + 1 }}</td>
                             <td class="cod">{{ $p['codigo'] }}</td>
@@ -111,6 +117,9 @@
             </thead>
             <tbody>
                 @foreach ($regalos as $i => $p)
+                    @if ($i === 0 || $p['grupo'] !== $regalos[$i - 1]['grupo'])
+                        <tr class="grupo"><td colspan="8">{{ $p['grupo'] }}</td></tr>
+                    @endif
                     <tr>
                         <td class="num">{{ $i + 1 }}</td>
                         <td class="cod">{{ $p['codigo'] }}</td>

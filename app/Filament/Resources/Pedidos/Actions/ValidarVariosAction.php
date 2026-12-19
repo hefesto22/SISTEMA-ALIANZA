@@ -11,6 +11,7 @@ use App\Domain\Pedidos\PedidosValidados;
 use App\Domain\Pedidos\ValidarVarios;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Precios\PreciosDeBodega;
+use App\Domain\Reportes\Sublista;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
 use App\Filament\Schemas\Components\TablaDeValidarVarios;
@@ -287,8 +288,9 @@ final class ValidarVariosAction
      * validan): número, cliente, vendedor, cuántos productos y cuánto. De
      * entrada van todos marcados. Cada uno trae su detalle (detalle()): un
      * renglón por producto con sus medidas, y los regalos. Aparte, en qué
-     * lugar va cada producto en la vista Productos: por descripción y código,
-     * igual que la sublista de productos que se imprime (Sublista), para
+     * lugar va cada producto en la vista Productos: por grupo (proveedor y
+     * categoría), descripción y código, igual que la sublista de productos
+     * que se imprime (Sublista), para
      * cotejar una con la otra renglón por renglón. La dibuja y la cuenta
      * filament/pedidos/validar-varios-lista.
      *
@@ -299,7 +301,7 @@ final class ValidarVariosAction
         $pedidos = Pedido::query()
             ->whereKey($ids)
             ->where('estado', EstadoPedido::Pendiente)
-            ->with(['bodega', 'cliente', 'vendedor', 'items.producto', 'items.presentacion.unidadMedida'])
+            ->with(['bodega', 'cliente', 'vendedor', 'items.producto.proveedor', 'items.producto.categoria', 'items.presentacion.unidadMedida'])
             ->orderBy('fecha')
             ->orderBy('id')
             ->get();
@@ -315,8 +317,11 @@ final class ValidarVariosAction
             $vendedor = $pedido->vendedor->name;
             $detalle = self::detalle($pedido, $hay[$pedido->bodega_id] ?? null, $sinLimite[$pedido->bodega_id] ?? []);
 
+            $delPedido = $pedido->items->keyBy('producto_id');
+
             foreach ($detalle['lineas'] as $linea) {
-                $productos[$linea['id']] = [$linea['producto'], $linea['codigo']];
+                $producto = $delPedido->get($linea['id'])?->producto;
+                $productos[$linea['id']] = [$producto === null ? '' : Sublista::grupoDe($producto), $linea['producto'], $linea['codigo']];
             }
 
             $lista[] = [
@@ -354,11 +359,11 @@ final class ValidarVariosAction
     }
 
     /**
-     * En qué lugar va cada producto ([producto => 0, 1, 2…]): por descripción
-     * y luego por código, como Sublista ordena los renglones de la sublista
-     * de productos que se imprime.
+     * En qué lugar va cada producto ([producto => 0, 1, 2…]): por grupo
+     * (proveedor y categoría), descripción y código, como Sublista ordena
+     * los renglones de la sublista de productos que se imprime.
      *
-     * @param array<int, array{0: string, 1: string}> $productos [producto => [descripción, código]]
+     * @param array<int, array{0: string, 1: string, 2: string}> $productos [producto => [grupo, descripción, código]]
      *
      * @return array<int, int>
      */

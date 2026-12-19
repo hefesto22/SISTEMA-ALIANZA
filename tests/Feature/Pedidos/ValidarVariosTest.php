@@ -408,13 +408,14 @@ test('el modal trae la tabla de los pedidos, todos marcados: el que se desmarca 
         ->and(ValidarVariosAction::marcados([], [$uno->id, $dos->id]))->toBe([$uno->id, $dos->id]);
 });
 
-test('la vista Productos va en el orden de la sublista de productos: por descripción y luego por código', function (): void {
+test('la vista Productos va en el orden de la sublista de productos: por grupo (proveedor y categoría), descripción y código', function (): void {
     expect(ValidarVariosAction::ordenDeProductos([
-        5 => ['JABON X', '2002'],
-        9 => ['AL DEL_MONTE COCTEL', '2900'],
-        7 => ['JABON X', '1001'],
-        3 => ['AL DELICIA', '1000'],
-    ]))->toBe([3 => 0, 9 => 1, 7 => 2, 5 => 3]);
+        5 => ['UNILEVER · GENERAL', 'JABON X', '2002'],
+        9 => ['DCASA · ALIMENTOS', 'AL DEL_MONTE COCTEL', '2900'],
+        7 => ['UNILEVER · GENERAL', 'JABON X', '1001'],
+        3 => ['DCASA · ALIMENTOS', 'AL DELICIA', '1000'],
+        4 => ['MERHONSA · DETERGENTES', 'ZZ DETERGENTE', '3000'],
+    ]))->toBe([3 => 0, 9 => 1, 4 => 2, 7 => 3, 5 => 4]);
 });
 
 test('en la tabla del modal no hay comillas dobles dentro de x-data: cierran el atributo y el modal sale como texto', function (): void {

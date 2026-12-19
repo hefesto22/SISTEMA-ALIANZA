@@ -22,6 +22,7 @@ use App\Filament\Resources\Facturas\Pages\ListFacturas;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Models\Bitacora;
 use App\Models\Bodega;
+use App\Models\Categoria;
 use App\Models\Cliente;
 use App\Models\Configuracion;
 use App\Models\Factura;
@@ -59,7 +60,8 @@ beforeEach(function (): void {
 
     // Jabón: UN y CJ12; 6+1 del mismo. Suavizante: solo UN.
     $this->jabon = Producto::factory()->precio(8.0, 10.0)->conCaja(12)->create(['descripcion' => 'JABON DE PRUEBA']);
-    $this->suave = Producto::factory()->precio(5.0, 7.0)->create(['descripcion' => 'SUAVIZANTE DE PRUEBA']);
+    // Del mismo proveedor y categoría que el jabón: en la sublista van en el mismo grupo, por descripción.
+    $this->suave = Producto::factory()->precio(5.0, 7.0)->create(['descripcion' => 'SUAVIZANTE DE PRUEBA', 'categoria_id' => $this->jabon->categoria_id]);
     Promocion::factory()->para($this->jabon, $this->jabon)->state(['compra_unidades' => 6])->create();
 
     $this->centro = Cliente::factory()->create(['bodega_id' => $this->bodega->id, 'nombre' => 'PULPERIA DEL CENTRO']);
@@ -544,4 +546,26 @@ test('cada pedido a detalle: lo que pidió, lo que salió, lo que se entregó y 
         ->and($delSuave['cambios'] ?? [])->toHaveCount(1)
         ->and($delSuave['cambios'][0] ?? [])->toMatchArray(['texto' => 'Al validar: 3 → 2', 'quien' => $this->encargado->name])
         ->and(array_column($antes['pasos'], 'que')[2] ?? null)->toBe('Validó');
+});
+
+test('la sublista de productos va por grupo (proveedor y categoría) y dentro de cada grupo por descripción: los detergentes, seguidos', function (): void {
+    $detergentes = Categoria::factory()->create(['nombre' => 'DETERGENTES']);
+    $fuerza = Producto::factory()->precio(50.0, 60.0)->create(['descripcion' => '9KG FUERZA EXTREMA', 'categoria_id' => $detergentes->id]);
+    $xedex = Producto::factory()->precio(20.0, 25.0)->create(['descripcion' => 'XEDEX 1KG', 'categoria_id' => $detergentes->id]);
+    pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($xedex)->id, 1], [presentacion($this->jabon)->id, 1], [presentacion($fuerza)->id, 1]]);
+
+    $d = Sublista::dePedidos($this->encargado, Manifiesto::query()->sole(), EstadoPedido::Pendiente, null);
+    $orden = array_column($d['productos'], 'descripcion');
+    $grupo = Sublista::grupoDe($fuerza->load(['proveedor', 'categoria']));
+
+    // Por nombre solo, el jabón quedaría en medio de los dos detergentes.
+    expect(abs((int) array_search('XEDEX 1KG', $orden, true) - (int) array_search('9KG FUERZA EXTREMA', $orden, true)))->toBe(1)
+        ->and(array_column(array_filter($d['productos'], fn (array $p): bool => $p['grupo'] === $grupo), 'descripcion'))->toBe(['9KG FUERZA EXTREMA', 'XEDEX 1KG'])
+        ->and($grupo)->toEndWith(' · DETERGENTES');
+
+    $this->actingAs($this->encargado);
+
+    $this->get(route('manifiestos.hoja', [Manifiesto::query()->sole(), 'productos', 'de' => 'pendiente']))
+        ->assertOk()
+        ->assertSeeInOrder([$grupo, '9KG FUERZA EXTREMA', 'XEDEX 1KG']);
 });

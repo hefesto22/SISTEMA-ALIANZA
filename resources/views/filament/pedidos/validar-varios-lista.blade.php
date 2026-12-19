@@ -254,7 +254,7 @@
             abierto: null,
             buscar: '',
             pedidos: @js($paraAlpine),
-            // [producto => lugar]: el orden de la sublista de productos (por descripción y código).
+            // [producto => lugar]: el orden de la sublista de productos (por proveedor y categoría, descripción y código).
             orden: @js((object) $orden),
             // Lo que se ve arriba: 'productos' (lo sumado, con cuánto hay) o 'pedidos' (la tabla).
             vista: 'productos',
