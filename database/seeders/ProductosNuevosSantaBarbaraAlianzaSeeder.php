@@ -13,6 +13,7 @@ use App\Models\Categoria;
 use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\Proveedor;
+use App\Models\TipoProducto;
 use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Support\Texto;
@@ -32,6 +33,10 @@ use Illuminate\Support\Facades\File;
  *    dio o, si no, la caja entre lo que trae.
  *  - Se venden solo en esa bodega, con stock infinito; en las demás quedan
  *    como "no se vende". Los demás productos de la bodega no se tocan.
+ *  - Sin precio (los pone el cliente en el panel): la UN y la caja quedan
+ *    en 0, sin "fijo" y sin historial; no salen en la preventa hasta que
+ *    les pongan precio (19/12/2026, data/alianza/santa-barbara-nuevos-2026-12-19.json).
+ *  - Con "tipo", ese tipo de producto (para la sublista).
  *
  * Se puede volver a correr: el que ya existe (por código) no se repite.
  *
@@ -43,7 +48,7 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
 
     public function run(StockInfinitoEnBodega $stock): void
     {
-        /** @var array{bodega: string, historial: string, productos: list<array{codigo: string, descripcion: string, proveedor: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null}>} $datos */
+        /** @var array{bodega: string, historial: string, productos: list<array{codigo: string, descripcion: string, proveedor: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string}>} $datos */
         $datos = json_decode(File::get(database_path($this->archivo)), true, flags: JSON_THROW_ON_ERROR);
 
         $bodega = Bodega::query()->where('codigo', $datos['bodega'])->first();
@@ -85,9 +90,10 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
 
     /**
      * El producto con su UN y su caja a los precios que dio (con ISV),
-     * fijos, sin costo y con su historial (carga inicial).
+     * fijos, sin costo y con su historial (carga inicial). Sin precio, en 0,
+     * sin "fijo" ni historial.
      *
-     * @param array{codigo: string, descripcion: string, proveedor: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null} $p
+     * @param array{codigo: string, descripcion: string, proveedor: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string} $p
      */
     private function crear(Proveedor $proveedor, array $p, string $nota): Producto
     {
@@ -97,21 +103,23 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
         );
 
         $producto = new Producto([
-            'proveedor_id' => $proveedor->id,
-            'categoria_id' => $categoria->id,
-            'codigo'       => $p['codigo'],
-            'descripcion'  => $p['descripcion'],
-            'gravado'      => true,
-            'activo'       => true,
+            'proveedor_id'     => $proveedor->id,
+            'categoria_id'     => $categoria->id,
+            'tipo_producto_id' => isset($p['tipo']) ? TipoProducto::llamado($p['tipo'])->id : null,
+            'codigo'           => $p['codigo'],
+            'descripcion'      => $p['descripcion'],
+            'gravado'          => true,
+            'activo'           => true,
         ]);
         $producto->forceFill(['precio_actualizado_at' => now()])->save();
 
-        $caja = $p['contenido'] !== null && $p['contenido'] > 1 && $p['precio'] !== null ? (float) $p['precio'] : null;
+        $sinPrecio = $p['precio'] === null && $p['precio_un'] === null;
+        $caja = $p['contenido'] !== null && $p['contenido'] > 1 && ($p['precio'] !== null || $sinPrecio) ? (float) ($p['precio'] ?? 0) : null;
         $unidad = $p['precio_un'] !== null ? (float) $p['precio_un'] : ($caja !== null && $p['contenido'] !== null ? round($caja / $p['contenido'], 2) : 0.0);
 
         // La UN nace con el producto.
         $presentaciones = [Presentacion::query()->where('producto_id', $producto->id)->where('es_base', true)->firstOrFail()];
-        $presentaciones[0]->forceFill(['precio' => ListaDeBodegaSeeder::sinIsv($unidad, true), 'precio_fijo' => true])->save();
+        $presentaciones[0]->forceFill(['precio' => ListaDeBodegaSeeder::sinIsv($unidad, true), 'precio_fijo' => ! $sinPrecio])->save();
 
         if ($caja !== null) {
             $presentaciones[] = Presentacion::query()->create([
@@ -119,8 +127,13 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
                 'unidad_medida_id' => (int) UnidadMedida::query()->where('codigo', $p['unidad'] ?? 'CJ')->valueOrFail('id'),
                 'contenido'        => $p['contenido'],
                 'precio'           => ListaDeBodegaSeeder::sinIsv($caja, true),
-                'precio_fijo'      => true,
+                'precio_fijo'      => ! $sinPrecio,
             ]);
+        }
+
+        // Sin precio no hay nada que anotar en el historial: lo anota quien se lo ponga.
+        if ($sinPrecio) {
+            return $producto;
         }
 
         foreach ($presentaciones as $presentacion) {

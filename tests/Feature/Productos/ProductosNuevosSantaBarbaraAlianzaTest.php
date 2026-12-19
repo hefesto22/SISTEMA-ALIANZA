@@ -7,10 +7,12 @@ use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\Rol;
 use App\Models\Bodega;
+use App\Models\CambioPrecio;
 use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\User;
 use Database\Seeders\BodegaSeeder;
+use Database\Seeders\Productos4ASantaBarbaraAlianzaSeeder;
 use Database\Seeders\ProductosNuevosSantaBarbaraAlianzaSeeder;
 
 /**
@@ -56,4 +58,34 @@ test('los productos nuevos de Santa Bárbara (alianza) se crean con sus precios,
         ->and(PreciosDeBodega::seVende($galleta->id, $sb))->toBeTrue()
         ->and(PreciosDeBodega::seVende($galleta->id, $cop))->toBeFalse()
         ->and(StockInfinitoEnBodega::de($sb, [$galleta->id, $alimiau->id]))->toHaveCount(2);
+});
+
+test('escoba, Volt y Alka Ice entran sin precio (en 0, sin fijo ni historial), de INVERSIONES 4A, con su tipo, solo para SB y con stock infinito', function (): void {
+    $this->seed(BodegaSeeder::class);
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+    $antes = Producto::query()->count();
+
+    $this->seed(Productos4ASantaBarbaraAlianzaSeeder::class);
+    $this->seed(Productos4ASantaBarbaraAlianzaSeeder::class);
+
+    $sb = (int) Bodega::query()->where('codigo', 'SB')->value('id');
+    $cop = (int) Bodega::query()->where('codigo', 'COP')->value('id');
+    $escoba = Producto::query()->where('codigo', 'SB-0045')->with(['proveedor', 'presentaciones', 'tipo'])->sole();
+    $alka = Producto::query()->where('codigo', 'SB-0048')->with(['presentaciones', 'tipo'])->sole();
+
+    expect(Producto::query()->count())->toBe($antes + 4)
+        ->and($escoba->descripcion)->toBe('ESCOBA')
+        ->and($escoba->proveedor->nombre)->toBe('INVERSIONES 4A')
+        ->and($escoba->gravado)->toBeTrue()
+        ->and($escoba->tipo?->nombre)->toBe('LIMPIEZA Y HOGAR')
+        ->and($alka->tipo?->nombre)->toBe('REFRESCOS, TÉ Y AGUA')
+        // La UN y la caja (CJ12 la escoba, CJ20 el Alka Ice), en 0 y sin fijo.
+        ->and($escoba->presentaciones->pluck('contenido')->sort()->values()->all())->toBe([1, 12])
+        ->and($alka->presentaciones->pluck('contenido')->sort()->values()->all())->toBe([1, 20])
+        ->and($escoba->presentaciones->every(fn (Presentacion $p): bool => (float) $p->precio === 0.0 && ! $p->precio_fijo))->toBeTrue()
+        ->and(CambioPrecio::query()->where('producto_id', $escoba->id)->exists())->toBeFalse()
+        ->and(PreciosDeBodega::seVende($escoba->id, $sb))->toBeTrue()
+        ->and(PreciosDeBodega::seVende($escoba->id, $cop))->toBeFalse()
+        ->and(StockInfinitoEnBodega::de($sb, [$escoba->id, $alka->id]))->toHaveCount(2);
 });

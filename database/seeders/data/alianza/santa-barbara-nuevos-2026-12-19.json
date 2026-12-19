@@ -1,0 +1,11 @@
+{
+  "nota": "Productos nuevos de Santa Bárbara en alianza que pidió Ana Ivett (encargada de SB) el 18/12/2026; el 19/12 confirmó por WhatsApp que los cuatro son de INVERSIONES 4A. Sin precio: los pone ella en el panel (quedan en 0 y no salen en la preventa hasta entonces). Gravados al 15 %, como los otros de 4A. Se venden solo en SB, con stock infinito. Códigos del sistema siguiendo los de la lista de SB (SB-0044 era el último). No están en hosana.",
+  "bodega": "SB",
+  "historial": "Productos nuevos de Santa Bárbara (19/12/2026)",
+  "productos": [
+    {"codigo": "SB-0045", "descripcion": "ESCOBA", "proveedor": "INVERSIONES 4A", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "LIMPIEZA Y HOGAR"},
+    {"codigo": "SB-0046", "descripcion": "BEBIDA VOLT", "proveedor": "INVERSIONES 4A", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "ENERGIZANTES E HIDRATANTES"},
+    {"codigo": "SB-0047", "descripcion": "ALKA ICE MANZANA", "proveedor": "INVERSIONES 4A", "categoria": "GENERAL", "unidad": "CJ", "contenido": 20, "precio": null, "precio_un": null, "tipo": "REFRESCOS, TÉ Y AGUA"},
+    {"codigo": "SB-0048", "descripcion": "ALKA ICE UVA", "proveedor": "INVERSIONES 4A", "categoria": "GENERAL", "unidad": "CJ", "contenido": 20, "precio": null, "precio_un": null, "tipo": "REFRESCOS, TÉ Y AGUA"}
+  ]
+}
