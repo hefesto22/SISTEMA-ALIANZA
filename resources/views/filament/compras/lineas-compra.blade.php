@@ -9,8 +9,9 @@
     cada fila es un renglón de tabla (producto | viene en | cantidad | costo
     | total) y debajo, en letra chica, el código y cómo queda esa
     presentación con la compra (cada una tiene su costo): "Costo L X →
-    L Y · Precio L X → L Y" (el fijo se queda), con la misma cuenta que
-    RegistrarCompra. En el teléfono la misma fila en dos o tres renglones.
+    L Y · Precio L X → L Y · con 18 %", con la misma cuenta que
+    RegistrarCompra. El de precio fijo pasa a % con la compra ("era fijo,
+    ahora con 18 %"; 2026-12-19). En el teléfono la misma fila en dos o tres renglones.
     "+ Otra presentación" agrega otra fila del mismo producto justo debajo
     (10 CJ48, 10 CJ32 y 5 UN en la misma compra); esas filas no repiten el
     nombre. Si el costo se aleja mucho del de hoy, avisa.
@@ -30,7 +31,11 @@
     cada presentación antes de esta compra (debajo, lo que dice el sistema)
     y cuánto queda después. Va en el campo «conteos» (habia aquí) y lo usa
     RegistrarCompra; sin eso no registra. Si lo tiene en todas las bodegas,
-    solo se avisa (se quita en Productos y precios).
+    lo mismo (desde el 2026-12-19): en esta se le quita y en las demás se
+    sigue vendiendo sin límite.
+
+    El costo se escribe como viene en la factura: el de un producto gravado,
+    con ISV (en el campo dice «con ISV»); el exento, solo el costo.
 --}}
 @php
     use App\Domain\Precios\CalculadoraPrecio;
@@ -106,8 +111,6 @@
             .dark .lc-otra { color: var(--primary-400); }
             .lc-otra svg { width: 0.85rem; height: 0.85rem; }
             .lc-otra:hover { text-decoration: underline; }
-            .lc-aviso-infinito { font-weight: 600; color: var(--primary-600); }
-            .dark .lc-aviso-infinito { color: var(--primary-300); }
 
             /* Stock infinito en esta bodega: cuánto había antes de la compra. */
             .lc-infinito { order: 6; grid-column: 1 / -1; display: grid; gap: 0.6rem; margin: 0.3rem 0 0.2rem; padding: 0.7rem 0.85rem; border-radius: 0.75rem; border: 1px solid color-mix(in oklab, var(--primary-500) 35%, transparent); background: color-mix(in oklab, var(--primary-500) 7%, transparent); }
@@ -160,6 +163,9 @@
             .lc-costo span { padding-inline-start: 0.55rem; font-size: 0.8rem; color: var(--lc-tenue); }
             .lc-costo input { width: 6.25rem; padding: 0 0.55rem 0 0.3rem; border: 0; background: transparent; font-size: 0.9rem; font-weight: 700; font-variant-numeric: tabular-nums; }
             .lc-costo input::placeholder { font-weight: 500; font-size: 0.8rem; }
+            .lc-costo .lc-isv { padding-inline-end: 0.55rem; font-style: normal; font-size: 0.68rem; font-weight: 700; white-space: nowrap; color: var(--primary-600); }
+            .dark .lc-costo .lc-isv { color: var(--primary-300); }
+            .lc-pct { color: var(--lc-tenue); }
 
             /* Pantalla ancha: un renglón de tabla por fila, las columnas alineadas. */
             @container lc (min-width: 46rem) {
@@ -584,13 +590,14 @@
                     return null
                 }
 
+                // El de precio fijo pasa a «Con %» con la compra: sale del costo con su % (RegistrarCompra).
+                const margen = Number(pr.margen ?? p.margen)
                 const costo = this.redondear(this.conIsv(final, p.gravado))
-                const fijo = pr.fijo && Number(pr.precioHoy) > 0
-                const precio = fijo
-                    ? Number(pr.precioHoy)
-                    : this.redondear(this.conIsv(this.r4(final / (1 - Number(pr.margen ?? p.margen))), p.gravado))
+                const precio = this.redondear(this.conIsv(this.r4(final / (1 - margen)), p.gravado))
+                const eraFijo = Boolean(pr.fijo) && Number(pr.precioHoy) > 0
+                const pct = String(Math.round(margen * 10000) / 100)
 
-                return { costo, precio, fijo }
+                return { costo, precio, eraFijo, pct }
             },
 
             {{-- "L 147.20 →" (y en negrita a cuánto queda); sin costo escrito todavía, "hoy L 147.20". --}}
@@ -628,7 +635,7 @@
 
             {{-- ── Stock infinito en esta bodega: al registrar se le quita y se escribe cuánto había antes de la compra. ── --}}
             conInfinito(linea) {
-                return this.productos[linea.producto_id]?.infinito === 'aqui'
+                return ['aqui', 'todas'].includes(this.productos[linea.producto_id]?.infinito)
             },
 
             ultimaDelProducto(i) {
@@ -801,13 +808,15 @@
                                         type="text"
                                         inputmode="decimal"
                                         enterkeyhint="done"
-                                        x-bind:placeholder="productos[linea.producto_id]?.gravado ? 'con ISV' : 'exento'"
-                                        x-bind:aria-label="'Costo de ' + (presentacion(linea)?.sigla ?? '') + ' como viene en la factura' + (productos[linea.producto_id]?.gravado ? ', con ISV' : '')"
+                                        x-bind:placeholder="productos[linea.producto_id]?.gravado ? '0.00' : 'costo'"
+                                        x-bind:aria-label="'Costo de ' + (presentacion(linea)?.sigla ?? '') + ' como viene en la factura' + (productos[linea.producto_id]?.gravado ? ', con ISV' : ', exento')"
                                         x-bind:value="mostrarCosto(linea.costo)"
                                         x-on:focus="$event.target.select()"
                                         x-on:change="fijarCosto(linea, $event.target.value); $event.target.value = mostrarCosto(linea.costo)"
                                         x-on:keydown.enter.prevent="alCostoEnter($event)"
                                     >
+                                    {{-- Gravado: el costo de la factura va con ISV; exento, solo el costo. --}}
+                                    <em class="lc-isv" x-show="productos[linea.producto_id]?.gravado" aria-hidden="true">con ISV</em>
                                 </div>
                             </div>
 
@@ -822,17 +831,13 @@
                                 <span x-text="desde(hoy(linea), queda(linea)?.costo ?? null)"></span>
                                 <strong x-show="queda(linea)" x-bind:class="claseCambio(hoy(linea), queda(linea)?.costo ?? null)" x-text="dinero(queda(linea)?.costo ?? 0)"></strong>
                             </span>
-                            <span x-show="presentacion(linea) && ! queda(linea)?.fijo">
+                            <span x-show="presentacion(linea)">
                                 <b>Precio</b>
                                 <span x-text="desde(Number(presentacion(linea)?.precioHoy ?? 0), queda(linea)?.precio ?? null)"></span>
                                 <strong x-show="queda(linea)" x-bind:class="claseCambio(Number(presentacion(linea)?.precioHoy ?? 0), queda(linea)?.precio ?? null)" x-text="dinero(queda(linea)?.precio ?? 0)"></strong>
-                            </span>
-                            <span x-show="queda(linea)?.fijo" x-cloak>
-                                <b>Precio</b>
-                                <span x-text="dinero(Number(presentacion(linea)?.precioHoy ?? 0)) + ' fijo, no cambia'"></span>
+                                <span class="lc-pct" x-show="queda(linea)" x-text="queda(linea)?.eraFijo ? '· era fijo, ahora con ' + queda(linea)?.pct + ' %' : '· con ' + (queda(linea)?.pct ?? '') + ' %'"></span>
                             </span>
                             <span class="lc-aviso-costo" x-show="avisoCosto(linea) !== ''" x-text="avisoCosto(linea)"></span>
-                            <span class="lc-aviso-infinito" x-show="! sigue(i) && productos[linea.producto_id]?.infinito === 'todas'" x-cloak>∞ Stock infinito en todas las bodegas (se quita en Productos y precios)</span>
                             <button type="button" class="lc-otra" tabindex="-1" x-show="sinFila(linea).length > 0 && lineas.findLastIndex((otra) => Number(otra.producto_id) === Number(linea.producto_id)) === i" x-on:click="otraPresentacion(i)">
                                 {{ svg('heroicon-m-plus') }}
                                 <span x-text="'Otra presentación (' + sinFila(linea).map((pr) => pr.sigla).join(', ') + ')'"></span>
@@ -843,7 +848,8 @@
                         <div class="lc-infinito" x-show="ultimaDelProducto(i) && conInfinito(linea)" x-cloak>
                             <div class="lc-infinito-texto">
                                 @include('filament.inventario.existencias.infinito')
-                                <span>Tiene <b>stock infinito</b> en esta bodega: al registrar la compra <b>se le quita</b> y desde ahí cada venta descuenta. <b>¿Cuánto había en bodega antes de esta compra?</b></span>
+                                <span x-show="productos[linea.producto_id]?.infinito === 'aqui'">Tiene <b>stock infinito</b> en esta bodega: al registrar la compra <b>se le quita</b> y desde ahí cada venta descuenta. <b>¿Cuánto había en bodega antes de esta compra?</b></span>
+                                <span x-show="productos[linea.producto_id]?.infinito === 'todas'" x-cloak>Tiene <b>stock infinito en todas las bodegas</b>: al registrar la compra <b>se le quita en esta</b> (en las demás sigue igual) y desde ahí cada venta descuenta. <b>¿Cuánto había en bodega antes de esta compra?</b></span>
                             </div>
                             <div class="lc-infinito-campos">
                                 <template x-for="pr in presentaciones(linea)" x-bind:key="'habia-' + linea.producto_id + '-' + pr.id">

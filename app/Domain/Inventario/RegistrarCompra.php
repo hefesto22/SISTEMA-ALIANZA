@@ -40,7 +40,10 @@ use Illuminate\Support\Facades\DB;
  *    traen: una CJ24 a 240 y una CJ18 a 189 dan el mismo jabón a 10.21.
  * 3. El precio de cada presentación se recalcula con su % de utilidad
  *    (ActualizarPrecioProducto, que deja el historial): siempre cubre su
- *    costo. Si es de precio fijo se queda; solo cambia el costo.
+ *    costo. El de precio fijo pasa a "Con %" con el % que tiene (el suyo o
+ *    el del producto o su categoría): desde la compra sale del costo
+ *    (2026-12-19, pedido del cliente; antes se quedaba fijo y solo cambiaba
+ *    el costo).
  * 4. Suma a la existencia de esa presentación en ESA bodega y deja el
  *    renglón en el kárdex.
  *
@@ -49,12 +52,13 @@ use Illuminate\Support\Facades\DB;
  * de ese producto parte de los de base y desde esta compra queda con los
  * suyos. Lo que se compra se vende en esa bodega.
  *
- * Un producto con stock infinito solo en esa bodega (2026-12-08): antes de
- * que entre la compra se le quita y cada presentación queda en lo que había
- * de verdad ($habia, que pide la compra), como conteo interno "AL QUITAR EL
+ * Un producto con stock infinito en esa bodega (2026-12-08): antes de que
+ * entre la compra se le quita y cada presentación queda en lo que había de
+ * verdad ($habia, que pide la compra), como conteo interno "AL QUITAR EL
  * STOCK INFINITO · COMPRA N". Sin eso no se registra: así la compra suma a
- * lo que hay contado. El de todas las bodegas (Productos y precios) no se
- * toca aquí: la compra entra igual.
+ * lo que hay contado. El de todas las bodegas (Productos y precios), desde
+ * el 2026-12-19 igual: pasa a ser de cada bodega donde se vende (en las
+ * demás se sigue vendiendo sin límite) y en la de la compra se quita así.
  */
 final class RegistrarCompra
 {
@@ -119,9 +123,10 @@ final class RegistrarCompra
     }
 
     /**
-     * Los productos de la compra con stock infinito solo en esta bodega: se
-     * les quita y cada presentación que se vende queda en lo que había antes
-     * de la compra (conteo interno). Si falta alguna, no se registra.
+     * Los productos de la compra con stock infinito en esta bodega (o en
+     * todas: deTodasABodegas()): se les quita y cada presentación que se
+     * vende queda en lo que había antes de la compra (conteo interno). Si
+     * falta alguna, no se registra.
      *
      * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas
      * @param array<int, array<int, int>> $habia
@@ -130,7 +135,9 @@ final class RegistrarCompra
      */
     private function quitarStockInfinito(Compra $compra, Bodega $bodega, array $lineas, array $habia, User $usuario): void
     {
-        $conStock = StockInfinitoEnBodega::de($bodega->id, array_values(array_unique(array_map(fn (array $linea): int => $linea['producto_id'], $lineas))));
+        $ids = array_values(array_unique(array_map(fn (array $linea): int => $linea['producto_id'], $lineas)));
+        $this->deTodasABodegas($bodega, $ids, $usuario);
+        $conStock = StockInfinitoEnBodega::de($bodega->id, $ids);
 
         if ($conStock === []) {
             return;
@@ -138,8 +145,6 @@ final class RegistrarCompra
 
         $productos = Producto::query()
             ->whereKey($conStock)
-            // El de todas las bodegas se quita en Productos y precios.
-            ->where('stock_infinito', false)
             ->with('presentaciones.unidadMedida')
             ->orderBy('id')
             ->get();
@@ -153,6 +158,35 @@ final class RegistrarCompra
             }
 
             $this->stockInfinito->quitarYContar($bodega->id, $producto, $cuanto, $usuario, StockInfinitoEnBodega::AL_QUITAR." · compra {$compra->numero}");
+        }
+    }
+
+    /**
+     * Los de la compra con stock infinito de todas las bodegas: pasa a ser de
+     * cada bodega donde se venden (y de la de la compra, que se lo quita
+     * después con lo que había). En las demás se siguen vendiendo igual.
+     *
+     * @param list<int> $productoIds
+     */
+    private function deTodasABodegas(Bodega $bodega, array $productoIds, User $usuario): void
+    {
+        $productos = Producto::query()->whereKey($productoIds)->where('stock_infinito', true)->lockForUpdate()->get();
+
+        if ($productos->isEmpty()) {
+            return;
+        }
+
+        $bodegas = array_values(array_map(intval(...), Bodega::query()->activas()->whereKeyNot($bodega->id)->pluck('id')->all()));
+
+        foreach ($productos as $producto) {
+            foreach ($bodegas as $otra) {
+                if (PreciosDeBodega::seVende($producto->id, $otra)) {
+                    $this->stockInfinito->poner($otra, [$producto->id], StockInfinitoEnBodega::ERA_DE_TODAS, $usuario);
+                }
+            }
+
+            $this->stockInfinito->poner($bodega->id, [$producto->id], StockInfinitoEnBodega::ERA_DE_TODAS, $usuario);
+            $producto->forceFill(['stock_infinito' => false])->save();
         }
     }
 
@@ -215,7 +249,10 @@ final class RegistrarCompra
         $costoAnterior = $producto->precio_actualizado_at === null ? null : $presentacion->costo;
         $costoNuevo = self::costoNuevo($metodo, $hay, $presentacion->costo, $unidades, $costoCompra);
 
-        $this->precios->ejecutar($producto, MotivoCambioPrecio::Compra, $usuario, nota: "COMPRA {$compra->numero} · {$bodega->nombre}", costos: [$presentacion->id => $costoNuevo], bodegaId: $bodega->id);
+        // El precio fijo pasa a "Con %": desde la compra sale del costo con el % que tiene.
+        $conPorcentaje = array_fill_keys(array_map(intval(...), Presentacion::query()->where('producto_id', $producto->id)->pluck('id')->all()), ['fijo' => false]);
+
+        $this->precios->ejecutar($producto, MotivoCambioPrecio::Compra, $usuario, $conPorcentaje, "COMPRA {$compra->numero} · {$bodega->nombre}", costos: [$presentacion->id => $costoNuevo], bodegaId: $bodega->id);
         $presentacion->refresh();
         PreciosDeBodega::aplicar([$presentacion], $bodega->id);
         $presentacion->setRelation('producto', $producto);

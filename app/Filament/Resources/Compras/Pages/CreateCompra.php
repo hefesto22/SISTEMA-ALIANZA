@@ -6,14 +6,10 @@ namespace App\Filament\Resources\Compras\Pages;
 
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\RegistrarCompra;
-use App\Domain\Precios\CalculadoraPrecio;
-use App\Domain\Precios\PreciosDeBodega;
 use App\Filament\Resources\Compras\CompraResource;
 use App\Filament\Resources\Compras\Schemas\CompraForm;
 use App\Filament\Support\Acceso;
 use App\Models\Bodega;
-use App\Models\Compra;
-use App\Models\Presentacion;
 use App\Models\Proveedor;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -32,8 +28,9 @@ class CreateCompra extends CreateRecord
     /**
      * La compra entra por RegistrarCompra: existencia de la bodega, costo,
      * precio de venta e historial, todo junto (y a los de stock infinito en
-     * la bodega se les quita, con lo que había: CompraForm::conteos). El
-     * encargado registra solo para su bodega.
+     * la bodega, o en todas, se les quita en ella, con lo que había:
+     * CompraForm::conteos). Los de precio fijo pasan a "Con %". El encargado
+     * registra solo para su bodega.
      *
      * @param array<string, mixed> $data
      */
@@ -73,49 +70,6 @@ class CreateCompra extends CreateRecord
     }
 
     /**
-     * Las presentaciones de precio fijo no suben con la compra: si su costo
-     * promedio ya les pasó el precio, se avisa para que lo revisen.
-     */
-    protected function afterCreate(): void
-    {
-        $compra = $this->getRecord();
-
-        if (! $compra instanceof Compra) {
-            return;
-        }
-
-        $compradas = Presentacion::query()
-            ->with(['producto', 'unidadMedida'])
-            ->whereIn('id', $compra->items()->pluck('presentacion_id'))
-            ->where('activo', true)
-            ->get();
-
-        // Con los de la bodega de la compra.
-        PreciosDeBodega::aplicar($compradas, $compra->bodega_id);
-
-        $bajoCosto = $compradas
-            ->filter(fn (Presentacion $presentacion): bool => $presentacion->precio_fijo && $presentacion->precio < $presentacion->costo)
-            ->sortBy(fn (Presentacion $presentacion): string => $presentacion->producto->descripcion);
-
-        if ($bajoCosto->isEmpty()) {
-            return;
-        }
-
-        Notification::make()
-            ->title('Hay precios fijos por debajo del costo')
-            ->body($bajoCosto->map(fn (Presentacion $presentacion): string => sprintf(
-                '%s (%s): vende a %s y ya cuesta %s.',
-                $presentacion->producto->descripcion,
-                $presentacion->sigla(),
-                lempiras($presentacion->precioConIsv()),
-                lempiras(CalculadoraPrecio::conIsv($presentacion->costo, $presentacion->producto->gravado)),
-            ))->push('Cámbielos en Productos → Actualizar precio.')->implode(' '))
-            ->warning()
-            ->persistent()
-            ->send();
-    }
-
-    /**
      * "Registrar compra" va en la barra de abajo con el total (LineasCompra);
      * aquí queda Cancelar.
      *
@@ -143,7 +97,7 @@ class CreateCompra extends CreateRecord
 
     protected function getCreatedNotificationTitle(): ?string
     {
-        return 'Compra registrada: subió la existencia y se actualizaron costos y precios (los de precio fijo se quedan)';
+        return 'Compra registrada: subió la existencia y se actualizaron costos y precios (los de precio fijo pasaron a %)';
     }
 
     protected function getRedirectUrl(): string

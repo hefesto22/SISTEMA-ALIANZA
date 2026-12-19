@@ -37,8 +37,8 @@ use Livewire\Attributes\Renderless;
  * Estado: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}>,
  * igual que lo lee CompraForm::lineas() y lo recibe RegistrarCompra.
  *
- * Si un producto tiene stock infinito en la bodega de la compra, debajo de
- * su última fila pide cuánto había de cada presentación antes de la compra
+ * Si un producto tiene stock infinito en la bodega de la compra (o en todas),
+ * debajo de su última fila pide cuánto había de cada presentación antes de la compra
  * (va en el campo hermano «conteos»: ['p{producto}' => ['r{presentación}' =>
  * cantidad]], CompraForm::conteos()); al registrar se le quita el stock
  * infinito (RegistrarCompra).
@@ -199,7 +199,9 @@ class LineasCompra extends Field
      * unidades en la bodega (en cualquier presentación), su costo por unidad
      * y si tiene stock infinito: 'aqui' (solo en esa bodega: la compra pide
      * cuánto había y se lo quita, RegistrarCompra), 'todas' (en todas las
-     * bodegas) o null. Viene de PreciosDeBodega::aProductos.
+     * bodegas: desde el 2026-12-19 la compra también pide cuánto había, se
+     * lo quita en esa bodega y en las demás sigue) o null. Viene de
+     * PreciosDeBodega::aProductos.
      *
      * @param array<int, int> $existencias [presentacion_id => lo que hay en la bodega]
      *

@@ -553,6 +553,47 @@ test('a un producto con stock infinito en la bodega la compra le pide cuánto ha
         ->and(MovimientoInventario::query()->where('compra_id', $compra->id)->pluck('cantidad')->all())->toBe([2]);
 });
 
+test('al de stock infinito en todas las bodegas la compra también le pide cuánto había: se le quita en esta y en las demás sigue', function (): void {
+    // El sistema dice 3 CJ12. Se vende en las dos bodegas.
+    contar($this->bodega, $this->caja, 3, $this->admin);
+    $this->producto->forceFill(['stock_infinito' => true])->save();
+    $this->actingAs($this->encargado);
+
+    /** @var list<array<string, mixed>> $resultados */
+    $resultados = Livewire::test(CreateCompra::class)
+        ->fillForm(['proveedor_id' => $this->proveedor->id])
+        ->instance()
+        ->callSchemaComponentMethod('form.lineas', 'buscarProductos', ['buscar' => $this->producto->codigo]);
+
+    expect($resultados[0]['infinito'])->toBe('todas');
+
+    $datos = [
+        'proveedor_id' => $this->proveedor->id,
+        'fecha'        => now()->toDateString(),
+        'lineas'       => [['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 2, 'costo' => 1380]],
+    ];
+
+    // Sin decir cuánto había, no se registra ni se le quita nada.
+    Livewire::test(CreateCompra::class)
+        ->fillForm($datos)
+        ->call('create')
+        ->assertNotified($this->producto->descripcion.' tiene stock infinito en esta bodega: escriba cuánto había antes de esta compra.');
+
+    expect(Compra::query()->count())->toBe(0)
+        ->and($this->producto->fresh()?->stock_infinito)->toBeTrue();
+
+    // Había 5 CJ12 y 4 UN: aquí queda contado y sin stock infinito; en la otra bodega sigue sin límite.
+    Livewire::test(CreateCompra::class)
+        ->fillForm([...$datos, 'conteos' => ['p'.$this->producto->id => ['r'.$this->caja->id => 5, 'r'.$this->base->id => 4]]])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect($this->producto->fresh()?->stock_infinito)->toBeFalse()
+        ->and(StockInfinitoEnBodega::de($this->bodega->id, [$this->producto->id]))->toBe([])
+        ->and(StockInfinitoEnBodega::de($this->otra->id, [$this->producto->id]))->toBe([$this->producto->id])
+        ->and([Existencia::de($this->bodega->id, $this->caja->id), Existencia::de($this->bodega->id, $this->base->id)])->toBe([7, 4]);
+});
+
 test('la compra pide al menos un producto y el costo de cada uno', function (): void {
     $this->actingAs($this->encargado);
 
@@ -745,39 +786,32 @@ test('el vendedor ve lo disponible (lo de la bodega menos lo apartado en pedidos
         ->and(LineasPedido::datos($validado)['items'][0]['salio_pres'])->toBe(1);
 });
 
-test('con precio fijo la compra mueve el costo pero no el precio; si el costo lo pasa, avisa', function (): void {
-    // La CJ12 fija a L 1,140; la UN sigue con el % de utilidad.
+test('con precio fijo la compra lo pasa a %: sale del costo nuevo con el % que tiene', function (): void {
+    // La CJ12 fija a L 1,140; la UN sigue con el % de utilidad (20 %).
     $this->caja->forceFill(['precio_fijo' => true, 'precio' => 1140.0])->save();
     contar($this->bodega, $this->caja, 2, $this->admin);
 
     $this->actingAs($this->encargado);
 
-    $comprar = fn (int $cajas, float $costoCaja) => Livewire::test(CreateCompra::class)
+    Livewire::test(CreateCompra::class)
         ->fillForm([
             'proveedor_id' => $this->proveedor->id,
             'fecha'        => now()->toDateString(),
             'lineas'       => [
-                ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => $cajas, 'costo' => $costoCaja],
+                ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 2, 'costo' => 1380.0],
             ],
         ])
         ->call('create')
-        ->assertHasNoFormErrors();
+        ->assertHasNoFormErrors()
+        ->assertNotified('Compra registrada: subió la existencia y se actualizaron costos y precios (los de precio fijo pasaron a %)');
 
-    // 2 cajas a L 1,380 con ISV = L 1,200: (2 × 960 + 2 × 1,200) ÷ 4 = 1,080. Se sigue vendiendo a 1,140; la UN (con %) sigue a su costo: 90 → 112.50.
-    $comprar(2, 1380.0)->assertNotNotified('Hay precios fijos por debajo del costo');
-
+    // 2 cajas a L 1,380 con ISV = L 1,200: (2 × 960 + 2 × 1,200) ÷ 4 = 1,080. La CJ12 deja de ser fija: con su 20 %, 1,350.
+    // La UN (ya era con %) sigue a su costo: 90 → 112.50.
     expect(enBodega($this->caja, $this->bodega)->costo)->toBe(1080.0)
-        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1140.0)
+        ->and(enBodega($this->caja, $this->bodega)->precio_fijo)->toBeFalse()
+        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1350.0)
         ->and(enBodega($this->base, $this->bodega)->precio)->toBe(112.5)
-        ->and(Compra::query()->latest('id')->firstOrFail()->items()->sole()->precio_nuevo)->toBe(1140.0);
-
-    // 4 cajas a L 1,794 con ISV = L 1,560: (4 × 1,080 + 4 × 1,560) ÷ 8 = 1,320, más que los 1,140 del precio.
-    $comprar(4, 1794.0)->assertNotified('Hay precios fijos por debajo del costo');
-
-    expect(enBodega($this->caja, $this->bodega)->costo)->toBe(1320.0)
-        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1140.0)
-        ->and(enBodega($this->caja, $this->bodega)->precio_fijo)->toBeTrue()
-        ->and(enBodega($this->base, $this->bodega)->precio)->toBe(137.5);
+        ->and(Compra::query()->latest('id')->firstOrFail()->items()->sole()->precio_nuevo)->toBe(1350.0);
 });
 
 test('el buscador de compras solo trae lo que se vende en la bodega de la compra', function (): void {

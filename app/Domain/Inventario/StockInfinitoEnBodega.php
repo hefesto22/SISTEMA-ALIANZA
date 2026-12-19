@@ -29,7 +29,8 @@ use Illuminate\Support\Facades\DB;
  *    su inventario, sin pedírselo a administración).
  *
  * En las demás bodegas no cambia nada. El de todas las bodegas (Productos y
- * precios) no se toca aquí.
+ * precios) no se toca aquí; la compra lo pasa a cada bodega
+ * (RegistrarCompra, ERA_DE_TODAS).
  */
 final class StockInfinitoEnBodega
 {
@@ -38,6 +39,9 @@ final class StockInfinitoEnBodega
 
     /** El motivo de los que lo reciben de la bodega entera (porProducto). */
     public const ERA_DE_LA_BODEGA = 'Era de toda la bodega';
+
+    /** El motivo de los que lo tenían en todas las bodegas, al comprarlos (RegistrarCompra). */
+    public const ERA_DE_TODAS = 'Era de todas las bodegas: se compró';
 
     public function __construct(private readonly EntradaOBaja $entradaOBaja) {}
 
