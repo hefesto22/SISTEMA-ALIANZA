@@ -48,7 +48,8 @@
 
     $statePath = $getStatePath();
     $lineasIniciales = LineasPedido::normalizar($getState());
-    $resumen = PedidoForm::resumenDe($lineasIniciales, $field->bodegaDelPedido(), null, $field->porcentajeMayoreo(), $field->proveedorDelDescuento());
+    $bonificacion = $field->esBonificacionExtra();
+    $resumen = PedidoForm::resumenDe($lineasIniciales, $field->bodegaDelPedido(), null, $field->porcentajeMayoreo(), $field->proveedorDelDescuento(), $bonificacion);
     $hoy = $getPromocionesDeHoy();
     $productosIniciales = count(array_unique(array_column($lineasIniciales, 'producto_id')));
     $edicion = (bool) $getRecord()?->exists;
@@ -59,6 +60,7 @@
         'hoy'        => $hoy['promos'],
         'descuentos' => (object) $resumen['descuentos'],
         'total'      => $resumen['total'],
+        'bonificacion' => $bonificacion,
         'ahorro'     => $resumen['ahorro'],
         'rebaja'     => $resumen['rebaja'],
         'promos'     => $resumen['promociones'],
@@ -367,6 +369,7 @@
             turnoPromos: 0,
             descuentos: @js($config['descuentos']),
             total: @js($config['total']),
+            bonificacion: @js($config['bonificacion']),
             ahorro: @js($config['ahorro']),
             rebaja: @js($config['rebaja']),
             promociones: @js($config['promos']),
@@ -704,7 +707,7 @@
 
             {{-- El total sale al instante en el teléfono; las promociones las calcula el servidor al dejar de tocar. --}}
             recalcular() {
-                this.total = this.redondear(this.lineas.reduce((t, l) => t + this.subtotal(l), 0))
+                this.total = this.bonificacion ? 0 : this.redondear(this.lineas.reduce((t, l) => t + this.subtotal(l), 0))
                 clearTimeout(this.esperaResumen)
 
                 if (this.lineas.length === 0) {
@@ -1477,7 +1480,7 @@
         {{-- Total y Guardar: en el teléfono queda fija abajo --}}
         <div class="pv-barra">
             <div class="pv-barra-total">
-                <span class="pv-barra-etiqueta">Total estimado</span>
+                <span class="pv-barra-etiqueta">{{ $bonificacion ? 'Bonificación extra · todo va regalado' : 'Total estimado' }}</span>
                 <span class="pv-barra-monto" x-text="dinero(total)">{{ lempiras($resumen['total']) }}</span>
                 <span class="pv-barra-detalle">
                     <span x-text="grupos.length === 0 ? 'Agregue productos' : (grupos.length === 1 ? '1 producto' : grupos.length + ' productos')">{{ $productosIniciales === 0 ? 'Agregue productos' : ($productosIniciales === 1 ? '1 producto' : "{$productosIniciales} productos") }}</span><span x-show="ahorro > 0" @if ($resumen['ahorro'] <= 0) style="display: none" @endif> · <span class="pv-barra-ahorro" x-text="'ahorra ' + dinero(ahorro)">ahorra {{ lempiras($resumen['ahorro']) }}</span></span><span x-show="rebaja > 0" @if ($resumen['rebaja'] <= 0) style="display: none" @endif> · <span class="pv-barra-ahorro" x-text="'descuento ' + dinero(rebaja)">descuento {{ lempiras($resumen['rebaja']) }}</span></span>

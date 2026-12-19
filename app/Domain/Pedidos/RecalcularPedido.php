@@ -53,6 +53,10 @@ use Illuminate\Support\Facades\DB;
  * `descuento_mayoreo`. Si el pedido trae `descuento_proveedor_id`, solo a los
  * productos de ese proveedor.
  *
+ * Bonificación extra (`bonificacion_extra`, Pedidos → «Bonificación extra»):
+ * no lleva promociones ni descuento del pedido; cada línea va con 100 % de
+ * descuento, así que todo sale en L 0.00 (el precio queda a la vista).
+ *
  * Por línea: subtotal (bruto) − descuento = neto; el ISV va sobre el neto.
  */
 final class RecalcularPedido
@@ -102,7 +106,8 @@ final class RecalcularPedido
             );
         }
 
-        $promociones = $this->promociones($pedido, $items, $respetarPromocionesDelPedido);
+        /** @var Collection<int, Promocion> $promociones */
+        $promociones = $pedido->bonificacion_extra ? new Collection : $this->promociones($pedido, $items, $respetarPromocionesDelPedido);
         $resultado = $this->motor->calcular($lineas, $promociones, $this->disponibles($pedido, $promociones));
         $items = $this->bonificaciones($pedido, $items, $resultado->regalos);
 
@@ -119,6 +124,9 @@ final class RecalcularPedido
 
             if ($item->bonificacion) {
                 $item->descuento = $item->subtotal;
+            } elseif ($pedido->bonificacion_extra) {
+                $item->descuento = $item->subtotal;
+                $item->promocion_id = null;
             } else {
                 $aplicado = $resultado->descuentoDe($item->id);
                 $item->descuento = min($item->subtotal, $aplicado->monto ?? 0.0);

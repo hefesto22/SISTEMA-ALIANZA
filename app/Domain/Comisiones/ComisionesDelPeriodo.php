@@ -27,7 +27,8 @@ use stdClass;
  * Es venta lo FACTURADO: las facturas vigentes con fecha del periodo. Un
  * pedido corregido después de impreso anula su factura y saca otra: cuenta
  * la nueva, en su fecha. Las ventas en bodega (mayoreo, Pedido::en_bodega)
- * no cuentan. Lo que bodega mandó de menos no se factura, así que baja la
+ * y las bonificaciones extra (Pedido::bonificacion_extra, en L 0.00) no
+ * cuentan. Lo que bodega mandó de menos no se factura, así que baja la
  * venta; lo que mandó de MÁS de lo que el vendedor pidió (cantidad
  * despachada > pedida, o un producto que bodega agregó) se le cobra al
  * cliente pero no cuenta para la comisión: de esa línea cuenta solo la
@@ -279,6 +280,7 @@ final class ComisionesDelPeriodo
             LEFT JOIN comision_grupos g ON g.id = gp.comision_grupo_id
             WHERE fa.estado = ?
                 AND NOT p.en_bodega
+                AND NOT p.bonificacion_extra
                 AND fa.fecha_emision < ?
                 AND (
                     fa.fecha_emision >= ?
@@ -339,7 +341,7 @@ final class ComisionesDelPeriodo
             JOIN facturas fa ON fa.id = d.factura_id
             LEFT JOIN comision_grupo_productos gp ON gp.producto_id = di.producto_id AND gp.bodega_id = fa.bodega_id
             LEFT JOIN comision_grupos g ON g.id = gp.comision_grupo_id
-            WHERE d.tipo = ? AND fa.estado = ? AND NOT p.en_bodega
+            WHERE d.tipo = ? AND fa.estado = ? AND NOT p.en_bodega AND NOT p.bonificacion_extra
                 AND NOT EXISTS (SELECT 1 FROM comision_facturas x WHERE x.devolucion_id = d.id){$alcance}
             GROUP BY 1, 2, 3, 4, 5
             ORDER BY 1

@@ -180,7 +180,7 @@ class ListPedidos extends ListRecords
                 ->modalHeading('Reimprimir facturas')
                 ->modalDescription(fn (): string => 'Las que se ven, con los filtros y la búsqueda que tiene puestos · '.$this->facturasImpresas(count($this->idsImpresos())))
                 ->visible(fn (): bool => in_array($this->activeTab, [EstadoPedido::Impreso->value, self::LIQUIDADO], true) && ! $this->esPorManifiesto() && $this->idsImpresos() !== []),
-            // En Pendiente y Validado: el encargado marca lo que sale hoy (lo de hoy y lo atrasado) y pasa al manifiesto que sale hoy.
+            // En Impreso: el encargado marca lo que sale hoy (lo de hoy y lo atrasado) y pasa al manifiesto que sale hoy.
             Action::make('salenHoy')
                 ->label('Salen hoy')
                 ->icon(Heroicon::OutlinedTruck)
@@ -194,7 +194,7 @@ class ListPedidos extends ListRecords
                 ->action(function (array $data): void {
                     $this->mandarHoy($data);
                 })
-                ->visible(fn (): bool => in_array($this->activeTab, [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value], true)
+                ->visible(fn (): bool => $this->activeTab === EstadoPedido::Impreso->value
                     && Acceso::puede('Validar:Pedido')
                     && $this->paraSalirHoy()->isNotEmpty()),
             // En la pestaña Pendiente: todos los que se ven (con filtros y búsqueda), del más viejo al más nuevo.
@@ -209,6 +209,13 @@ class ListPedidos extends ListRecords
                     ValidarVariosAction::ejecutar($this->idsPendientes(), $data);
                 })
                 ->visible(fn (): bool => $this->activeTab === EstadoPedido::Pendiente->value && $this->idsPendientes() !== []),
+            // Lo que se regala aparte de las promociones: a nombre del vendedor de bonificaciones, todo en L 0.00.
+            Action::make('bonificacionExtra')
+                ->label('Bonificación extra')
+                ->icon(Heroicon::OutlinedGift)
+                ->color('gray')
+                ->url(fn (): string => PedidoResource::getUrl('bonificacion-extra'))
+                ->visible(fn (): bool => CreateBonificacionExtra::canAccess()),
             // En el celular, junto a otro botón, solo el + (filament/pedidos/estilos-movil).
             CreateAction::make()
                 ->label('Nueva preventa')

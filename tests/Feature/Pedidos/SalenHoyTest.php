@@ -133,7 +133,7 @@ test('si no hay uno de antes abierto, lo de hoy que se escoge sale con el de hoy
         ->and(SalenHoy::pedidos($this->encargado))->toBeEmpty();
 });
 
-test('«Salen hoy» en Pedidos: el encargado marca los atrasados y los de hoy; si no queda nada, el botón no sale; el vendedor no lo tiene', function (): void {
+test('«Salen hoy» en Pedidos (solo en Impreso): el encargado marca los atrasados y los de hoy; si no queda nada, el botón no sale; el vendedor no lo tiene', function (): void {
     $this->travelTo($this->hoy->copy()->subDays(2));
     $antier = preventaQueSale($this, $this->humberto);
     $this->travelTo($this->hoy->copy()->subDay());
@@ -142,8 +142,15 @@ test('«Salen hoy» en Pedidos: el encargado marca los atrasados y los de hoy; s
     $deHoy = preventaQueSale($this, $this->humberto);
     $this->actingAs($this->encargado);
 
+    // En Pendiente y Validado ya no sale: solo en Impreso.
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Pendiente->value)
+        ->assertActionHidden('salenHoy')
+        ->set('activeTab', EstadoPedido::PorImprimir->value)
+        ->assertActionHidden('salenHoy');
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
         ->assertActionVisible('salenHoy')
         ->mountAction('salenHoy')
         ->assertMountedActionModalSee(['¿Qué sale hoy?', 'MAN-COP-00002', 'Atrasados', 'Levantadas hoy', (string) $antier->numero, (string) $deHoy->numero])
@@ -154,13 +161,13 @@ test('«Salen hoy» en Pedidos: el encargado marca los atrasados y los de hoy; s
     expect([$antier->fresh()?->manifiesto_id, $deHoy->fresh()?->manifiesto_id])->toBe([$ayer->manifiesto_id, $ayer->manifiesto_id]);
 
     Livewire::test(ListPedidos::class)
-        ->set('activeTab', EstadoPedido::Pendiente->value)
+        ->set('activeTab', EstadoPedido::Impreso->value)
         ->assertActionHidden('salenHoy');
 
     $this->actingAs($this->vendedor);
 
     Livewire::test(ListPedidos::class)
-        ->set('activeTab', EstadoPedido::Pendiente->value)
+        ->set('activeTab', EstadoPedido::Impreso->value)
         ->assertActionHidden('salenHoy');
 });
 

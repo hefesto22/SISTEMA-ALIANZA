@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Pedidos;
 
 use App\Enums\EstadoPedido;
+use App\Filament\Resources\Pedidos\Pages\CreateBonificacionExtra;
 use App\Filament\Resources\Pedidos\Pages\CreatePedido;
 use App\Filament\Resources\Pedidos\Pages\EditPedido;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
@@ -89,8 +90,10 @@ class PedidoResource extends Resource
         return [
             'index'  => ListPedidos::route('/'),
             'create' => CreatePedido::route('/create'),
-            'view'   => ViewPedido::route('/{record}'),
-            'edit'   => EditPedido::route('/{record}/edit'),
+            // Antes de '/{record}', que también la tomaría.
+            'bonificacion-extra' => CreateBonificacionExtra::route('/bonificacion-extra'),
+            'view'               => ViewPedido::route('/{record}'),
+            'edit'               => EditPedido::route('/{record}/edit'),
         ];
     }
 

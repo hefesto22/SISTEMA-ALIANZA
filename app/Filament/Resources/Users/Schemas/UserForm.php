@@ -155,6 +155,12 @@ class UserForm
                     ->placeholder('Todos los proveedores')
                     ->visible(fn (Get $get): bool => self::tieneRol($get('roles'), Rol::Bodega) || self::tieneRol($get('roles'), Rol::Vendedor))
                     ->helperText('Vacío: el descuento va a todos los productos. Con un proveedor (ej. EDT), solo a los de ese proveedor.'),
+                Toggle::make('bonificaciones_extra')
+                    ->label('Vendedor de bonificaciones extra')
+                    ->default(false)
+                    ->visible(fn (Get $get): bool => self::tieneRol($get('roles'), Rol::Bodega) || self::tieneRol($get('roles'), Rol::Vendedor))
+                    ->helperText('Pedidos → «Bonificación extra» sale a su nombre y todo va en L 0.00.')
+                    ->columnSpanFull(),
                 Select::make('rutas')
                     ->label('Rutas')
                     ->relationship(

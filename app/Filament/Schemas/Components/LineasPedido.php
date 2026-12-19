@@ -212,7 +212,7 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
     {
         $this->sinRedibujar();
 
-        return PedidoForm::resumenDe(self::normalizar($lineas), $this->bodegaDelPedido(), $this->pedidoQueSeEdita(), $this->porcentajeMayoreo(), $this->proveedorDelDescuento());
+        return PedidoForm::resumenDe(self::normalizar($lineas), $this->bodegaDelPedido(), $this->pedidoQueSeEdita(), $this->porcentajeMayoreo(), $this->proveedorDelDescuento(), $this->esBonificacionExtra());
     }
 
     /**
@@ -244,6 +244,11 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
      */
     public function getPromocionesDeHoy(): array
     {
+        // La bonificación extra va toda regalada: no se ofrecen promociones.
+        if ($this->esBonificacionExtra()) {
+            return ['promos' => [], 'productos' => []];
+        }
+
         $bodega = $this->bodegaDelPedido();
         $promociones = Promocion::query()
             ->vigentes()
@@ -583,6 +588,14 @@ class LineasPedido extends Field implements HasNestedRecursiveValidationRules
         $pedido = $this->getRecord();
 
         return $pedido instanceof Pedido && $pedido->exists ? $pedido->id : null;
+    }
+
+    /**
+     * «Bonificación extra»: todo sale en L 0.00 (PedidoForm::esBonificacionExtra).
+     */
+    public function esBonificacionExtra(): bool
+    {
+        return PedidoForm::esBonificacionExtra($this->getLivewire());
     }
 
     /**

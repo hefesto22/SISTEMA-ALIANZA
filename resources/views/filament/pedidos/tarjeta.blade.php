@@ -162,6 +162,10 @@
                     <span class="pt-pill credito" title="Venta a crédito: {{ \App\Domain\Creditos\CuentaDelCliente::PLAZO }} días para pagar{{ $factura?->vence_el ? ' · vence el '.$factura->vence_el->format('d/m/Y') : '' }}">Crédito</span>
                 @endif
 
+                @if ($pedido->bonificacion_extra)
+                    <span class="pt-pill por_imprimir" title="Bonificación extra: todo sale en L 0.00">Bonificación extra</span>
+                @endif
+
                 @if ($pedido->en_bodega)
                     <span class="pt-pill por_imprimir" title="La vendió un usuario de bodega{{ $pedido->descuento_mayoreo > 0 ? ' con '.lempiras($pedido->descuento_mayoreo).' de descuento' : '' }}">En bodega</span>
                 @endif

@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Pedidos\Schemas;
 use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Facturacion\GuardarDatosParaFacturar;
 use App\Domain\Facturacion\Receptor;
+use App\Domain\Pedidos\BonificacionExtra;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\VentaEnBodega;
 use App\Domain\Precios\CalculadoraPrecio;
@@ -17,6 +18,8 @@ use App\Domain\Promociones\ResultadoPromociones;
 use App\Domain\Promociones\UsoDePromociones;
 use App\Enums\Rol;
 use App\Filament\Resources\Clientes\Schemas\ClienteForm;
+use App\Filament\Resources\Pedidos\Pages\CreateBonificacionExtra;
+use App\Filament\Resources\Pedidos\Pages\EditPedido;
 use App\Filament\Schemas\Components\LineasPedido;
 use App\Filament\Schemas\Components\RTNField;
 use App\Filament\Support\Acceso;
@@ -232,8 +235,10 @@ class PedidoForm
                             ->relationship(
                                 'vendedor',
                                 'name',
-                                fn (Builder $query): Builder => self::vendedoresQuePuedeEscoger($query),
+                                // Bonificación extra: solo el vendedor de bonificaciones (Usuarios).
+                                fn (Builder $query, mixed $livewire): Builder => self::esBonificacionExtra($livewire) ? BonificacionExtra::vendedores($query) : self::vendedoresQuePuedeEscoger($query),
                             )
+                            ->default(fn (mixed $livewire): ?int => self::esBonificacionExtra($livewire) ? BonificacionExtra::vendedor()?->id : null)
                             ->getOptionLabelFromRecordUsing(fn (User $record): string => collect([$record->codigo, $record->name, $record->vendeEnBodega() ? 'venta en bodega' : null])->filter()->implode(' · '))
                             ->searchable(['name', 'codigo'])
                             ->preload()
@@ -253,7 +258,11 @@ class PedidoForm
                                     $set('bodega_id', $bodega);
                                 }
                             })
-                            ->helperText($veTodo ? null : 'Escoja al vendedor de la preventa. Para vender usted en la bodega (sin comisión para nadie), escójase a sí mismo.')
+                            ->helperText(fn (mixed $livewire): ?string => match (true) {
+                                self::esBonificacionExtra($livewire) => 'Bonificación extra: va a nombre del vendedor de bonificaciones (se marca en Usuarios).',
+                                $veTodo                              => null,
+                                default                              => 'Escoja al vendedor de la preventa. Para vender usted en la bodega (sin comisión para nadie), escójase a sí mismo.',
+                            })
                             ->visible(! $esVendedor),
                         Select::make('bodega_id')
                             ->label('Bodega que despacha')
@@ -274,6 +283,7 @@ class PedidoForm
                             ->label('Venta a crédito')
                             ->helperText(CuentaDelCliente::PLAZO.' días para pagar. Mientras deba, no se le vende otra vez.')
                             ->default(false)
+                            ->visible(fn (mixed $livewire): bool => ! self::esBonificacionExtra($livewire))
                             ->columnSpanFull(),
                     ]),
 
@@ -285,7 +295,7 @@ class PedidoForm
                     ->columns(['default' => 1, 'md' => 2])
                     ->columnSpanFull()
                     ->extraAttributes(['class' => 'pv'])
-                    ->visible(fn (Get $get): bool => self::vendedorEnBodega($get) instanceof User || self::topeDe($get) > 0)
+                    ->visible(fn (Get $get, mixed $livewire): bool => ! self::esBonificacionExtra($livewire) && (self::vendedorEnBodega($get) instanceof User || self::topeDe($get) > 0))
                     ->schema([
                         TextInput::make('descuento_mayoreo_porcentaje')
                             ->label('Descuento a todo el pedido')
@@ -313,7 +323,9 @@ class PedidoForm
                     ]),
 
                 Section::make('Productos')
-                    ->description('Precios de hoy con ISV; bodega los confirma al despachar.')
+                    ->description(fn (mixed $livewire): string => self::esBonificacionExtra($livewire)
+                        ? 'Bonificación extra: todo sale en L 0.00 (100 % de descuento); bodega lo confirma al despachar.'
+                        : 'Precios de hoy con ISV; bodega los confirma al despachar.')
                     ->icon(Heroicon::OutlinedShoppingCart)
                     ->columnSpanFull()
                     ->extraAttributes(['class' => 'pv'])
@@ -355,11 +367,14 @@ class PedidoForm
      * que le queda a cada una con tope sin contar este pedido (con los
      * pedidos que otros guardaron mientras tanto).
      *
+     * Bonificación extra ($bonificacion): todo va regalado, el total es 0 y
+     * no hay promociones.
+     *
      * @param list<array{id: int|null, producto_id: int, presentacion_id: int, cantidad: int}> $lineas
      *
      * @return array{total: float, ahorro: float, rebaja: float, promociones: string, descuentos: array<int, float>, regalos: array<int, int>, quedan: array<int, int>}
      */
-    public static function resumenDe(array $lineas, ?int $bodegaId = null, ?int $sinPedido = null, float $porcentaje = 0.0, ?int $soloProveedor = null): array
+    public static function resumenDe(array $lineas, ?int $bodegaId = null, ?int $sinPedido = null, float $porcentaje = 0.0, ?int $soloProveedor = null, bool $bonificacion = false): array
     {
         [$conProducto, $promociones, $quedan] = self::calcular($lineas, $bodegaId, $sinPedido);
         $tasaIsv = CalculadoraPrecio::tasaIsv();
@@ -377,6 +392,14 @@ class PedidoForm
         foreach ($conProducto as $clave => $linea) {
             $gravado = $linea['producto']->gravado;
             $bruto = round($linea['presentacion']->precio * $linea['cantidad'], 2);
+
+            if ($bonificacion) {
+                $id = $linea['producto']->id;
+                $descuentos[$id] = round(($descuentos[$id] ?? 0.0) + $bruto + ($gravado ? round($bruto * $tasaIsv, 2) : 0.0), 2);
+
+                continue;
+            }
+
             $aplicado = $promociones->descuentoDe($clave);
             $descuento = round(min($bruto, $aplicado->monto ?? 0.0), 2);
 
@@ -406,11 +429,26 @@ class PedidoForm
             'total'       => round($total, 2),
             'ahorro'      => round($ahorro, 2),
             'rebaja'      => round($rebaja, 2),
-            'promociones' => Promocion::query()->vigentes()->paraBodega($bodegaId)->exists() ? self::promocionesAplicadas($promociones) : '',
+            'promociones' => ! $bonificacion && Promocion::query()->vigentes()->paraBodega($bodegaId)->exists() ? self::promocionesAplicadas($promociones) : '',
             'descuentos'  => $descuentos,
-            'regalos'     => $regalos,
+            'regalos'     => $bonificacion ? [] : $regalos,
             'quedan'      => $quedan,
         ];
+    }
+
+    /**
+     * Si el formulario es de una «Bonificación extra»: la página nueva, o al
+     * editar un pedido que ya lo es.
+     */
+    public static function esBonificacionExtra(mixed $livewire): bool
+    {
+        if ($livewire instanceof CreateBonificacionExtra) {
+            return true;
+        }
+
+        $pedido = $livewire instanceof EditPedido ? $livewire->getRecord() : null;
+
+        return $pedido instanceof Pedido && $pedido->bonificacion_extra;
     }
 
     /**

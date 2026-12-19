@@ -62,6 +62,10 @@
                 <span class="vp-pill contado">Contado</span>
             @endif
 
+            @if ($pedido->bonificacion_extra)
+                <span class="vp-pill bodega">Bonificación extra · todo en L 0.00</span>
+            @endif
+
             @if ($pedido->en_bodega)
                 <span class="vp-pill bodega">Venta en bodega · {{ $pedido->se_lo_lleva ? 'se lo lleva' : 'va en camión' }}</span>
             @endif
