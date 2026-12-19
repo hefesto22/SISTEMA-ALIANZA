@@ -9,6 +9,7 @@ use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Models\Pedido;
 use Filament\Actions\Action;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Gate;
@@ -17,6 +18,9 @@ use Illuminate\Support\Facades\Gate;
  * "Pasar a crédito" / "Pasar a contado": bodega o administración cambia la
  * condición de pago de un pedido antes de imprimir su factura (pendiente o
  * por imprimir). Lo hace App\Domain\Creditos\CambiarCondicion.
+ *
+ * campo() es el mismo cambio dentro de los modales de Validar y Corregir:
+ * viene marcado como lo dejó el vendedor y, ya impresa la factura, bloqueado.
  */
 final class CondicionDePagoAction
 {
@@ -50,5 +54,38 @@ final class CondicionDePagoAction
                     ->success()
                     ->send();
             });
+    }
+
+    /**
+     * «Contado / Crédito» en los modales de Validar y Corregir. Viene como lo
+     * marcó el vendedor; con la factura ya impresa sale bloqueado (no se
+     * cambia y no se manda).
+     */
+    public static function campo(Pedido $pedido): ToggleButtons
+    {
+        $sePuede = Gate::allows('cambiarCondicion', $pedido);
+
+        return ToggleButtons::make('a_credito')
+            ->label('Condición de pago')
+            ->boolean()
+            ->options([0 => 'Contado', 1 => 'Crédito'])
+            ->icons([0 => Heroicon::OutlinedBanknotes, 1 => Heroicon::OutlinedCalendarDays])
+            ->colors([0 => 'success', 1 => 'warning'])
+            ->inline()
+            ->disabled(! $sePuede)
+            ->helperText($sePuede
+                ? 'Viene como lo marcó el vendedor; cámbielo si hace falta. A crédito: '.CuentaDelCliente::PLAZO.' días para pagar y, mientras deba, no se le vende otra vez.'
+                : 'La factura ya se imprimió: la condición de pago ya no se cambia.');
+    }
+
+    /**
+     * Lo que quedó marcado en el modal; si el campo no vino (bloqueado), como
+     * estaba.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function marcado(array $data, Pedido $pedido): bool
+    {
+        return filter_var($data['a_credito'] ?? $pedido->a_credito, FILTER_VALIDATE_BOOLEAN);
     }
 }

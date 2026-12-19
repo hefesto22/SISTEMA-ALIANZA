@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Pedidos;
 
+use App\Domain\Creditos\CambiarCondicion;
 use App\Domain\Creditos\CuentaDelCliente;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\Receptor;
@@ -42,26 +43,35 @@ use Illuminate\Support\Facades\DB;
  * Si lo que sale pasa de L 10,000 y el cliente no tiene RTN ni DNI con su
  * nombre, no se valida: esa factura no puede salir a consumidor final
  * (Receptor).
+ *
+ * Con $aCredito, bodega deja ahí mismo el pedido al contado o a crédito
+ * (CambiarCondicion), en la misma operación: si no se valida, tampoco cambia.
  */
 final class ValidarDespacho
 {
     public function __construct(
         private readonly RecalcularPedido $recalcular,
         private readonly SalidaDePedido $salida,
+        private readonly CambiarCondicion $condicion,
     ) {}
 
     /**
      * @param array<int, int|string|null> $despachado [id de línea => cantidad que sale]; si falta una línea sale completa
      * @param list<array{presentacion_id: int, cantidad: int}> $nuevas líneas nuevas: un producto del pedido en otra presentación o uno que no venía (ver AjustarLineas)
      * @param array<int, int> $abrir [presentacion_id de la caja => cuántas se abren] para tener unidades sueltas (si no viene, se abre sola la que haga falta)
+     * @param bool|null $aCredito contado (false) o crédito (true) como quedó en el modal; null, como lo marcó el vendedor
      */
-    public function ejecutar(Pedido $pedido, array $despachado, User $usuario, array $nuevas = [], array $abrir = []): Pedido
+    public function ejecutar(Pedido $pedido, array $despachado, User $usuario, array $nuevas = [], array $abrir = [], ?bool $aCredito = null): Pedido
     {
-        return DB::transaction(function () use ($pedido, $despachado, $usuario, $nuevas, $abrir): Pedido {
+        return DB::transaction(function () use ($pedido, $despachado, $usuario, $nuevas, $abrir, $aCredito): Pedido {
             $pedido = Pedido::query()->lockForUpdate()->findOrFail($pedido->id);
 
             if (! $pedido->estaPendiente()) {
                 throw new ReglaNegocioException("El pedido {$pedido->numero} ya está {$pedido->estado->getLabel()}; no se puede validar otra vez.");
+            }
+
+            if ($aCredito !== null && $aCredito !== $pedido->a_credito) {
+                $pedido = $this->condicion->ejecutar($pedido, $aCredito);
             }
 
             // Al cliente que debe una venta a crédito no se le despacha nada hasta que termine de pagar.

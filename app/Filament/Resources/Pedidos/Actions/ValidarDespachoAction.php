@@ -22,7 +22,8 @@ use Illuminate\Database\Eloquent\Builder;
  * lo que no alcanzó se baja y, si el cliente pidió más, se sube; también puede
  * agregar un producto que no venía en el pedido. Al confirmar, el
  * pedido se recalcula (precio según Configuración), sale de la existencia
- * de la bodega y queda Por imprimir.
+ * de la bodega y queda Por imprimir. Arriba sale si es al contado o a
+ * crédito, como lo marcó el vendedor, y ahí mismo se cambia.
  *
  * Las líneas quitadas no se borran del pedido: quedan con "sale 0" para que
  * se sepa qué faltó (en la impresión salen tachadas).
@@ -40,8 +41,15 @@ final class ValidarDespachoAction
             ->modalDescription(fn (Pedido $record): string => self::descripcion($record))
             ->modalWidth(Width::FourExtraLarge)
             ->modalSubmitActionLabel('Validar')
-            ->fillForm(fn (Pedido $record): array => LineasPedido::datos($record, segunExistencia: true))
-            ->schema(LineasPedido::schema(paraValidar: true))
+            ->fillForm(fn (Pedido $record): array => [
+                ...LineasPedido::datos($record, segunExistencia: true),
+                // 0 / 1, como lo manda el botón (con true / false no pasa la validación).
+                'a_credito' => (int) $record->a_credito,
+            ])
+            ->schema(fn (Pedido $record): array => [
+                CondicionDePagoAction::campo($record),
+                ...LineasPedido::schema(paraValidar: true),
+            ])
             ->action(function (array $data, Pedido $record): void {
                 $usuario = Acceso::usuario();
 
@@ -50,7 +58,7 @@ final class ValidarDespachoAction
                 }
 
                 try {
-                    $pedido = app(ValidarDespacho::class)->ejecutar($record, LineasPedido::cantidades($data, $record), $usuario, LineasPedido::nuevas($data), LineasPedido::aperturas($data));
+                    $pedido = app(ValidarDespacho::class)->ejecutar($record, LineasPedido::cantidades($data, $record), $usuario, LineasPedido::nuevas($data), LineasPedido::aperturas($data), aCredito: CondicionDePagoAction::marcado($data, $record));
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();
 
@@ -59,7 +67,7 @@ final class ValidarDespachoAction
 
                 Notification::make()
                     ->title("Pedido {$pedido->numero} validado: queda por imprimir")
-                    ->body('Total para el cliente: '.lempiras($pedido->total).'. '.LineasPedido::incompletas($pedido))
+                    ->body('Total para el cliente: '.lempiras($pedido->total).($pedido->a_credito ? ', a crédito' : ', al contado').'. '.LineasPedido::incompletas($pedido))
                     ->success()
                     ->actions([ImprimirPedidoAction::enNotificacion($pedido)])
                     ->send();

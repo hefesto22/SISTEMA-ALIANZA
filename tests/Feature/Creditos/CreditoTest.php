@@ -12,6 +12,7 @@ use App\Domain\Creditos\RegistrarAbono;
 use App\Domain\Devoluciones\RegistrarDevolucion;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\RegistrarCompra;
+use App\Domain\Pedidos\CorregirPedido;
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Enums\EstadoFactura;
@@ -195,6 +196,39 @@ test('un pedido a crédito sin facturar no deja tomar otro; ese mismo sí se val
 
     expect(fn () => app(CambiarCondicion::class)->ejecutar($pedido->fresh(), false))
         ->toThrow(ReglaNegocioException::class, 'antes de imprimir');
+});
+
+test('en Validar y Corregir viene contado o crédito como lo marcó el vendedor y bodega lo cambia ahí; ya impreso no', function (): void {
+    $pedido = pedidoDeCredito($this, $this->cliente, 2, aCredito: false);
+
+    $this->actingAs($this->encargado);
+
+    // Al validar, bodega lo pasa a crédito en el mismo modal (el botón manda 0 / 1).
+    Livewire::test(ViewPedido::class, ['record' => $pedido->getRouteKey()])
+        ->callAction('validarDespacho', data: ['a_credito' => 1])
+        ->assertHasNoActionErrors();
+
+    expect($pedido->fresh()->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and($pedido->fresh()->a_credito)->toBeTrue();
+
+    // En Corregir, si solo cambia eso no es corrección: sigue igual y sin corregido.
+    Livewire::test(ViewPedido::class, ['record' => $pedido->getRouteKey()])
+        ->callAction('corregir', data: ['a_credito' => 0])
+        ->assertHasNoActionErrors();
+
+    expect($pedido->fresh()->a_credito)->toBeFalse()
+        ->and($pedido->fresh()->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and($pedido->fresh()->corregido_at)->toBeNull();
+
+    // Ya impreso, la condición no se cambia (tampoco corrigiendo).
+    imprimir($pedido->fresh(), $this->encargado);
+
+    expect($this->encargado->can('cambiarCondicion', $pedido->fresh()))->toBeFalse();
+
+    expect(fn () => app(CorregirPedido::class)->ejecutar($pedido->fresh(), [], $this->encargado, 'se equivocó', aCredito: true))
+        ->toThrow(ReglaNegocioException::class, 'antes de imprimir');
+
+    expect($pedido->fresh()->a_credito)->toBeFalse();
 });
 
 test('el crédito se crea en el formulario: el vendedor lo marca y sin marcar queda al contado', function (): void {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Pedidos;
 
+use App\Domain\Creditos\CambiarCondicion;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\AnularFactura;
 use App\Domain\Inventario\SalidaDePedido;
@@ -27,6 +28,8 @@ use Illuminate\Support\Facades\DB;
  * Un impreso se corrige solo el día en que se imprimió su factura: después,
  * lo que regrese va como devolución y lo que pidan de más, en otro pedido.
  * Si no cambió ninguna cantidad no se corrige: no se gasta un número.
+ * Si solo cambió de contado a crédito o al revés ($aCredito, antes de
+ * imprimir), se cambia eso y nada más (CambiarCondicion).
  *
  * La existencia de la bodega se ajusta con la diferencia, por
  * presentación: lo que deja de salir regresa y lo que sale de más se
@@ -37,6 +40,7 @@ final class CorregirPedido
     public function __construct(
         private readonly RecalcularPedido $recalcular,
         private readonly AnularFactura $anular,
+        private readonly CambiarCondicion $condicion,
         private readonly SalidaDePedido $salida,
     ) {}
 
@@ -44,10 +48,11 @@ final class CorregirPedido
      * @param array<int, int|string|null> $sale [id de línea => cantidad que sale]; si falta una línea se queda como estaba
      * @param list<array{presentacion_id: int, cantidad: int}> $nuevas líneas nuevas: un producto del pedido en otra presentación o uno que no venía (ver AjustarLineas)
      * @param array<int, int> $abrir [presentacion_id de la caja => cuántas se abren] para tener unidades sueltas (si no viene, se abre sola la que haga falta)
+     * @param bool|null $aCredito contado (false) o crédito (true) como quedó en el modal; null, como estaba
      */
-    public function ejecutar(Pedido $pedido, array $sale, User $usuario, ?string $motivo = null, array $nuevas = [], array $abrir = []): Pedido
+    public function ejecutar(Pedido $pedido, array $sale, User $usuario, ?string $motivo = null, array $nuevas = [], array $abrir = [], ?bool $aCredito = null): Pedido
     {
-        return DB::transaction(function () use ($pedido, $sale, $usuario, $motivo, $nuevas, $abrir): Pedido {
+        return DB::transaction(function () use ($pedido, $sale, $usuario, $motivo, $nuevas, $abrir, $aCredito): Pedido {
             $pedido = Pedido::query()->lockForUpdate()->findOrFail($pedido->id);
 
             if (! $pedido->estaValidado()) {
@@ -64,6 +69,14 @@ final class CorregirPedido
                 throw new ReglaNegocioException("La factura {$impresa->numero} del pedido {$pedido->numero} se imprimió el {$impresa->fecha_emision->format('d/m/Y')}: ya no se corrige. Si el cliente devolvió producto, regístrelo como devolución (nota de crédito o cambio); si pidió más, haga un pedido nuevo.");
             }
 
+            // Ya impreso no se cambia: CambiarCondicion no lo deja.
+            $cambiaCondicion = false;
+
+            if ($aCredito !== null && $aCredito !== $pedido->a_credito) {
+                $pedido = $this->condicion->ejecutar($pedido, $aCredito);
+                $cambiaCondicion = true;
+            }
+
             $antes = self::cantidades($pedido);
             // Lo que salía, para anotar en la bitácora qué cambió de cada producto.
             $salia = CambiosDeLineas::sale($pedido);
@@ -71,6 +84,10 @@ final class CorregirPedido
             AjustarLineas::aplicar($pedido, $sale, faltaSaleCompleta: false, nuevas: $nuevas);
 
             if (self::cantidades($pedido) === $antes) {
+                if ($cambiaCondicion) {
+                    return $pedido;
+                }
+
                 throw new ReglaNegocioException("No cambió ninguna cantidad del pedido {$pedido->numero}: no hay nada que corregir.");
             }
 
