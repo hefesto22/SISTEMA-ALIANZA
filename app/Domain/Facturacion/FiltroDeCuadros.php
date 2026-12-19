@@ -77,16 +77,15 @@ final readonly class FiltroDeCuadros
     }
 
     /**
-     * Con qué abren las hojas de un manifiesto: "ruta:3", "vendedor:7" o ''
-     * (todo). Las hojas filtran por una sola: con varias abren con todo.
+     * Con qué abren las hojas de un manifiesto: las rutas y los vendedores
+     * escogidos ("ruta:3,ruta:5,vendedor:7") o '' (todo).
      */
     public function deHojas(): string
     {
-        return match (true) {
-            count($this->rutas) === 1      => 'ruta:'.$this->rutas[0],
-            count($this->vendedores) === 1 => 'vendedor:'.$this->vendedores[0],
-            default                        => '',
-        };
+        return implode(',', [
+            ...array_map(fn (int $ruta): string => 'ruta:'.$ruta, $this->rutas),
+            ...array_map(fn (int $vendedor): string => 'vendedor:'.$vendedor, $this->vendedores),
+        ]);
     }
 
     /**

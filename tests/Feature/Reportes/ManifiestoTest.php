@@ -295,7 +295,7 @@ test('arriba de los cuadros se filtra por bodega, ruta o vendedor; las hojas abr
         ->set('rutaDeCuadros', (string) $this->r30->id)
         ->assertSee('Se ve solo lo de Ruta CO30. «Liquidar» es de todo el manifiesto.')
         ->mountAction('hojasManifiesto', ['manifiesto' => $manifiesto->id])
-        ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001', 'Una ruta', 'Ruta CO30'])
+        ->assertMountedActionModalSee(['Manifiesto MAN-COP-00001', 'Rutas', 'Ruta CO30'])
         ->assertMountedActionModalDontSee('Un conductor');
 
     // Administración, por bodega: otra bodega sin facturas no trae nada.
@@ -568,4 +568,21 @@ test('la sublista de productos va por grupo (proveedor y categoría) y dentro de
     $this->get(route('manifiestos.hoja', [Manifiesto::query()->sole(), 'productos', 'de' => 'pendiente']))
         ->assertOk()
         ->assertSeeInOrder([$grupo, '9KG FUERZA EXTREMA', 'XEDEX 1KG']);
+});
+
+test('en las hojas se escogen varias rutas o varios vendedores; con rutas y vendedores, salen los de esos vendedores en esas rutas', function (): void {
+    pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($this->suave)->id, 1]]);
+    pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->suave)->id, 2]]);
+    $manifiesto = Manifiesto::query()->sole();
+    $de = fn (string $filtro): array => Sublista::dePedidos($this->encargado, $manifiesto, EstadoPedido::Pendiente, $filtro);
+    $dosRutas = $de("ruta:{$this->r22->id},ruta:{$this->r30->id}");
+
+    expect([$dosRutas['facturas'], $dosRutas['filtroNombre']])->toBe([2, 'Ruta CO22, Ruta CO30'])
+        ->and($de("vendedor:{$this->ana->id},vendedor:{$this->marlon->id}")['facturas'])->toBe(2)
+        ->and($de("ruta:{$this->r22->id},vendedor:{$this->ana->id}")['facturas'])->toBe(1)
+        ->and($de("ruta:{$this->r22->id},vendedor:{$this->marlon->id}")['facturas'])->toBe(0)
+        // Lo que no es de este manifiesto no cuenta: sale todo.
+        ->and($de('ruta:999999')['filtro'])->toBeNull()
+        // Lo escogido arriba de los cuadros abre las hojas con todo eso.
+        ->and((new FiltroDeCuadros(ruta: [$this->r22->id, $this->r30->id], vendedor: $this->ana->id))->deHojas())->toBe("ruta:{$this->r22->id},ruta:{$this->r30->id},vendedor:{$this->ana->id}");
 });

@@ -231,7 +231,7 @@ final class Sublista
             'fechaCorta'     => $manifiesto->fecha->format('d/m/Y'),
             'bodega'         => $manifiesto->bodega->nombre,
             'filtro'         => $filtro,
-            'filtroNombre'   => $filtro === null ? 'Todas las rutas' : ($opciones['rutas'][$filtro] ?? $opciones['vendedores'][$filtro] ?? ''),
+            'filtroNombre'   => $filtro === null ? 'Todas las rutas' : implode(', ', array_map(fn (string $clave): string => $opciones['rutas'][$clave] ?? $opciones['vendedores'][$clave] ?? '', explode(',', $filtro))),
             'rutas'          => self::porRuta($documentos),
             'productos'      => $productos,
             'regalos'        => $regalos,
@@ -327,7 +327,7 @@ final class Sublista
         foreach (Reposicion::query()->where('manifiesto_id', $manifiesto->id)->with(['cliente:id,nombre', 'pedido.ruta.bodega', 'pedido.vendedor:id,name', 'devolucion:id,numero', 'devolucion.items.presentacion.unidadMedida', 'devolucion.items.presentacion.producto'])->orderBy('id')->get() as $orden) {
             $pedido = $orden->pedido;
 
-            if ($filtro !== null && ($pedido === null || ! in_array($filtro, ['ruta:'.$pedido->ruta_id, 'vendedor:'.$pedido->vendedor_id], true))) {
+            if ($filtro !== null && ($pedido === null || ! self::coincide($filtro, $pedido->ruta_id, $pedido->vendedor_id))) {
                 continue;
             }
 
@@ -344,13 +344,32 @@ final class Sublista
     }
 
     /**
-     * El filtro si es uno de los que hay en el manifiesto; si no, ninguno (todo).
+     * El filtro con lo que de él hay en el manifiesto: una o varias rutas y
+     * uno o varios vendedores ("ruta:3,ruta:5,vendedor:7"; 2026-12-19,
+     * pedido del cliente: "que se pueda seleccionar más de una ruta y más de
+     * un vendedor"). Primero las rutas y luego los vendedores. Si no queda
+     * ninguno, null (todo).
      *
      * @param SublistaOpciones $opciones
      */
     private static function filtroValido(?string $filtro, array $opciones): ?string
     {
-        return $filtro !== null && (isset($opciones['rutas'][$filtro]) || isset($opciones['vendedores'][$filtro])) ? $filtro : null;
+        $rutas = [];
+        $vendedores = [];
+
+        foreach (explode(',', (string) $filtro) as $clave) {
+            $clave = trim($clave);
+
+            if (isset($opciones['rutas'][$clave])) {
+                $rutas[$clave] = $clave;
+            } elseif (isset($opciones['vendedores'][$clave])) {
+                $vendedores[$clave] = $clave;
+            }
+        }
+
+        $todas = [...array_values($rutas), ...array_values($vendedores)];
+
+        return $todas === [] ? null : implode(',', $todas);
     }
 
     /**
@@ -358,12 +377,22 @@ final class Sublista
      */
     private static function pasa(array $documento, ?string $filtro): bool
     {
-        return match (true) {
-            $filtro === null                      => true,
-            str_starts_with($filtro, 'ruta:')     => $documento['ruta'] !== null && 'ruta:'.$documento['ruta']->id === $filtro,
-            str_starts_with($filtro, 'vendedor:') => 'vendedor:'.$documento['pedido']->vendedor_id === $filtro,
-            default                               => true,
-        };
+        return $filtro === null || self::coincide($filtro, $documento['ruta']?->id, $documento['pedido']->vendedor_id);
+    }
+
+    /**
+     * Si la ruta y el vendedor pasan el filtro: con rutas escogidas, una de
+     * ellas; con vendedores escogidos, uno de ellos (las dos cosas si se
+     * escogieron las dos, como arriba de los cuadros: FiltroDeCuadros).
+     */
+    private static function coincide(string $filtro, ?int $rutaId, int $vendedorId): bool
+    {
+        $claves = explode(',', $filtro);
+        $rutas = array_values(array_filter($claves, fn (string $clave): bool => str_starts_with($clave, 'ruta:')));
+        $vendedores = array_values(array_filter($claves, fn (string $clave): bool => str_starts_with($clave, 'vendedor:')));
+
+        return ($rutas === [] || ($rutaId !== null && in_array('ruta:'.$rutaId, $rutas, true)))
+            && ($vendedores === [] || in_array('vendedor:'.$vendedorId, $vendedores, true));
     }
 
     /**
