@@ -37,6 +37,7 @@ use Illuminate\Support\Carbon;
  * @property int $bodega_id
  * @property int|null $manifiesto_id el que se liquida (las cargas de antes no tienen)
  * @property int|null $vendedor_id solo las facturas de este vendedor del manifiesto (vacío: la general, la que cierra el manifiesto)
+ * @property int|null $salida número de la salida en su bodega (SAL-COP-0003): las facturas que se escogieron para el camión, de uno o varios manifiestos (App\Domain\Cargas\Salidas); sin manifiesto
  * @property Carbon $fecha
  * @property int|null $repartidor_id quién salió (solo las cargas de antes)
  * @property string|null $camion
@@ -83,6 +84,7 @@ class Carga extends Model
         'bodega_id',
         'manifiesto_id',
         'vendedor_id',
+        'salida',
         'fecha',
         'repartidor_id',
         'estado',
@@ -105,6 +107,7 @@ class Carga extends Model
             'bodega_id'         => 'integer',
             'manifiesto_id'     => 'integer',
             'vendedor_id'       => 'integer',
+            'salida'            => 'integer',
             'repartidor_id'     => 'integer',
             'fecha'             => 'date',
             'estado'            => EstadoCarga::class,
@@ -243,11 +246,16 @@ class Carga extends Model
 
     /**
      * Cómo se nombra: el código del manifiesto que liquida ("MAN-COP-00067"),
-     * con el vendedor si es solo lo suyo ("MAN-COP-00067 · HO48 · HUMBERTO"), o, si es
-     * una carga de antes, su número ("CAR-000123").
+     * con el vendedor si es solo lo suyo ("MAN-COP-00067 · HO48 · HUMBERTO"); una
+     * salida, su número ("SAL-COP-0003"); o, si es una carga de antes, su
+     * número ("CAR-000123").
      */
     public function nombre(): string
     {
+        if ($this->salida !== null) {
+            return sprintf('SAL-%s-%04d', $this->bodega->codigo, $this->salida);
+        }
+
         $manifiesto = $this->manifiesto;
 
         if ($manifiesto === null) {
@@ -255,6 +263,15 @@ class Carga extends Model
         }
 
         return $this->vendedor_id === null ? $manifiesto->codigo : $manifiesto->codigo.' · '.$this->nombreDelVendedor();
+    }
+
+    /**
+     * Una salida: las facturas que se escogieron para el camión, de uno o
+     * varios manifiestos (App\Domain\Cargas\Salidas).
+     */
+    public function esSalida(): bool
+    {
+        return $this->salida !== null;
     }
 
     /**

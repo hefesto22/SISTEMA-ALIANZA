@@ -9,6 +9,7 @@ use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
 use App\Filament\Support\Acceso;
 use App\Filament\Support\HojasDelManifiesto;
+use App\Filament\Support\HojasDeSalida;
 use App\Filament\Support\VistaImpresion;
 use App\Http\Controllers\ImprimirCargaController;
 use App\Http\Controllers\ManifiestoController;
@@ -44,6 +45,9 @@ class ViewCarga extends ViewRecord
         return [
             HojasDelManifiesto::accion('hojasManifiesto', fn (): ?Manifiesto => $this->carga()->manifiesto)
                 ->visible(fn (): bool => $this->carga()->manifiesto !== null && Gate::allows('viewAny', Factura::class)),
+            // Una salida: su tabulado, la sublista de facturas, la hoja de cobro y la liquidación.
+            HojasDeSalida::accion('hojasSalida', fn (array $arguments): Carga => $this->carga())
+                ->visible(fn (): bool => $this->carga()->esSalida()),
             $this->bitacora(),
             Action::make('liquidar')
                 ->label(fn (): string => $this->carga()->empezada() ? 'Seguir liquidando' : 'Liquidar')
@@ -53,7 +57,7 @@ class ViewCarga extends ViewRecord
             ActionGroup::make([
                 // Lo que lleva el camión: en un manifiesto, sus sublistas (Hojas del manifiesto).
                 $this->hoja('hojaCarga', 'carga', Heroicon::OutlinedTruck)
-                    ->visible(fn (): bool => $this->carga()->manifiesto === null),
+                    ->visible(fn (): bool => $this->carga()->manifiesto === null && ! $this->carga()->esSalida()),
                 $this->hoja('hojaCobro', 'cobro', Heroicon::OutlinedPencilSquare),
                 $this->hoja('hojaLiquidacion', 'liquidacion', Heroicon::OutlinedBanknotes)
                     ->visible(fn (): bool => ! $this->carga()->enRuta()),
@@ -61,7 +65,8 @@ class ViewCarga extends ViewRecord
                 ->label('Imprimir')
                 ->icon(Heroicon::OutlinedPrinter)
                 ->color('gray')
-                ->button(),
+                ->button()
+                ->visible(fn (): bool => ! $this->carga()->esSalida()),
         ];
     }
 
@@ -82,9 +87,11 @@ class ViewCarga extends ViewRecord
     {
         $carga = $this->carga();
         $manifiesto = $carga->manifiesto;
-        $dia = $manifiesto === null
-            ? 'Carga de antes · '.mb_ucfirst(ResumenDelDia::fechaLarga($carga->fecha->toDateString()))
-            : 'Pedidos del '.ResumenDelDia::fechaLarga($manifiesto->fecha->toDateString());
+        $dia = match (true) {
+            $carga->esSalida()   => 'Salió '.($carga->created_at ?? $carga->fecha)->format('d/m/Y g:i a'),
+            $manifiesto === null => 'Carga de antes · '.mb_ucfirst(ResumenDelDia::fechaLarga($carga->fecha->toDateString())),
+            default              => 'Pedidos del '.ResumenDelDia::fechaLarga($manifiesto->fecha->toDateString()),
+        };
 
         return $dia.' · '.$carga->bodega->nombre.' · '.$carga->estado->getLabel();
     }

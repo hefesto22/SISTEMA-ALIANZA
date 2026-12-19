@@ -6,7 +6,11 @@ namespace App\Domain\Reportes;
 
 use App\Domain\Facturacion\DiaDeFacturacion;
 use App\Domain\Facturacion\ResumenDelDia;
+use App\Enums\EntregaFactura;
 use App\Enums\EstadoPedido;
+use App\Models\Carga;
+use App\Models\CargaFactura;
+use App\Models\CargaReposicion;
 use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
@@ -15,6 +19,9 @@ use App\Models\Producto;
 use App\Models\Reposicion;
 use App\Models\Ruta;
 use App\Models\User;
+use Carbon\CarbonInterface;
+use Closure;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 
 /**
@@ -116,7 +123,78 @@ final class Sublista
             ->map(fn (Factura $factura): array => self::deFactura($factura))
             ->values();
 
-        return self::armar($manifiesto, $documentos, $filtro, $todas->count() - $vigentes->count(), $enBodega, null);
+        return self::armar(self::cabecera($manifiesto), $documentos, $filtro, $todas->count() - $vigentes->count(), $enBodega, null, fn (?string $cual): array => self::cambios($manifiesto, $cual));
+    }
+
+    /**
+     * De las facturas de una salida (Salidas: las que se escogieron para el
+     * camión, de uno o varios manifiestos): las vigentes que van (o fueron)
+     * en ella, para el tabulado y la sublista de facturas del camión. Al
+     * final, las órdenes de cambio que lleva.
+     *
+     * @return SublistaDatos
+     */
+    public static function deSalida(Carga $salida, ?string $filtro): array
+    {
+        $facturas = self::facturasDeSalida($salida);
+        $vigentes = $facturas->reject(fn (Factura $factura): bool => $factura->estaAnulada())->values();
+
+        return self::armar(
+            ['codigo' => $salida->nombre(), 'fecha' => $salida->created_at ?? $salida->fecha, 'bodega' => $salida->bodega->nombre],
+            $vigentes->map(fn (Factura $factura): array => self::deFactura($factura))->values(),
+            $filtro,
+            $facturas->count() - $vigentes->count(),
+            0,
+            null,
+            fn (?string $cual): array => self::cambiosDeSalida($salida, $cual),
+        );
+    }
+
+    /**
+     * Las rutas y vendedores de una salida, para el modal de sus hojas.
+     *
+     * @return SublistaOpciones
+     */
+    public static function opcionesDeSalida(Carga $salida): array
+    {
+        return self::opciones(self::facturasDeSalida($salida)
+            ->reject(fn (Factura $factura): bool => $factura->estaAnulada())
+            ->map(fn (Factura $factura): array => self::deFactura($factura))
+            ->values());
+    }
+
+    /**
+     * Las facturas de la salida que van o fueron en ella (no las que se
+     * quitaron), con lo que piden las sublistas.
+     *
+     * @return EloquentCollection<int, Factura>
+     */
+    private static function facturasDeSalida(Carga $salida): EloquentCollection
+    {
+        return Factura::query()
+            ->whereIn('facturas.id', CargaFactura::query()->where('carga_id', $salida->id)->select('factura_id'))
+            ->with([
+                'pedido.cliente:id,codigo,nombre',
+                'pedido.vendedor:id,name,codigo',
+                'pedido.ruta.bodega',
+                'pedido.items.presentacion.unidadMedida',
+                'pedido.items.producto:id,codigo,descripcion,proveedor_id,categoria_id,tipo_producto_id',
+                'pedido.items.producto.proveedor:id,nombre,nombre_corto',
+                'pedido.items.producto.categoria:id,nombre',
+                'pedido.items.producto.tipo:id,nombre',
+            ])
+            ->orderBy('facturas.numero')
+            ->get();
+    }
+
+    /**
+     * El encabezado de las hojas de un manifiesto.
+     *
+     * @return array{codigo: string, fecha: CarbonInterface, bodega: string}
+     */
+    private static function cabecera(Manifiesto $manifiesto): array
+    {
+        return ['codigo' => $manifiesto->codigo, 'fecha' => $manifiesto->fecha, 'bodega' => $manifiesto->bodega->nombre];
     }
 
     /**
@@ -134,7 +212,7 @@ final class Sublista
             ->map(fn (Pedido $pedido): array => self::dePedido($pedido))
             ->values();
 
-        return self::armar($manifiesto, $documentos, $filtro, 0, $enBodega, $estado);
+        return self::armar(self::cabecera($manifiesto), $documentos, $filtro, 0, $enBodega, $estado, fn (?string $cual): array => self::cambios($manifiesto, $cual));
     }
 
     /**
@@ -213,11 +291,13 @@ final class Sublista
     /**
      * Las sublistas de esas facturas o pedidos (los que van en el camión).
      *
+     * @param array{codigo: string, fecha: CarbonInterface, bodega: string} $de el manifiesto (o la salida)
      * @param Collection<int, SublistaDocumento> $todos
+     * @param Closure(?string): list<SublistaCambio> $cambios las órdenes de cambio que van (con el filtro)
      *
      * @return SublistaDatos
      */
-    private static function armar(Manifiesto $manifiesto, Collection $todos, ?string $filtro, int $anuladas, int $enBodega, ?EstadoPedido $estado): array
+    private static function armar(array $de, Collection $todos, ?string $filtro, int $anuladas, int $enBodega, ?EstadoPedido $estado, Closure $cambios): array
     {
         $opciones = self::opciones($todos);
         $filtro = self::filtroValido($filtro, $opciones);
@@ -226,14 +306,14 @@ final class Sublista
         [$productos, $regalos] = self::productos($documentos);
         $primero = $documentos->first();
         $ultimo = $documentos->last();
-        $dia = $manifiesto->fecha->toDateString();
+        $dia = $de['fecha']->toDateString();
 
         return [
-            'manifiesto'     => $manifiesto->codigo,
+            'manifiesto'     => $de['codigo'],
             'dia'            => $dia,
             'fecha'          => ResumenDelDia::fechaLarga($dia),
-            'fechaCorta'     => $manifiesto->fecha->format('d/m/Y'),
-            'bodega'         => $manifiesto->bodega->nombre,
+            'fechaCorta'     => $de['fecha']->format('d/m/Y'),
+            'bodega'         => $de['bodega'],
             'filtro'         => $filtro,
             'filtroNombre'   => $filtro === null ? 'Todas las rutas' : implode(', ', array_map(fn (string $clave): string => $opciones['rutas'][$clave] ?? $opciones['vendedores'][$clave] ?? '', explode(',', $filtro))),
             'rutas'          => self::porRuta($documentos),
@@ -251,7 +331,7 @@ final class Sublista
             'anuladas'       => $anuladas,
             'enBodega'       => $enBodega,
             'numeros'        => $estado !== null || $primero === null || $ultimo === null ? null : DiaDeFacturacion::rango($primero['numero'], $ultimo['numero']),
-            'cambios'        => self::cambios($manifiesto, $filtro),
+            'cambios'        => $cambios($filtro),
             'opciones'       => $opciones,
             'dePedidos'      => $estado !== null,
             'estado'         => $estado,
@@ -329,6 +409,42 @@ final class Sublista
         $cambios = [];
 
         foreach (Reposicion::query()->where('manifiesto_id', $manifiesto->id)->with(['cliente:id,nombre', 'pedido.ruta.bodega', 'pedido.vendedor:id,name', 'devolucion:id,numero', 'devolucion.items.presentacion.unidadMedida', 'devolucion.items.presentacion.producto'])->orderBy('id')->get() as $orden) {
+            $pedido = $orden->pedido;
+
+            if ($filtro !== null && ($pedido === null || ! self::coincide($filtro, $pedido->ruta_id, $pedido->vendedor_id))) {
+                continue;
+            }
+
+            $cambios[] = [
+                'numero'     => (string) $orden->numero,
+                'cliente'    => $orden->cliente->nombre,
+                'ruta'       => $orden->deRuta(),
+                'lleva'      => $orden->texto(),
+                'devolucion' => (string) $orden->devolucion->numero,
+            ];
+        }
+
+        return $cambios;
+    }
+
+    /**
+     * Las órdenes de cambio que lleva la salida (con el filtro, las de los
+     * clientes de esa ruta o ese vendedor).
+     *
+     * @return list<SublistaCambio>
+     */
+    private static function cambiosDeSalida(Carga $salida, ?string $filtro): array
+    {
+        $cambios = [];
+        $renglones = CargaReposicion::query()
+            ->where('carga_id', $salida->id)
+            ->where('estado', '!=', EntregaFactura::OtraCarga->value)
+            ->with(['reposicion.cliente:id,nombre', 'reposicion.pedido.ruta.bodega', 'reposicion.devolucion:id,numero', 'reposicion.devolucion.items.presentacion.unidadMedida', 'reposicion.devolucion.items.presentacion.producto'])
+            ->orderBy('id')
+            ->get();
+
+        foreach ($renglones as $renglon) {
+            $orden = $renglon->reposicion;
             $pedido = $orden->pedido;
 
             if ($filtro !== null && ($pedido === null || ! self::coincide($filtro, $pedido->ruta_id, $pedido->vendedor_id))) {

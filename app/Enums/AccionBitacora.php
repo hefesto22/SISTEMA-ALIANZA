@@ -31,6 +31,9 @@ enum AccionBitacora: string
     case SaleHoy = 'sale_hoy';
     case PasoPedido = 'paso_pedido';
     case LlegoPedido = 'llego_pedido';
+    case Salio = 'salio';
+    case QuitoDeSalida = 'quito_de_salida';
+    case LiquidoSalida = 'liquido_salida';
 
     public function getLabel(): string
     {
@@ -55,6 +58,9 @@ enum AccionBitacora: string
             self::SaleHoy          => 'Escogió que sale hoy',
             self::PasoPedido       => 'Pasó el pedido a otro manifiesto',
             self::LlegoPedido      => 'Le pasó un pedido',
+            self::Salio            => 'Salió en el camión',
+            self::QuitoDeSalida    => 'Lo quitó de la salida',
+            self::LiquidoSalida    => 'Liquidó la salida',
         };
     }
 
@@ -66,7 +72,7 @@ enum AccionBitacora: string
     {
         return match ($this) {
             self::Anulo, self::AnuloFactura, self::PasoOrden                          => 'alerta',
-            self::Liquido                                                             => 'bien',
+            self::Liquido, self::LiquidoSalida                                        => 'bien',
             self::Imprimio, self::Copia, self::NoSalio, self::Orden, self::CopiaOrden => 'imprime',
             default                                                                   => '',
         };

@@ -140,15 +140,25 @@ final class LiquidarCarga
                 $this->reposiciones->pasarAlSiguiente($renglon, $usuario);
             }
 
-            Bitacora::anotar(
-                $carga->manifiesto_id,
-                AccionBitacora::Liquido,
-                ($carga->esDeUnVendedor() ? 'Solo las de '.$carga->nombreDelVendedor().' · ' : '')
-                ."Entregadas {$cuenta['entregadas']} de ".($cuenta['entregadas'] + count($anuladas)).' · debía traer '.lempiras($cuenta['debe_traer']).' · trajo '.lempiras($cuenta['trajo']).' · '.CuentaCarga::texto($cuenta['diferencia'])
-                    .($motivo === null ? '' : ' · '.$motivo->getLabel())
-                    .($carga->nota === null ? '' : ' · '.$carga->nota),
-                $usuario,
-            );
+            $detalle = "Entregadas {$cuenta['entregadas']} de ".($cuenta['entregadas'] + count($anuladas)).' · debía traer '.lempiras($cuenta['debe_traer']).' · trajo '.lempiras($cuenta['trajo']).' · '.CuentaCarga::texto($cuenta['diferencia'])
+                .($motivo === null ? '' : ' · '.$motivo->getLabel())
+                .($carga->nota === null ? '' : ' · '.$carga->nota);
+
+            // Una salida queda en la bitácora de cada manifiesto suyo, y el que ya no tiene nada que liquidar se cierra.
+            if ($carga->esSalida()) {
+                foreach (array_keys(Salidas::manifiestosDe($carga)) as $manifiestoId) {
+                    Bitacora::anotar($manifiestoId, AccionBitacora::LiquidoSalida, $carga->nombre().' · '.$detalle, $usuario);
+                }
+
+                Salidas::cerrarManifiestos($carga, $usuario);
+            } else {
+                Bitacora::anotar(
+                    $carga->manifiesto_id,
+                    AccionBitacora::Liquido,
+                    ($carga->esDeUnVendedor() ? 'Solo las de '.$carga->nombreDelVendedor().' · ' : '').$detalle,
+                    $usuario,
+                );
+            }
 
             return $carga;
         });
@@ -245,7 +255,11 @@ final class LiquidarCarga
                 $this->anular->ejecutar(
                     $factura->pedido,
                     $usuario,
-                    mb_strtoupper($motivo->pideNota() ? (string) $nota : $motivo->getLabel()).' · '.($carga->manifiesto_id === null ? "CARGA {$carga->numero()}" : "MANIFIESTO {$carga->nombre()}"),
+                    mb_strtoupper($motivo->pideNota() ? (string) $nota : $motivo->getLabel()).' · '.match (true) {
+                        $carga->esSalida()             => "SALIDA {$carga->nombre()}",
+                        $carga->manifiesto_id === null => "CARGA {$carga->numero()}",
+                        default                        => "MANIFIESTO {$carga->nombre()}",
+                    },
                 );
 
                 $renglon->forceFill(['motivo_no_entrega' => $motivo, 'nota_no_entrega' => $nota]);
@@ -273,7 +287,7 @@ final class LiquidarCarga
         foreach ($renglones as $renglon) {
             if (($cambios[$renglon->reposicion_id] ?? CuentaCarga::ENTREGADA) !== CuentaCarga::OTRA_CARGA) {
                 $this->reposiciones->entregar($renglon);
-            } elseif ($carga->manifiesto_id === null) {
+            } elseif ($carga->manifiesto_id === null && ! $carga->esSalida()) {
                 $this->reposiciones->noSeEntrego($renglon, $usuario);
             } else {
                 $pasan[] = $renglon;

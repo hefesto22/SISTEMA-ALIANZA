@@ -147,13 +147,21 @@ class Liquidacion extends Page
     {
         $carga = $this->carga();
 
-        return ($carga->manifiesto_id === null ? 'Liquidar carga ' : 'Liquidar manifiesto ').$carga->nombre();
+        return match (true) {
+            $carga->esSalida()             => 'Liquidar salida ',
+            $carga->manifiesto_id === null => 'Liquidar carga ',
+            default                        => 'Liquidar manifiesto ',
+        }.$carga->nombre();
     }
 
     public function getSubheading(): string
     {
         $carga = $this->carga();
         $manifiesto = $carga->manifiesto;
+
+        if ($carga->esSalida()) {
+            return 'Salió '.($carga->created_at ?? $carga->fecha)->format('d/m/Y g:i a').' con '.lempiras($carga->total_carga).' · '.$carga->bodega->nombre;
+        }
 
         if ($manifiesto === null) {
             return 'Salió '.$carga->fecha->format('d/m/Y').' con '.lempiras($carga->total_carga).($carga->repartidor === null ? '' : ' · '.$carga->repartidor->name);
@@ -282,7 +290,7 @@ class Liquidacion extends Page
                         ]),
 
                     Section::make('Órdenes de cambio que iban')
-                        ->description(fn (): string => 'Lo que se le debía a cada cliente por un cambio por cambio. Todas vienen como entregadas: cambie solo las que no se entregaron '.($this->carga()->manifiesto_id === null ? '(regresan a la bodega y vuelven a Por imprimir).' : '(siguen apartadas y pasan al manifiesto de hoy).'))
+                        ->description(fn (): string => 'Lo que se le debía a cada cliente por un cambio por cambio. Todas vienen como entregadas: cambie solo las que no se entregaron '.($this->carga()->manifiesto_id === null && ! $this->carga()->esSalida() ? '(regresan a la bodega y vuelven a Por imprimir).' : '(siguen apartadas y pasan al manifiesto de hoy).'))
                         ->icon(Heroicon::OutlinedArrowsRightLeft)
                         ->compact()
                         ->visible(fn (): bool => $this->carga()->cambios()->where('estado', EntregaFactura::EnRuta->value)->exists())
@@ -766,7 +774,7 @@ class Liquidacion extends Page
         $entregados = $cambios[CuentaCarga::ENTREGADA] ?? 0;
 
         if ($entregados + $sinEntregar > 0) {
-            $siguiente = $this->carga()->manifiesto_id === null ? 'regresa a la bodega' : 'pasa al manifiesto de hoy';
+            $siguiente = $this->carga()->manifiesto_id === null && ! $this->carga()->esSalida() ? 'regresa a la bodega' : 'pasa al manifiesto de hoy';
             $partes[] = ($entregados === 1 ? '1 orden de cambio entregada' : "{$entregados} órdenes de cambio entregadas")
                 .($sinEntregar === 0 ? '.' : ($sinEntregar === 1 ? "; 1 no se entregó: {$siguiente}." : "; {$sinEntregar} no se entregaron: ".str_replace(['regresa', 'pasa'], ['regresan', 'pasan'], $siguiente).'.'));
         }

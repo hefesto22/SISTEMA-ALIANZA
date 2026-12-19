@@ -160,6 +160,15 @@ final class LiquidacionDelManifiesto
      */
     public function sincronizar(Carga $carga, ?User $usuario = null): void
     {
+        // Una salida (facturas de varios manifiestos) se pone al día aparte.
+        if ($carga->esSalida()) {
+            if ($carga->enRuta()) {
+                Salidas::sincronizar($carga, $usuario);
+            }
+
+            return;
+        }
+
         $manifiesto = $carga->manifiesto_id;
 
         if ($manifiesto === null || ! $carga->enRuta()) {
@@ -449,7 +458,8 @@ final class LiquidacionDelManifiesto
 
     /**
      * Sin las que van (o fueron) en una liquidación de vendedor del
-     * manifiesto, salvo la de $menos.
+     * manifiesto, salvo la de $menos, ni las que van (o fueron) en una
+     * salida (Salidas: esas se liquidan en la salida).
      *
      * @param Builder<Factura> $query
      *
@@ -459,9 +469,12 @@ final class LiquidacionDelManifiesto
     {
         return $query->whereNotIn('facturas.id', CargaFactura::query()
             ->join('cargas', 'cargas.id', '=', 'carga_factura.carga_id')
-            ->where('cargas.manifiesto_id', $manifiestoId)
-            ->whereNotNull('cargas.vendedor_id')
-            ->when($menos !== null, fn (Builder $q): Builder => $q->where('cargas.id', '!=', $menos))
+            ->where(fn (Builder $q): Builder => $q
+                ->whereNotNull('cargas.salida')
+                ->orWhere(fn (Builder $deVendedor): Builder => $deVendedor
+                    ->where('cargas.manifiesto_id', $manifiestoId)
+                    ->whereNotNull('cargas.vendedor_id')
+                    ->when($menos !== null, fn (Builder $otra): Builder => $otra->where('cargas.id', '!=', $menos))))
             ->select('carga_factura.factura_id'));
     }
 

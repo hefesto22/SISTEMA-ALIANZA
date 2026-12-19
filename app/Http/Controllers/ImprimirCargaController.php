@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Domain\Cargas\CuentaCarga;
 use App\Domain\Cargas\HojaDeCarga;
 use App\Domain\Reportes\Membrete;
+use App\Domain\Reportes\Sublista;
 use App\Enums\EntregaFactura;
 use App\Models\Carga;
 use App\Models\User;
@@ -22,6 +23,8 @@ use Illuminate\Http\Response;
  * 2026-11-30, pedido del cliente).
  *
  *   ?hoja=carga        lo que lleva, producto por producto (cargas de antes)
+ *   ?hoja=productos    el tabulado: la sublista de productos de lo que va (salidas; con ?filtro=ruta:3)
+ *   ?hoja=facturas     la sublista de facturas de lo que va, por ruta (salidas)
  *   ?hoja=cobro        las facturas, para anotar lo que se cobró en cada una
  *   ?hoja=liquidacion  el cuadre, para firmar (ya liquidada)
  *
@@ -31,6 +34,8 @@ class ImprimirCargaController extends Controller
 {
     public const HOJAS = [
         'carga'       => 'Hoja de carga',
+        'productos'   => 'Tabulado de productos',
+        'facturas'    => 'Sublista de facturas',
         'cobro'       => 'Hoja de cobro',
         'liquidacion' => 'Liquidación',
     ];
@@ -43,10 +48,59 @@ class ImprimirCargaController extends Controller
         $hoja = $request->string('hoja', 'carga')->toString();
         abort_unless(array_key_exists($hoja, self::HOJAS), 404);
         abort_if($hoja === 'liquidacion' && $carga->enRuta(), 404);
+        abort_if(in_array($hoja, ['productos', 'facturas'], true) && ! $carga->esSalida(), 404);
+
+        if (in_array($hoja, ['productos', 'facturas'], true)) {
+            $filtro = $request->string('filtro')->toString();
+
+            return response()->view('reportes.sublista', self::deSalida($carga, $hoja, $usuario, $filtro === '' ? null : $filtro) + [
+                'embebido' => $request->boolean('embebido'),
+            ]);
+        }
 
         return response()->view('reportes.sublista', self::datos($carga, $hoja, $usuario) + [
             'embebido' => $request->boolean('embebido'),
         ]);
+    }
+
+    /**
+     * El tabulado (sublista de productos) o la sublista de facturas de una
+     * salida: lo que va en el camión, con el diseño de las del manifiesto
+     * (de todo, de una ruta o de un vendedor).
+     *
+     * @return array<string, mixed>
+     */
+    private static function deSalida(Carga $salida, string $hoja, User $usuario, ?string $filtro): array
+    {
+        $d = Sublista::deSalida($salida, $filtro);
+        $salio = $salida->created_at ?? $salida->fecha;
+
+        return [
+            'titulo'    => self::HOJAS[$hoja],
+            'membrete'  => Membrete::actual(),
+            'documento' => ['etiqueta' => 'Salida', 'numero' => $salida->nombre()],
+            'usuario'   => $usuario->name,
+            'ficha'     => [
+                ['Salió', mb_ucfirst($salio->translatedFormat('l d/m/Y · g:i a'))],
+                ['Bodega', $d['bodega']],
+                ['Ruta o vendedor', $d['filtroNombre']],
+                ['Facturas', $d['numeros'] ?? '—'],
+            ],
+            'kpis'         => ManifiestoController::kpis($hoja, $d),
+            'parte'        => 'reportes.sublistas.'.$hoja,
+            'd'            => $d,
+            'verificacion' => $hoja === 'facturas' ? [
+                'Todas las facturas de la lista van en el camión',
+                'Los subtotales por ruta cuadran',
+                'Se reportaron diferencias al encargado (si aplica)',
+            ] : [
+                'Se verificaron las cajas contra el tabulado',
+                'Se verificaron las unidades sueltas',
+                'Las bonificaciones van aparte y completas',
+                'Se reportaron faltantes o dañados al encargado (si aplica)',
+            ],
+            'firmas' => ['Entregó la carga · Bodega', 'Recibió la carga · Nombre y firma', 'Fecha'],
+        ];
     }
 
     /**
@@ -65,9 +119,13 @@ class ImprimirCargaController extends Controller
         $comun = [
             'titulo'    => self::HOJAS[$hoja],
             'membrete'  => Membrete::actual(),
-            'documento' => ['etiqueta' => $d['manifiesto'] === null ? 'Carga' : 'Manifiesto', 'numero' => $d['numero']],
-            'usuario'   => $usuario->name,
-            'ficha'     => array_values(array_filter([
+            'documento' => ['etiqueta' => match (true) {
+                $carga->esSalida()        => 'Salida',
+                $d['manifiesto'] === null => 'Carga',
+                default                   => 'Manifiesto',
+            }, 'numero' => $d['numero']],
+            'usuario' => $usuario->name,
+            'ficha'   => array_values(array_filter([
                 [$d['manifiesto'] === null ? 'Fecha' : 'Pedidos del', mb_ucfirst($fecha->translatedFormat('l d/m/Y'))],
                 ['Bodega', $d['bodega']],
                 $d['sale'] === null ? null : ['Salió', $d['sale']],

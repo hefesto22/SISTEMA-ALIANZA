@@ -1,0 +1,271 @@
+{{--
+    Escoger las facturas de una salida: «Nueva salida» y «Cambiar facturas» de
+    Pedidos → Impreso (App\Filament\Resources\Pedidos\Pages\Concerns\ConSalidas;
+    App\Domain\Cargas\Salidas). Las facturas impresas que pueden salir, por
+    manifiesto; dentro de cada uno, por ruta, por vendedor o una por una. Se
+    marca todo un manifiesto, una ruta o un vendedor de un solo, o factura por
+    factura, y se pueden mezclar manifiestos. A la derecha, lo que lleva la
+    salida. Marcar no va al servidor: se manda al guardar.
+    Datos: $filas (Salidas::filas: id, numero, cliente, ruta, vendedor,
+    vendedorNombre, total, credito, manifiestoId, manifiesto, dia, marcada) y
+    $clave (para volver a armarla si cambia la bodega). El estado es la lista
+    de ids marcados.
+--}}
+@php
+    /** @var list<array<string, mixed>> $filas */
+    $filas ??= [];
+    $clave ??= 'salida';
+@endphp
+
+<style>
+    .es { --es-tenue: var(--gray-500); --es-borde: var(--gray-200); --es-fondo: #fff; --es-suave: var(--gray-50); --es-marcada: color-mix(in oklab, var(--primary-500) 8%, transparent); display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 1rem; min-height: 26rem; }
+    .dark .es { --es-tenue: var(--gray-400); --es-borde: rgb(255 255 255 / 0.1); --es-fondo: var(--gray-900); --es-suave: rgb(255 255 255 / 0.03); --es-marcada: color-mix(in oklab, var(--primary-400) 12%, transparent); }
+    .es-izq { min-width: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+    .es-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+    .es-etq { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; color: var(--es-tenue); text-transform: uppercase; }
+    .es-modos { display: inline-flex; gap: 2px; padding: 3px; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-suave); }
+    .es-modo { height: 2rem; padding: 0 0.8rem; border-radius: 0.45rem; font-size: 0.82rem; font-weight: 700; color: var(--es-tenue); }
+    .es-modo.activo { background: var(--es-fondo); color: inherit; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+    .es-buscar { flex: 1; min-width: 12rem; height: 2.35rem; padding: 0 0.75rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.875rem; }
+    .es-boton { height: 2.15rem; padding: 0 0.75rem; border-radius: 0.55rem; border: 1px solid var(--es-borde); font-size: 0.82rem; font-weight: 600; }
+    .es-lista { display: flex; flex-direction: column; gap: 0.65rem; max-height: 60vh; overflow: auto; padding-inline-end: 0.15rem; }
+    .es-man { border: 1px solid var(--es-borde); border-radius: 0.75rem; overflow: hidden; background: var(--es-fondo); }
+    .es-man-cab { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0.9rem; background: var(--es-suave); }
+    .es-man-cod { font-family: ui-monospace, Menlo, monospace; font-weight: 700; }
+    .es-man-dia { font-size: 0.8rem; color: var(--es-tenue); }
+    .es-man-res { margin-inline-start: auto; font-size: 0.8rem; color: var(--es-tenue); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .es-abrir { width: 1.9rem; height: 1.9rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 0.4rem; color: var(--es-tenue); }
+    .es-abrir svg { width: 1.1rem; height: 1.1rem; transition: transform 0.15s; }
+    .es-grupo { display: flex; align-items: center; gap: 0.65rem; padding: 0.45rem 0.9rem 0.45rem 1.6rem; border-top: 1px solid var(--es-borde); font-size: 0.82rem; }
+    .es-grupo b { font-weight: 700; }
+    .es-grupo span { color: var(--es-tenue); }
+    .es-fila { display: grid; grid-template-columns: 1.4rem 5.5rem minmax(0, 1fr) 4.5rem minmax(0, 9rem) 6.5rem; align-items: center; gap: 0.6rem; padding: 0.45rem 0.9rem 0.45rem 2.2rem; border-top: 1px solid var(--es-borde); font-size: 0.84rem; cursor: pointer; }
+    .es-fila.marcada { background: var(--es-marcada); }
+    .es-num { font-family: ui-monospace, Menlo, monospace; color: var(--es-tenue); }
+    .es-cli { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .es-cli small { margin-inline-start: 0.35rem; padding: 0 0.35rem; border-radius: 0.3rem; font-size: 0.68rem; font-weight: 700; color: var(--warning-700); background: color-mix(in oklab, var(--warning-500) 15%, transparent); }
+    .es-ten { color: var(--es-tenue); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .es-tot { text-align: end; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .es-check { width: 1.05rem; height: 1.05rem; border-radius: 0.3rem; cursor: pointer; }
+    .es-vacio { padding: 2rem 1rem; text-align: center; color: var(--es-tenue); border: 1px dashed var(--es-borde); border-radius: 0.75rem; }
+    .es-der { display: flex; flex-direction: column; gap: 1rem; padding: 1rem; border-radius: 0.75rem; border: 1px solid var(--es-borde); background: var(--es-suave); align-self: start; position: sticky; top: 0; }
+    .es-der h4 { margin: 0; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; color: var(--es-tenue); text-transform: uppercase; }
+    .es-cuantas { font-size: 2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .es-cuantas small { font-size: 0.9rem; font-weight: 600; color: var(--es-tenue); }
+    .es-total { font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .es-renglon { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.82rem; }
+    .es-renglon span:first-child { font-family: ui-monospace, Menlo, monospace; }
+    .es-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .es-chip { padding: 0.1rem 0.5rem; border-radius: 0.4rem; border: 1px solid var(--es-borde); font-size: 0.76rem; font-weight: 600; }
+    .es-nota { font-size: 0.78rem; color: var(--es-tenue); line-height: 1.45; }
+    @media (max-width: 900px) { .es { grid-template-columns: 1fr; } .es-fila { grid-template-columns: 1.4rem 4.5rem minmax(0, 1fr) 6rem; } .es-fila .es-ocultable { display: none; } }
+</style>
+
+<div
+    class="es"
+    wire:key="escoger-salida-{{ $clave }}"
+    x-data="{
+        estado: $wire.$entangle(@js($getStatePath())),
+        filas: @js($filas),
+        modo: 'ruta',
+        buscar: '',
+        cerrados: {},
+        init() {
+            if (! Array.isArray(this.estado)) {
+                this.estado = [];
+            }
+
+            this.estado = this.estado.map((id) => Number(id));
+        },
+        norm(texto) {
+            return (texto ?? '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        },
+        visibles() {
+            const q = this.norm(this.buscar).trim();
+
+            if (q === '') {
+                return this.filas;
+            }
+
+            return this.filas.filter((f) => this.norm(f.numero + ' ' + f.cliente + ' ' + f.ruta + ' ' + f.vendedor + ' ' + f.vendedorNombre + ' ' + f.manifiesto).includes(q));
+        },
+        manifiestos() {
+            const lista = [];
+            const por = {};
+
+            for (const f of this.visibles()) {
+                if (! por[f.manifiestoId]) {
+                    por[f.manifiestoId] = { id: f.manifiestoId, codigo: f.manifiesto, dia: f.dia, filas: [] };
+                    lista.push(por[f.manifiestoId]);
+                }
+
+                por[f.manifiestoId].filas.push(f);
+            }
+
+            return lista;
+        },
+        grupos(m) {
+            if (this.modo === 'uno') {
+                return [{ clave: m.id + '-todas', titulo: '', filas: m.filas }];
+            }
+
+            const lista = [];
+            const por = {};
+
+            for (const f of m.filas) {
+                const clave = this.modo === 'ruta' ? f.ruta : f.vendedor;
+
+                if (! por[clave]) {
+                    por[clave] = { clave: m.id + '-' + clave, titulo: this.modo === 'ruta' ? 'Ruta ' + f.ruta : f.vendedor + ' · ' + f.vendedorNombre, filas: [] };
+                    lista.push(por[clave]);
+                }
+
+                por[clave].filas.push(f);
+            }
+
+            return lista.sort((a, b) => a.titulo.localeCompare(b.titulo, 'es', { numeric: true }));
+        },
+        va(f) {
+            return this.estado.includes(f.id);
+        },
+        cuantasDe(filas) {
+            return filas.filter((f) => this.va(f)).length;
+        },
+        estadoDe(filas) {
+            const n = this.cuantasDe(filas);
+
+            return n === 0 ? 'nada' : (n === filas.length ? 'todo' : 'parte');
+        },
+        poner(filas, si) {
+            const ids = filas.map((f) => f.id);
+
+            this.estado = si ? [...new Set([...this.estado, ...ids])] : this.estado.filter((id) => ! ids.includes(id));
+        },
+        alternar(filas) {
+            this.poner(filas, this.estadoDe(filas) !== 'todo');
+        },
+        marcadas() {
+            return this.filas.filter((f) => this.va(f));
+        },
+        suma(filas) {
+            return filas.reduce((t, f) => t + Number(f.total), 0);
+        },
+        dinero(n) {
+            return 'L. ' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        },
+        facturas(n) {
+            return n === 1 ? '1 factura' : n + ' facturas';
+        },
+        deManifiestos() {
+            const lista = [];
+            const por = {};
+
+            for (const f of this.marcadas()) {
+                if (! por[f.manifiesto]) {
+                    por[f.manifiesto] = { codigo: f.manifiesto, n: 0 };
+                    lista.push(por[f.manifiesto]);
+                }
+
+                por[f.manifiesto].n++;
+            }
+
+            return lista;
+        },
+        chips() {
+            const rutas = [...new Set(this.marcadas().map((f) => 'Ruta ' + f.ruta))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+            const vendedores = [...new Set(this.marcadas().map((f) => f.vendedor))].sort();
+
+            return [...rutas, ...vendedores];
+        },
+        aCredito() {
+            return this.marcadas().filter((f) => f.credito).length;
+        },
+    }"
+>
+    <div class="es-izq">
+        <div class="es-barra">
+            <span class="es-etq">Escoger por</span>
+            <div class="es-modos" role="group" aria-label="Escoger por">
+                <button type="button" class="es-modo" x-on:click="modo = 'ruta'" x-bind:class="{ 'activo': modo === 'ruta' }" x-bind:aria-pressed="modo === 'ruta' ? 'true' : 'false'">Ruta</button>
+                <button type="button" class="es-modo" x-on:click="modo = 'vendedor'" x-bind:class="{ 'activo': modo === 'vendedor' }" x-bind:aria-pressed="modo === 'vendedor' ? 'true' : 'false'">Vendedor</button>
+                <button type="button" class="es-modo" x-on:click="modo = 'uno'" x-bind:class="{ 'activo': modo === 'uno' }" x-bind:aria-pressed="modo === 'uno' ? 'true' : 'false'">Una por una</button>
+            </div>
+            <input type="search" class="es-buscar" x-model.debounce.200ms="buscar" placeholder="Buscar cliente, número, ruta o vendedor" aria-label="Buscar factura">
+            <button type="button" class="es-boton" x-on:click="poner(visibles(), true)">Marcar todo</button>
+            <button type="button" class="es-boton" x-on:click="poner(visibles(), false)">Quitar todo</button>
+        </div>
+
+        @if ($filas === [])
+            <div class="es-vacio">No hay facturas impresas por salir en esta bodega: las que faltan de liquidar ya van en una salida.</div>
+        @else
+            <div class="es-vacio" x-show="manifiestos().length === 0" x-cloak>Ninguna factura coincide con la búsqueda.</div>
+
+            <div class="es-lista">
+                <template x-for="m in manifiestos()" x-bind:key="m.id">
+                    <div class="es-man">
+                        <div class="es-man-cab">
+                            <input type="checkbox" class="es-check" x-bind:checked="estadoDe(m.filas) === 'todo'" x-effect="$el.indeterminate = estadoDe(m.filas) === 'parte'" x-on:change="alternar(m.filas)" x-bind:aria-label="'Todo el ' + m.codigo">
+                            <span class="es-man-cod" x-text="m.codigo"></span>
+                            <span class="es-man-dia" x-text="m.dia"></span>
+                            <span class="es-man-res" x-text="cuantasDe(m.filas) + ' de ' + facturas(m.filas.length) + ' · ' + dinero(suma(m.filas))"></span>
+                            <button type="button" class="es-abrir" x-on:click="cerrados[m.id] = ! cerrados[m.id]" x-bind:aria-expanded="cerrados[m.id] ? 'false' : 'true'" x-bind:aria-label="'Abrir o cerrar ' + m.codigo">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" x-bind:style="cerrados[m.id] ? 'transform: rotate(-90deg)' : ''"><path d="m6 9 6 6 6-6"/></svg>
+                            </button>
+                        </div>
+
+                        <div x-show="! cerrados[m.id]">
+                            <template x-for="g in grupos(m)" x-bind:key="g.clave">
+                                <div>
+                                    <div class="es-grupo" x-show="g.titulo !== ''">
+                                        <input type="checkbox" class="es-check" x-bind:checked="estadoDe(g.filas) === 'todo'" x-effect="$el.indeterminate = estadoDe(g.filas) === 'parte'" x-on:change="alternar(g.filas)" x-bind:aria-label="'Todo ' + g.titulo">
+                                        <b x-text="g.titulo"></b>
+                                        <span x-text="cuantasDe(g.filas) + ' de ' + facturas(g.filas.length) + ' · ' + dinero(suma(g.filas))"></span>
+                                    </div>
+
+                                    <template x-for="f in g.filas" x-bind:key="f.id">
+                                        <label class="es-fila" x-bind:class="{ 'marcada': va(f) }">
+                                            <input type="checkbox" class="es-check" x-bind:checked="va(f)" x-on:change="alternar([f])" x-bind:aria-label="'Factura ' + f.numero">
+                                            <span class="es-num" x-text="f.numero"></span>
+                                            <span class="es-cli"><span x-text="f.cliente"></span><small x-show="f.credito">Crédito</small></span>
+                                            <span class="es-ten es-ocultable" x-text="f.ruta"></span>
+                                            <span class="es-ten es-ocultable" x-text="f.vendedor + ' · ' + f.vendedorNombre"></span>
+                                            <span class="es-tot" x-text="dinero(f.total)"></span>
+                                        </label>
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        @endif
+    </div>
+
+    <aside class="es-der" aria-label="Lo que lleva la salida">
+        <div>
+            <h4>Esta salida</h4>
+            <div class="es-cuantas"><span x-text="marcadas().length"></span> <small x-text="marcadas().length === 1 ? 'factura' : 'facturas'"></small></div>
+            <div class="es-total" x-text="dinero(suma(marcadas()))"></div>
+            <div class="es-nota" x-show="aCredito() > 0" x-text="aCredito() === 1 ? '1 a crédito (no se cobra)' : aCredito() + ' a crédito (no se cobran)'"></div>
+        </div>
+
+        <div style="display: grid; gap: 0.4rem">
+            <h4>De qué manifiestos</h4>
+            <template x-for="d in deManifiestos()" x-bind:key="d.codigo">
+                <div class="es-renglon"><span x-text="d.codigo"></span><span x-text="facturas(d.n)"></span></div>
+            </template>
+            <span class="es-nota" x-show="marcadas().length === 0">Todavía no marca ninguna factura.</span>
+        </div>
+
+        <div style="display: grid; gap: 0.4rem" x-show="chips().length > 0">
+            <h4>Rutas y vendedores</h4>
+            <div class="es-chips">
+                <template x-for="c in chips()" x-bind:key="c">
+                    <span class="es-chip" x-text="c"></span>
+                </template>
+            </div>
+        </div>
+
+        <p class="es-nota" style="margin: 0">El tabulado, la sublista de facturas y la hoja de cobro salen solo de lo que va en esta salida («Hojas»). Cuando regrese el camión, se liquida con un solo cuadre.</p>
+    </aside>
+</div>

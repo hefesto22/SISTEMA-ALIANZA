@@ -17,6 +17,11 @@
     $cuantas = fn (int $cuantas): string => number_format($cuantas).' '.($dePedidos ? 'pedido' : 'factura').($cuantas === 1 ? '' : 's');
 @endphp
 
+@php
+    // Una salida (SAL-COP-0003) lleva facturas de varios manifiestos.
+    $enEste = str_starts_with((string) $d['manifiesto'], 'SAL-') ? 'en esta salida' : 'en este manifiesto';
+@endphp
+
 <section class="seccion">
     <h2>
         {{ $dePedidos ? 'Pedidos' : 'Facturas' }}
@@ -28,7 +33,7 @@
     </h2>
 
     @if ($rutas === [])
-        <div class="vacio">{{ $dePedidos ? 'No hay pedidos '.\App\Domain\Reportes\Sublista::estado($d['estado']) : 'No hay facturas vigentes' }} para el camión {{ $d['filtro'] === null ? 'en este manifiesto' : 'de '.$d['filtroNombre'].' en este manifiesto' }}.</div>
+        <div class="vacio">{{ $dePedidos ? 'No hay pedidos '.\App\Domain\Reportes\Sublista::estado($d['estado']) : 'No hay facturas vigentes' }} para el camión {{ $d['filtro'] === null ? $enEste : 'de '.$d['filtroNombre'].' '.$enEste }}.</div>
     @else
         <div class="sl-ancha">
             <table class="sl">

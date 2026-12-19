@@ -21,6 +21,7 @@ use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\ReimprimirAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
+use App\Filament\Resources\Pedidos\Pages\Concerns\ConSalidas;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
 use App\Filament\Support\HojasDelManifiesto;
@@ -82,11 +83,17 @@ use Livewire\Attributes\Url;
  * vendedor) y pasa al manifiesto que sale hoy, para liquidarlo junto
  * (App\Domain\Pedidos\SalenHoy).
  *
+ * En Impreso, las salidas (2026-12-19, ConSalidas): «Nueva salida» escoge
+ * las facturas impresas que van en el camión (de uno o varios manifiestos)
+ * y cada salida en ruta trae Hojas, Cambiar facturas y Liquidar.
+ *
  * "Uno por uno" vuelve a las tarjetas de cada pedido (?vista=lista); en
  * Impreso y en Liquidado trae arriba Reimprimir, con las que se ven.
  */
 class ListPedidos extends ListRecords
 {
+    use ConSalidas;
+
     /** Pestañas que se ven por manifiesto. */
     private const POR_MANIFIESTO = [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value, EstadoPedido::Impreso->value, self::LIQUIDADO];
 
@@ -216,6 +223,8 @@ class ListPedidos extends ListRecords
                 ->color('gray')
                 ->url(fn (): string => PedidoResource::getUrl('bonificacion-extra'))
                 ->visible(fn (): bool => CreateBonificacionExtra::canAccess()),
+            // En Impreso: escoger las facturas que van en el camión (ConSalidas).
+            $this->nuevaSalidaAccion(),
             // En el celular, junto a otro botón, solo el + (filament/pedidos/estilos-movil).
             CreateAction::make()
                 ->label('Nueva preventa')
@@ -234,6 +243,10 @@ class ListPedidos extends ListRecords
                 View::make('filament.pedidos.ordenes-de-cambio')
                     ->viewData(fn (): array => $this->ordenesDeCambio())
                     ->visible(fn (): bool => $this->ordenesDeCambio()['ordenes'] !== []),
+                // En Impreso: las salidas que van en ruta (ConSalidas).
+                View::make('filament.pedidos.salidas')
+                    ->viewData(fn (): array => $this->datosDeSalidas())
+                    ->visible(fn (): bool => $this->datosDeSalidas()['salidas'] !== []),
                 // En "Uno por uno" el cambio de vista va en la barra de la lista (filament/pedidos/barra-lista).
                 View::make('filament.pedidos.por-dia')
                     ->viewData(fn (): array => $this->datosPorManifiesto())

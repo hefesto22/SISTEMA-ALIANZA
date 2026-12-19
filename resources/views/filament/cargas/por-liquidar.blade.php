@@ -124,7 +124,11 @@
         <div class="pl-datos">
             <div class="pl-dato">
                 @svg('heroicon-o-truck')
-                @if ($d['manifiesto'] !== null)
+                @if ($d['carga']->esSalida())
+                    <span>Salida</span>
+                    <b>{{ $d['numero'] }}</b>
+                    <small>salió {{ ($d['carga']->created_at ?? $d['carga']->fecha)->format('d/m/Y g:i a') }}</small>
+                @elseif ($d['manifiesto'] !== null)
                     <span>Manifiesto</span>
                     <b>{{ $d['manifiesto'] }}</b>
                     <small>pedidos del {{ mb_strtolower($d['fecha']) }}</small>
@@ -163,7 +167,7 @@
                     @svg('heroicon-o-arrow-path')
                     <span>Órdenes de cambio</span>
                     <b>{{ number_format(count($cambios)) }}</b>
-                    <small>van con {{ $d['manifiesto'] !== null ? 'este manifiesto' : 'esta carga' }}</small>
+                    <small>van con {{ $d['carga']->esSalida() ? 'esta salida' : ($d['manifiesto'] !== null ? 'este manifiesto' : 'esta carga') }}</small>
                 </div>
             @endif
         </div>
@@ -172,7 +176,10 @@
     <div class="pl-guia">
         @svg('heroicon-o-information-circle')
         <div>
-            @if ($d['manifiesto'] !== null)
+            @if ($d['carga']->esSalida())
+                Lo que se subió al camión se revisa con las <b>hojas de la salida</b> (tabulado y sublista de facturas), en el botón «Hojas» de arriba.
+                Aquí van las facturas para registrar devoluciones; lo que se entregó y el dinero se anotan en <b>{{ $boton }}</b>.
+            @elseif ($d['manifiesto'] !== null)
                 Lo que se subió al camión se revisa con las <b>hojas del manifiesto</b> (sublista de productos y sublista de facturas), en el botón «Hojas del manifiesto» de arriba.
                 Aquí van las facturas para registrar devoluciones; lo que se entregó y el dinero se anotan en <b>{{ $boton }}</b>.
             @else

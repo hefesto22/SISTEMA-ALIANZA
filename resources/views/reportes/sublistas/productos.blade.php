@@ -28,7 +28,10 @@
     $en = $dePedidos
         ? ($cuantos === 1 ? 'el pedido' : 'los '.number_format($cuantos).' pedidos').' '.\App\Domain\Reportes\Sublista::estado($d['estado'], $cuantos)
         : ($cuantos === 1 ? 'la factura' : 'las '.number_format($cuantos).' facturas');
-    $vacio = ($dePedidos ? 'No hay pedidos '.\App\Domain\Reportes\Sublista::estado($d['estado']) : 'No hay facturas vigentes').' para el camión '.($d['filtro'] === null ? 'en este manifiesto' : 'de '.$d['filtroNombre'].' en este manifiesto').'.';
+    // Una salida (SAL-COP-0003) lleva facturas de varios manifiestos.
+    $deLa = str_starts_with((string) $d['manifiesto'], 'SAL-') ? 'de la salida' : 'del manifiesto';
+    $enEste = str_starts_with((string) $d['manifiesto'], 'SAL-') ? 'en esta salida' : 'en este manifiesto';
+    $vacio = ($dePedidos ? 'No hay pedidos '.\App\Domain\Reportes\Sublista::estado($d['estado']) : 'No hay facturas vigentes').' para el camión '.($d['filtro'] === null ? $enEste : 'de '.$d['filtroNombre'].' '.$enEste).'.';
     // Una sola caja (CJ) va sin sigla; un fardo, un saco o dos cajas distintas, con ella.
     $cajas = function (array $fila): string {
         if (count($fila['cajas']) === 1 && str_starts_with($fila['cajas'][0]['sigla'], 'CJ')) {
@@ -42,7 +45,7 @@
 <section class="seccion">
     <h2>
         Productos
-        <small>Lo que se {{ $dePedidos ? 'va a cobrar' : 'cobra' }} en {{ $en }} del manifiesto{{ $regalos === [] ? '' : '; las bonificaciones van aparte, abajo' }}</small>
+        <small>Lo que se {{ $dePedidos ? 'va a cobrar' : 'cobra' }} en {{ $en }} {{ $deLa }}{{ $regalos === [] ? '' : '; las bonificaciones van aparte, abajo' }}</small>
     </h2>
 
     @if ($productos === [])

@@ -294,7 +294,7 @@ class ManifiestoController extends Controller
      *
      * @return list<array{etiqueta: string, valor: string, nota?: string, tono?: string|null}>
      */
-    private static function kpis(string $hoja, array $d): array
+    public static function kpis(string $hoja, array $d): array
     {
         $estado = $d['estado'];
         $total = ['etiqueta' => 'Total general', 'valor' => 'L '.number_format($d['total'], 2), 'nota' => 'con ISV, sin bonificaciones', 'tono' => 'total'];
