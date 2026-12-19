@@ -116,8 +116,8 @@ class PedidoForm
                                     actual: $record instanceof Pedido ? $record->cliente_id : null,
                                 ),
                             )
-                            // La lista va en dos renglones (nombre; código, municipio y dueño): con HTML,
-                            // todo lo del cliente va escapado.
+                            // La lista va en renglones (nombre; código, municipio y dueño; la referencia
+                            // de dónde queda): con HTML, todo lo del cliente va escapado.
                             ->allowHtml()
                             ->getOptionLabelFromRecordUsing(fn (Cliente $record): string => e($record->etiqueta()))
                             ->searchable(['nombre', 'codigo', 'rtn', 'identidad', 'propietario'])
@@ -517,7 +517,8 @@ class PedidoForm
         return Busqueda::en($query, ['clientes.nombre', 'clientes.propietario', 'clientes.codigo', 'clientes.rtn', 'clientes.identidad'], $search)
             ->orderBy('nombre')
             ->limit(25)
-            ->get(['clientes.id', 'clientes.codigo', 'clientes.nombre', 'clientes.propietario', 'clientes.rtn', 'clientes.identidad', 'clientes.municipio_id'])
+            ->with('municipio:id,nombre')
+            ->get(['clientes.id', 'clientes.codigo', 'clientes.nombre', 'clientes.propietario', 'clientes.rtn', 'clientes.identidad', 'clientes.municipio_id', 'clientes.direccion'])
             ->mapWithKeys(fn (Cliente $cliente): array => [$cliente->id => self::opcionCliente($cliente)])
             ->all();
     }
@@ -525,9 +526,11 @@ class PedidoForm
     /**
      * Un cliente en la lista del buscador: el nombre del negocio arriba y,
      * abajo y más chico, el código, el municipio y el nombre del cliente (y
-     * si le faltan el RTN o el DNI). Todo escapado: va como HTML.
+     * si le faltan el RTN o el DNI) y, si la tiene, la referencia de dónde
+     * queda (2026-12-19, pedido del cliente: "que aparezca la referencia,
+     * porque quieren saber de dónde es"). Todo escapado: va como HTML.
      */
-    private static function opcionCliente(Cliente $cliente): string
+    public static function opcionCliente(Cliente $cliente): string
     {
         $detalle = collect([$cliente->codigo, $cliente->municipio?->nombre, $cliente->propietario])
             ->filter(fn (?string $parte): bool => filled($parte))
@@ -538,8 +541,13 @@ class PedidoForm
             $detalle .= ' · <span style="color: var(--warning-600)">sin RTN ni DNI</span>';
         }
 
+        $referencia = filled($cliente->direccion)
+            ? '<span style="display: block; font-size: 0.75rem; line-height: 1.35; color: var(--gray-500)">Referencia: '.e((string) $cliente->direccion).'</span>'
+            : '';
+
         return '<span style="display: block; font-weight: 600; line-height: 1.3">'.e($cliente->nombre).'</span>'
-            .'<span style="display: block; margin-top: 0.1rem; font-size: 0.75rem; line-height: 1.35; color: var(--gray-500)">'.$detalle.'</span>';
+            .'<span style="display: block; margin-top: 0.1rem; font-size: 0.75rem; line-height: 1.35; color: var(--gray-500)">'.$detalle.'</span>'
+            .$referencia;
     }
 
     /**

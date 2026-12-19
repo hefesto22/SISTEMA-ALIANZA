@@ -359,3 +359,14 @@ test('no se vende en una presentación desactivada o sin precio: no sale en el b
 
     expect(Pedido::query()->count())->toBe(0);
 });
+
+test('en el buscador de clientes cada uno trae la referencia de dónde queda, si la tiene', function (): void {
+    $conReferencia = Cliente::factory()->create(['nombre' => 'PULPERIA LA FLOR', 'direccion' => 'Bo San Martin, frente a Hotel <Escalon>']);
+    $sinReferencia = Cliente::factory()->create(['nombre' => 'PULPERIA LAS FLORES', 'direccion' => null]);
+
+    expect(PedidoForm::opcionCliente($conReferencia))->toContain('PULPERIA LA FLOR')
+        ->and(PedidoForm::opcionCliente($conReferencia))->toContain($conReferencia->codigo)
+        // Escapada: va como HTML.
+        ->and(PedidoForm::opcionCliente($conReferencia))->toContain('Referencia: BO SAN MARTIN, FRENTE A HOTEL &lt;ESCALON&gt;')
+        ->and(PedidoForm::opcionCliente($sinReferencia))->not->toContain('Referencia');
+});
