@@ -30,7 +30,7 @@
     .es-modos { display: inline-flex; gap: 2px; padding: 3px; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-suave); }
     .es-modo { height: 2rem; padding: 0 0.8rem; border-radius: 0.45rem; font-size: 0.82rem; font-weight: 700; color: var(--es-tenue); }
     .es-modo.activo { background: var(--es-fondo); color: inherit; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
-    .es-buscar { flex: 1; min-width: 8rem; height: 2.35rem; padding: 0 0.75rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.875rem; }
+    .es-buscar { flex: 1; min-width: 7rem; height: 2.35rem; padding: 0 0.75rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.875rem; }
     .es-boton { height: 2.15rem; padding: 0 0.75rem; border-radius: 0.55rem; border: 1px solid var(--es-borde); font-size: 0.82rem; font-weight: 600; }
     .es-lista { display: flex; flex-direction: column; gap: 0.65rem; max-height: 60vh; overflow: auto; padding-inline-end: 0.15rem; }
     .es-man { flex-shrink: 0; border: 1px solid var(--es-borde); border-radius: 0.75rem; overflow: hidden; background: var(--es-fondo); }
@@ -77,10 +77,20 @@
     .es-renglon span:first-child { font-family: ui-monospace, Menlo, monospace; }
     .es-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
     .es-chip { padding: 0.1rem 0.5rem; border-radius: 0.4rem; border: 1px solid var(--es-borde); font-size: 0.76rem; font-weight: 600; }
-    .es-ver { width: 100%; height: 2.45rem; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.84rem; font-weight: 700; }
-    .es-ver.principal { border-color: var(--primary-500); color: var(--primary-600); }
-    .dark .es-ver.principal { color: var(--primary-400); }
+    .es-ver { width: 100%; display: flex; align-items: center; gap: 0.7rem; padding: 0.65rem 0.75rem; border-radius: 0.65rem; border: 1px solid var(--es-borde); background: var(--es-fondo); text-align: start; transition: border-color 0.15s, background 0.15s; }
+    .es-ver:not(:disabled):hover { border-color: color-mix(in oklab, var(--primary-500) 60%, var(--es-borde)); }
+    .es-ver.activa { border-color: var(--primary-500); background: color-mix(in oklab, var(--primary-500) 10%, var(--es-fondo)); }
     .es-ver:disabled { opacity: 0.45; cursor: not-allowed; }
+    .es-ver-icono { width: 2rem; height: 2rem; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 0.5rem; color: var(--primary-600); background: color-mix(in oklab, var(--primary-500) 12%, transparent); }
+    .dark .es-ver-icono { color: var(--primary-400); }
+    .es-ver-icono svg { width: 1.1rem; height: 1.1rem; }
+    .es-ver-texto { min-width: 0; display: grid; gap: 0.05rem; line-height: 1.25; }
+    .es-ver-texto b { font-size: 0.84rem; font-weight: 700; }
+    .es-ver-texto small { font-size: 0.74rem; color: var(--es-tenue); }
+    .es-volver { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.82rem; font-weight: 600; color: var(--primary-600); }
+    .dark .es-volver { color: var(--primary-400); }
+    .es-previa-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.6rem; }
+    .es-previa-cab b { font-size: 0.95rem; }
     .es-nota { font-size: 0.78rem; color: var(--es-tenue); line-height: 1.45; }
     @media (max-width: 900px) { .es { grid-template-columns: 1fr; } .es-fila { grid-template-columns: 1.4rem 4.5rem minmax(0, 1fr) 6rem; } .es-fila .es-ocultable { display: none; } }
 </style>
@@ -134,7 +144,7 @@
         },
         resumenFiltro() {
             if (! this.filtrando()) {
-                return 'Todas las rutas y vendedores';
+                return 'Rutas y vendedores';
             }
 
             const partes = [...this.rutas.map((r) => 'Ruta ' + r), ...this.vendedores];
@@ -245,7 +255,6 @@
 >
     <div class="es-izq">
         <div class="es-barra">
-            <span class="es-etq">Escoger por</span>
             <div class="es-modos" role="group" aria-label="Escoger por">
                 <button type="button" class="es-modo" x-on:click="modo = 'ruta'" x-bind:class="{ 'activo': modo === 'ruta' }" x-bind:aria-pressed="modo === 'ruta' ? 'true' : 'false'">Ruta</button>
                 <button type="button" class="es-modo" x-on:click="modo = 'vendedor'" x-bind:class="{ 'activo': modo === 'vendedor' }" x-bind:aria-pressed="modo === 'vendedor' ? 'true' : 'false'">Vendedor</button>
@@ -274,18 +283,13 @@
             <button type="button" class="es-boton" x-on:click="poner(visibles(), false)">Quitar todo</button>
         </div>
 
-        <div class="es-barra">
-            <span class="es-etq">Ver</span>
-            <div class="es-vistas" role="group" aria-label="Qué ver">
-                <button type="button" class="es-modo" x-on:click="verVista('facturas')" x-bind:class="{ 'activo': vista === 'facturas' }" x-bind:aria-pressed="vista === 'facturas' ? 'true' : 'false'">Facturas</button>
-                <button type="button" class="es-modo" x-on:click="verVista('tabulado')" x-bind:class="{ 'activo': vista === 'tabulado' }" x-bind:aria-pressed="vista === 'tabulado' ? 'true' : 'false'">Tabulado de lo marcado</button>
-                <button type="button" class="es-modo" x-on:click="verVista('sublista')" x-bind:class="{ 'activo': vista === 'sublista' }" x-bind:aria-pressed="vista === 'sublista' ? 'true' : 'false'">Sublista de facturas</button>
-            </div>
-        </div>
-
         <template x-if="vista !== 'facturas'">
             <div>
-                <div class="es-vacio" x-show="estado.length === 0">Marque las facturas que van para ver aquí el tabulado.</div>
+                <div class="es-previa-cab">
+                    <b x-text="(vista === 'tabulado' ? 'Tabulado de productos' : 'Sublista de facturas') + ' · ' + facturas(estado.length) + ' marcadas'"></b>
+                    <button type="button" class="es-volver" x-on:click="verVista('facturas')">{{ svg('heroicon-m-arrow-uturn-left', 'es-flecha') }} Volver a escoger facturas</button>
+                </div>
+                <div class="es-vacio" x-show="estado.length === 0">Marque las facturas que van para ver aquí lo que saldría.</div>
                 <div class="es-previa" x-show="estado.length > 0">
                     <div class="es-previa-cargando" x-show="cargando">Preparando la hoja…</div>
                     <iframe title="Vista previa de la salida" x-bind:src="urlPrevia()" x-on:load="cargando = false"></iframe>
@@ -366,12 +370,18 @@
             </div>
         </div>
 
-        <div style="display: grid; gap: 0.45rem">
-            <h4>Antes de crearla</h4>
-            <button type="button" class="es-ver principal" x-show="vista !== 'tabulado'" x-on:click="verVista('tabulado')" x-bind:disabled="estado.length === 0">{{ svg('heroicon-o-document-text', 'es-flecha') }} Previsualizar tabulado de productos</button>
-            <button type="button" class="es-ver" x-show="vista !== 'sublista'" x-on:click="verVista('sublista')" x-bind:disabled="estado.length === 0">{{ svg('heroicon-o-list-bullet', 'es-flecha') }} Previsualizar sublista de facturas</button>
-            <button type="button" class="es-ver" x-show="vista !== 'facturas'" x-on:click="verVista('facturas')">{{ svg('heroicon-o-arrow-uturn-left', 'es-flecha') }} Volver a escoger facturas</button>
-            <span class="es-nota" x-show="estado.length === 0">Marque facturas para ver lo que saldría.</span>
+        <div style="display: grid; gap: 0.5rem">
+            <h4>Previsualizar</h4>
+            <button type="button" class="es-ver" x-bind:class="{ 'activa': vista === 'tabulado' }" x-on:click="verVista('tabulado')" x-bind:disabled="estado.length === 0">
+                <span class="es-ver-icono">{{ svg('heroicon-o-cube') }}</span>
+                <span class="es-ver-texto"><b>Tabulado de productos</b><small>Lo que llevaría el camión</small></span>
+            </button>
+            <button type="button" class="es-ver" x-bind:class="{ 'activa': vista === 'sublista' }" x-on:click="verVista('sublista')" x-bind:disabled="estado.length === 0">
+                <span class="es-ver-icono">{{ svg('heroicon-o-document-text') }}</span>
+                <span class="es-ver-texto"><b>Sublista de facturas</b><small>Por ruta, para el cobro</small></span>
+            </button>
+            <button type="button" class="es-volver" x-show="vista !== 'facturas'" x-on:click="verVista('facturas')">{{ svg('heroicon-m-arrow-uturn-left', 'es-flecha') }} Volver a escoger facturas</button>
+            <span class="es-nota" x-show="estado.length === 0">Marque facturas para previsualizar.</span>
         </div>
 
         <p class="es-nota" style="margin: 0">Ya creada, el tabulado, la sublista de facturas y la hoja de cobro salen en «Hojas» de la salida. Cuando regrese el camión, se liquida con un solo cuadre.</p>
