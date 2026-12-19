@@ -1,0 +1,15 @@
+{
+  "nota": "Productos de ROSA VALLE (500015) de la factura 000-002-01-00639686 del 17/12/2026 a Distribuidora Alianza Lucerna, Ocotepeque, que no estaban en hosana (19/12/2026, el cliente: solo el Andys VR02282 estaba). Con el código y la descripción de la factura. Sin precio y sin stock infinito: el costo y el precio entran con la compra (el % de la categoría: DULCES 16 %, TOALLAS 18 %; DETERGENTES no existía en Rosa Valle y se crea con 16 %). Se registran todos, también los que no vinieron (Menta Chao limón y sandía, Xedex ropa delicada): esos no entran en la compra. En hosana ya hay Menta Chao fresa, limón y menta de DCASA, con otros códigos.",
+  "bodega": "OCO",
+  "historial": "Productos de Rosa Valle para Ocotepeque (19/12/2026)",
+  "stock_infinito": false,
+  "productos": [
+    {"codigo": "VR02012", "descripcion": "MENTA CHAO FRESA 24X100X3.8GR", "proveedor": "ROSA VALLE", "proveedor_codigo": "500015", "categoria": "Dulces", "unidad": "CJ", "contenido": 24, "precio": null, "precio_un": null, "tipo": "DULCES Y CONFITES"},
+    {"codigo": "VR00400", "descripcion": "MENTA CHAO LIMON 24X100X3.8GR", "proveedor": "ROSA VALLE", "proveedor_codigo": "500015", "categoria": "Dulces", "unidad": "CJ", "contenido": 24, "precio": null, "precio_un": null, "tipo": "DULCES Y CONFITES"},
+    {"codigo": "VR02013", "descripcion": "MENTA CHAO MENTA 24X100X3.8GR", "proveedor": "ROSA VALLE", "proveedor_codigo": "500015", "categoria": "Dulces", "unidad": "CJ", "contenido": 24, "precio": null, "precio_un": null, "tipo": "DULCES Y CONFITES"},
+    {"codigo": "VR02019", "descripcion": "MENTA CHAO SANDIA 24X100X3.8GR", "proveedor": "ROSA VALLE", "proveedor_codigo": "500015", "categoria": "Dulces", "unidad": "CJ", "contenido": 24, "precio": null, "precio_un": null, "tipo": "DULCES Y CONFITES"},
+    {"codigo": "VR02390", "descripcion": "SILUETA TOALLA SANITARIA EXTRALARGA C/ALAS 24X10", "proveedor": "ROSA VALLE", "proveedor_codigo": "500015", "categoria": "Toallas", "unidad": "CJ", "contenido": 24, "precio": null, "precio_un": null, "tipo": "TOALLAS SANITARIAS"},
+    {"codigo": "VR02399", "descripcion": "XEDEX DT LIQ LIMPIEZA AVANZAD MULTIACCION 3X5L", "proveedor": "ROSA VALLE", "proveedor_codigo": "500015", "categoria": "DETERGENTES", "unidad": "CJ", "contenido": 3, "precio": null, "precio_un": null, "tipo": "DETERGENTES"},
+    {"codigo": "VR02398", "descripcion": "XEDEX DT LIQ ROPA DELICADA BOTELLA 3X5L", "proveedor": "ROSA VALLE", "proveedor_codigo": "500015", "categoria": "DETERGENTES", "unidad": "CJ", "contenido": 3, "precio": null, "precio_un": null, "tipo": "DETERGENTES"}
+  ]
+}

@@ -8,12 +8,15 @@ use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\Rol;
 use App\Models\Bodega;
 use App\Models\CambioPrecio;
+use App\Models\Categoria;
 use App\Models\Presentacion;
 use App\Models\Producto;
+use App\Models\Proveedor;
 use App\Models\User;
 use Database\Seeders\BodegaSeeder;
 use Database\Seeders\Productos4ASantaBarbaraAlianzaSeeder;
 use Database\Seeders\ProductosNuevosSantaBarbaraAlianzaSeeder;
+use Database\Seeders\ProductosRosaValleOcotepequeHosanaSeeder;
 
 /**
  * El precio con ISV de la presentación que trae $contenido, a centavos.
@@ -88,4 +91,45 @@ test('escoba, Volt y Alka Ice entran sin precio (en 0, sin fijo ni historial), d
         ->and(PreciosDeBodega::seVende($escoba->id, $sb))->toBeTrue()
         ->and(PreciosDeBodega::seVende($escoba->id, $cop))->toBeFalse()
         ->and(StockInfinitoEnBodega::de($sb, [$escoba->id, $alka->id]))->toHaveCount(2);
+});
+
+test('los de Rosa Valle para Ocotepeque (hosana) entran con su proveedor por código, sin precio y sin stock infinito, solo para OCO; sin ese proveedor no se crea nada', function (): void {
+    $this->seed(BodegaSeeder::class);
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+    $antes = Producto::query()->count();
+
+    // Sin el proveedor 500015 (es otro sistema): no crea nada, ni otro ROSA VALLE.
+    $this->seed(ProductosRosaValleOcotepequeHosanaSeeder::class);
+
+    expect(Producto::query()->count())->toBe($antes)
+        ->and(Proveedor::query()->where('nombre', 'ROSA VALLE')->exists())->toBeFalse();
+
+    $rosaValle = Proveedor::factory()->create(['codigo' => '500015', 'nombre' => 'ROSA VALLE']);
+    Categoria::query()->create(['proveedor_id' => $rosaValle->id, 'nombre' => 'TOALLAS', 'margen' => 0.18]);
+
+    $this->seed(ProductosRosaValleOcotepequeHosanaSeeder::class);
+    $this->seed(ProductosRosaValleOcotepequeHosanaSeeder::class);
+
+    $oco = (int) Bodega::query()->where('codigo', 'OCO')->value('id');
+    $cop = (int) Bodega::query()->where('codigo', 'COP')->value('id');
+    $silueta = Producto::query()->where('codigo', 'VR02390')->with(['categoria', 'presentaciones', 'tipo'])->sole();
+    $menta = Producto::query()->where('codigo', 'VR02012')->with(['categoria', 'presentaciones', 'tipo'])->sole();
+    $xedex = Producto::query()->where('codigo', 'VR02399')->with(['categoria', 'presentaciones', 'tipo'])->sole();
+
+    expect(Producto::query()->count())->toBe($antes + 7)
+        ->and(Proveedor::query()->where('nombre', 'ROSA VALLE')->count())->toBe(1)
+        ->and([$silueta->proveedor_id, $menta->proveedor_id, $xedex->proveedor_id])->toBe([$rosaValle->id, $rosaValle->id, $rosaValle->id])
+        // La categoría que ya tenía (TOALLAS 18 %); las que no, con 16 %.
+        ->and([$silueta->categoria->nombre, (float) $silueta->categoria->margen])->toBe(['TOALLAS', 0.18])
+        ->and([$menta->categoria->nombre, (float) $menta->categoria->margen])->toBe(['DULCES', 0.16])
+        ->and([$xedex->categoria->nombre, (float) $xedex->categoria->margen])->toBe(['DETERGENTES', 0.16])
+        ->and([$silueta->tipo?->nombre, $menta->tipo?->nombre, $xedex->tipo?->nombre])->toBe(['TOALLAS SANITARIAS', 'DULCES Y CONFITES', 'DETERGENTES'])
+        // La UN y la caja (24 y 3), en 0 y sin fijo: el precio sale con la compra.
+        ->and($silueta->presentaciones->pluck('contenido')->sort()->values()->all())->toBe([1, 24])
+        ->and($xedex->presentaciones->pluck('contenido')->sort()->values()->all())->toBe([1, 3])
+        ->and($xedex->presentaciones->every(fn (Presentacion $p): bool => (float) $p->precio === 0.0 && ! $p->precio_fijo))->toBeTrue()
+        ->and(PreciosDeBodega::seVende($silueta->id, $oco))->toBeTrue()
+        ->and(PreciosDeBodega::seVende($silueta->id, $cop))->toBeFalse()
+        ->and(StockInfinitoEnBodega::de($oco, [$silueta->id, $menta->id, $xedex->id]))->toBe([]);
 });

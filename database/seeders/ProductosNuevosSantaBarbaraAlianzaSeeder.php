@@ -37,6 +37,12 @@ use Illuminate\Support\Facades\File;
  *    en 0, sin "fijo" y sin historial; no salen en la preventa hasta que
  *    les pongan precio (19/12/2026, data/alianza/santa-barbara-nuevos-2026-12-19.json).
  *  - Con "tipo", ese tipo de producto (para la sublista).
+ *  - Con "proveedor_codigo", el proveedor es el que tiene ese código (el
+ *    del catálogo; no se crea): si no está, no se crea nada (es otro
+ *    sistema). Sin él, por nombre.
+ *  - Con "stock_infinito": false (arriba), sin stock infinito: entran con
+ *    la compra, que les pone el costo y el precio con el % de su categoría
+ *    (19/12/2026, data/hosana/ocotepeque-rosa-valle-2026-12-19.json).
  *
  * Se puede volver a correr: el que ya existe (por código) no se repite.
  *
@@ -48,7 +54,7 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
 
     public function run(StockInfinitoEnBodega $stock): void
     {
-        /** @var array{bodega: string, historial: string, productos: list<array{codigo: string, descripcion: string, proveedor: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string}>} $datos */
+        /** @var array{bodega: string, historial: string, stock_infinito?: bool, productos: list<array{codigo: string, descripcion: string, proveedor: string, proveedor_codigo?: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string}>} $datos */
         $datos = json_decode(File::get(database_path($this->archivo)), true, flags: JSON_THROW_ON_ERROR);
 
         $bodega = Bodega::query()->where('codigo', $datos['bodega'])->first();
@@ -56,6 +62,21 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
 
         if (! $bodega instanceof Bodega || ! $usuario instanceof User) {
             $this->command?->error('Hace falta la bodega '.$datos['bodega'].' y un usuario activo de administración.');
+
+            return;
+        }
+
+        // El proveedor por código tiene que estar: si no, es otro sistema (no se crea uno con el mismo nombre).
+        $faltan = [];
+
+        foreach ($datos['productos'] as $p) {
+            if (isset($p['proveedor_codigo']) && ! Proveedor::query()->where('codigo', $p['proveedor_codigo'])->exists()) {
+                $faltan[$p['proveedor_codigo']] = "{$p['proveedor_codigo']} ({$p['proveedor']})";
+            }
+        }
+
+        if ($faltan !== []) {
+            $this->command?->error('No está el proveedor '.implode(', ', $faltan).': no se creó nada. ¿Es el sistema correcto?');
 
             return;
         }
@@ -71,7 +92,9 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
                     continue;
                 }
 
-                $proveedor = Proveedor::query()->firstOrCreate(['nombre' => Texto::mayusculas($p['proveedor'])], ['activo' => true]);
+                $proveedor = isset($p['proveedor_codigo'])
+                    ? Proveedor::query()->where('codigo', $p['proveedor_codigo'])->firstOrFail()
+                    : Proveedor::query()->firstOrCreate(['nombre' => Texto::mayusculas($p['proveedor'])], ['activo' => true]);
                 $nuevos[] = $this->crear($proveedor, $p, $datos['historial'])->id;
             }
 
@@ -82,9 +105,14 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
                 PreciosDeBodega::marcar($otra, $nuevos, false);
             }
 
-            $stock->poner($bodega->id, $nuevos, $datos['historial'].': se vende con stock infinito', $usuario);
+            $conStock = $datos['stock_infinito'] ?? true;
 
-            $this->command?->info("✓ {$bodega->nombre}: ".count($nuevos).' productos nuevos, '.$yaEstaban.' que ya estaban. Se venden solo ahí, con stock infinito.');
+            if ($conStock) {
+                $stock->poner($bodega->id, $nuevos, $datos['historial'].': se vende con stock infinito', $usuario);
+            }
+
+            $this->command?->info("✓ {$bodega->nombre}: ".count($nuevos).' productos nuevos, '.$yaEstaban.' que ya estaban. Se venden solo ahí, '
+                .($conStock ? 'con stock infinito.' : 'sin stock infinito: entran con la compra.'));
         });
     }
 
@@ -93,7 +121,7 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
      * fijos, sin costo y con su historial (carga inicial). Sin precio, en 0,
      * sin "fijo" ni historial.
      *
-     * @param array{codigo: string, descripcion: string, proveedor: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string} $p
+     * @param array{codigo: string, descripcion: string, proveedor: string, proveedor_codigo?: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string} $p
      */
     private function crear(Proveedor $proveedor, array $p, string $nota): Producto
     {
