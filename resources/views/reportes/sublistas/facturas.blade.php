@@ -18,8 +18,9 @@
 @endphp
 
 @php
-    // Una salida (SAL-COP-0003) lleva facturas de varios manifiestos.
-    $enEste = str_starts_with((string) $d['manifiesto'], 'SAL-') ? 'en esta salida' : 'en este manifiesto';
+    // Una salida (SAL-COP-0003, o su vista previa antes de crearla) lleva facturas de varios manifiestos.
+    $esSalida = str_starts_with((string) $d['manifiesto'], 'SAL-') || $d['manifiesto'] === 'Vista previa';
+    $enEste = $esSalida ? 'en esta salida' : 'en este manifiesto';
 @endphp
 
 <section class="seccion">

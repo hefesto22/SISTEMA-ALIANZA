@@ -107,6 +107,12 @@ test('una salida lleva facturas de dos manifiestos; al liquidarla se entregan y 
 
     expect($generalDeAyer->renglones()->pluck('factura_id')->all())->toBe([$ayer2->id]);
 
+    // Mientras la salida va en ruta, el resto del manifiesto de ayer no se liquida: no se cierra con facturas afuera.
+    $restoDeAyer = ['entregas' => [], 'efectivo' => round($ayer2->total, 2), 'cheques' => [], 'transferencias' => []];
+
+    expect(fn () => app(LiquidarCarga::class)->ejecutar($generalDeAyer->fresh() ?? $generalDeAyer, $restoDeAyer, $this->encargado))
+        ->toThrow(ReglaNegocioException::class, 'van en la salida SAL-COP-0001');
+
     // Se liquida aparte, con su propio cuadre.
     app(LiquidacionDelManifiesto::class)->sincronizar($salida, $this->encargado);
     $liquidada = app(LiquidarCarga::class)->ejecutar($salida->fresh() ?? $salida, [
@@ -123,6 +129,12 @@ test('una salida lleva facturas de dos manifiestos; al liquidarla se entregan y 
         ->and(Manifiesto::query()->findOrFail($hoy->manifiesto_id)->estaLiquidado())->toBeTrue()
         ->and(Manifiesto::query()->findOrFail($ayer1->manifiesto_id)->estaLiquidado())->toBeFalse()
         ->and(Bitacora::query()->where('manifiesto_id', $ayer1->manifiesto_id)->where('accion', AccionBitacora::LiquidoSalida)->exists())->toBeTrue();
+
+    // Ya liquidada la salida, se liquida el resto y el de ayer, sin nada afuera, queda cerrado.
+    app(LiquidarCarga::class)->ejecutar($generalDeAyer->fresh() ?? $generalDeAyer, $restoDeAyer, $this->encargado);
+
+    expect(Manifiesto::query()->findOrFail($ayer1->manifiesto_id)->estaLiquidado())->toBeTrue()
+        ->and(LiquidacionDelManifiesto::porLiquidar($this->bodega->id)->exists())->toBeFalse();
 });
 
 test('cambiar facturas: entran las nuevas y las que se desmarcan regresan a su manifiesto; sin ninguna, la salida se quita', function (): void {

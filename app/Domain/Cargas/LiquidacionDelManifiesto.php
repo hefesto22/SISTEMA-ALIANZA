@@ -502,10 +502,26 @@ final class LiquidacionDelManifiesto
 
     /**
      * La general cierra el manifiesto: antes se terminan las de vendedor que
-     * están por liquidar (sus facturas no van en la general).
+     * están por liquidar (sus facturas no van en la general) y las salidas en
+     * ruta que llevan facturas suyas (2026-12-19), para que el manifiesto no
+     * quede cerrado con facturas afuera.
      */
     private static function exigirSinAparte(Manifiesto $manifiesto): void
     {
+        $salida = Carga::query()
+            ->whereNotNull('salida')
+            ->where('estado', EstadoCarga::EnRuta->value)
+            ->whereHas('renglones', fn (Builder $q): Builder => $q
+                ->where('carga_factura.estado', EntregaFactura::EnRuta->value)
+                ->whereHas('factura', fn (Builder $f): Builder => $f->where('manifiesto_id', $manifiesto->id)->where('estado', EstadoFactura::Vigente)))
+            ->with('bodega:id,codigo')
+            ->orderBy('id')
+            ->first();
+
+        if ($salida instanceof Carga) {
+            throw new ReglaNegocioException("Unas facturas del manifiesto {$manifiesto->codigo} van en la salida {$salida->nombre()}: liquide esa salida antes de liquidar el manifiesto.");
+        }
+
         $aparte = Carga::query()
             ->where('manifiesto_id', $manifiesto->id)
             ->whereNotNull('vendedor_id')

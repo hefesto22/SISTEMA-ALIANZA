@@ -28,9 +28,10 @@
     $en = $dePedidos
         ? ($cuantos === 1 ? 'el pedido' : 'los '.number_format($cuantos).' pedidos').' '.\App\Domain\Reportes\Sublista::estado($d['estado'], $cuantos)
         : ($cuantos === 1 ? 'la factura' : 'las '.number_format($cuantos).' facturas');
-    // Una salida (SAL-COP-0003) lleva facturas de varios manifiestos.
-    $deLa = str_starts_with((string) $d['manifiesto'], 'SAL-') ? 'de la salida' : 'del manifiesto';
-    $enEste = str_starts_with((string) $d['manifiesto'], 'SAL-') ? 'en esta salida' : 'en este manifiesto';
+    // Una salida (SAL-COP-0003, o su vista previa antes de crearla) lleva facturas de varios manifiestos.
+    $esSalida = str_starts_with((string) $d['manifiesto'], 'SAL-') || $d['manifiesto'] === 'Vista previa';
+    $deLa = $esSalida ? 'de la salida' : 'del manifiesto';
+    $enEste = $esSalida ? 'en esta salida' : 'en este manifiesto';
     $vacio = ($dePedidos ? 'No hay pedidos '.\App\Domain\Reportes\Sublista::estado($d['estado']) : 'No hay facturas vigentes').' para el camión '.($d['filtro'] === null ? $enEste : 'de '.$d['filtroNombre'].' '.$enEste).'.';
     // Una sola caja (CJ) va sin sigla; un fardo, un saco o dos cajas distintas, con ella.
     $cajas = function (array $fila): string {
