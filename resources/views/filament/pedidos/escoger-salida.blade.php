@@ -5,7 +5,10 @@
     manifiesto; dentro de cada uno, por ruta, por vendedor o una por una. Se
     marca todo un manifiesto, una ruta o un vendedor de un solo, o factura por
     factura, y se pueden mezclar manifiestos. A la derecha, lo que lleva la
-    salida. Marcar no va al servidor: se manda al guardar.
+    salida. Arriba se puede dejar ver solo lo de unas rutas y unos vendedores
+    (varios a la vez) y ver el tabulado (o la sublista de facturas) de lo
+    marcado antes de guardar (VistaPreviaSalidaController). Marcar no va al
+    servidor: se manda al guardar.
     Datos: $filas (Salidas::filas: id, numero, cliente, ruta, vendedor,
     vendedorNombre, total, credito, manifiestoId, manifiesto, dia, marcada) y
     $clave (para volver a armarla si cambia la bodega). El estado es la lista
@@ -15,6 +18,7 @@
     /** @var list<array<string, mixed>> $filas */
     $filas ??= [];
     $clave ??= 'salida';
+    $vistaPrevia = route('salidas.vista-previa');
 @endphp
 
 <style>
@@ -29,7 +33,23 @@
     .es-buscar { flex: 1; min-width: 12rem; height: 2.35rem; padding: 0 0.75rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.875rem; }
     .es-boton { height: 2.15rem; padding: 0 0.75rem; border-radius: 0.55rem; border: 1px solid var(--es-borde); font-size: 0.82rem; font-weight: 600; }
     .es-lista { display: flex; flex-direction: column; gap: 0.65rem; max-height: 60vh; overflow: auto; padding-inline-end: 0.15rem; }
-    .es-man { border: 1px solid var(--es-borde); border-radius: 0.75rem; overflow: hidden; background: var(--es-fondo); }
+    .es-man { flex-shrink: 0; border: 1px solid var(--es-borde); border-radius: 0.75rem; overflow: hidden; background: var(--es-fondo); }
+    .es-vistas { display: inline-flex; gap: 2px; padding: 3px; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-suave); }
+    .es-filtro { position: relative; }
+    .es-filtro-boton { height: 2.35rem; max-width: 18rem; padding: 0 0.75rem; display: inline-flex; align-items: center; gap: 0.4rem; border-radius: 0.6rem; border: 1px solid var(--es-borde); background: var(--es-fondo); font-size: 0.84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .es-filtro-boton.activo { border-color: var(--primary-500); color: var(--primary-600); }
+    .dark .es-filtro-boton.activo { color: var(--primary-400); }
+    .es-flecha { width: 1rem; height: 1rem; flex-shrink: 0; }
+    .es-filtro-lista { position: absolute; z-index: 30; top: calc(100% + 0.3rem); left: 0; width: 20rem; max-height: 22rem; overflow: auto; padding: 0.5rem; border-radius: 0.65rem; border: 1px solid var(--es-borde); background: var(--es-fondo); box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
+    .es-filtro-grupo { margin: 0.4rem 0.35rem 0.2rem; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; color: var(--es-tenue); text-transform: uppercase; }
+    .es-filtro-op { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.4rem; border-radius: 0.4rem; font-size: 0.84rem; cursor: pointer; }
+    .es-filtro-op:hover { background: var(--es-suave); }
+    .es-filtro-todo { width: 100%; text-align: start; padding: 0.4rem; border-radius: 0.4rem; font-size: 0.84rem; font-weight: 600; }
+    .es-filtro-nota { margin: 0.4rem 0.35rem 0.1rem; font-size: 0.75rem; color: var(--es-tenue); }
+    .es-previa { position: relative; height: 60vh; border-radius: 0.75rem; overflow: hidden; border: 1px solid var(--es-borde); background: var(--gray-100); }
+    .dark .es-previa { background: var(--gray-950); }
+    .es-previa iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+    .es-previa-cargando { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0.5rem; font-size: 0.875rem; color: var(--es-tenue); background: color-mix(in oklab, var(--es-fondo) 80%, transparent); }
     .es-man-cab { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0.9rem; background: var(--es-suave); }
     .es-man-cod { font-family: ui-monospace, Menlo, monospace; font-weight: 700; }
     .es-man-dia { font-size: 0.8rem; color: var(--es-tenue); }
@@ -68,8 +88,14 @@
         estado: $wire.$entangle(@js($getStatePath())),
         filas: @js($filas),
         modo: 'ruta',
+        vista: 'facturas',
         buscar: '',
         cerrados: {},
+        rutas: [],
+        vendedores: [],
+        abierto: false,
+        cargando: false,
+        previa: @js($vistaPrevia),
         init() {
             if (! Array.isArray(this.estado)) {
                 this.estado = [];
@@ -83,11 +109,42 @@
         visibles() {
             const q = this.norm(this.buscar).trim();
 
-            if (q === '') {
-                return this.filas;
+            return this.filas.filter((f) => (this.rutas.length === 0 || this.rutas.includes(f.ruta))
+                && (this.vendedores.length === 0 || this.vendedores.includes(f.vendedor))
+                && (q === '' || this.norm(f.numero + ' ' + f.cliente + ' ' + f.ruta + ' ' + f.vendedor + ' ' + f.vendedorNombre + ' ' + f.manifiesto).includes(q)));
+        },
+        opcionesRutas() {
+            return [...new Set(this.filas.map((f) => f.ruta))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+        },
+        opcionesVendedores() {
+            const nombres = {};
+
+            for (const f of this.filas) {
+                nombres[f.vendedor] = f.vendedor + ' · ' + f.vendedorNombre;
             }
 
-            return this.filas.filter((f) => this.norm(f.numero + ' ' + f.cliente + ' ' + f.ruta + ' ' + f.vendedor + ' ' + f.vendedorNombre + ' ' + f.manifiesto).includes(q));
+            return Object.keys(nombres).sort().map((clave) => ({ clave: clave, nombre: nombres[clave] }));
+        },
+        filtrando() {
+            return this.rutas.length + this.vendedores.length > 0;
+        },
+        resumenFiltro() {
+            if (! this.filtrando()) {
+                return 'Todas las rutas y vendedores';
+            }
+
+            const partes = [...this.rutas.map((r) => 'Ruta ' + r), ...this.vendedores];
+
+            return partes.length <= 2 ? partes.join(', ') : partes.length + ' escogidos';
+        },
+        urlPrevia() {
+            return this.previa + '?embebido=1&hoja=' + (this.vista === 'sublista' ? 'facturas' : 'productos') + '&facturas=' + this.estado.join(',');
+        },
+        verVista(cual) {
+            if (cual !== this.vista) {
+                this.vista = cual;
+                this.cargando = cual !== 'facturas' && this.estado.length > 0;
+            }
         },
         manifiestos() {
             const lista = [];
@@ -190,15 +247,53 @@
                 <button type="button" class="es-modo" x-on:click="modo = 'vendedor'" x-bind:class="{ 'activo': modo === 'vendedor' }" x-bind:aria-pressed="modo === 'vendedor' ? 'true' : 'false'">Vendedor</button>
                 <button type="button" class="es-modo" x-on:click="modo = 'uno'" x-bind:class="{ 'activo': modo === 'uno' }" x-bind:aria-pressed="modo === 'uno' ? 'true' : 'false'">Una por una</button>
             </div>
+            <div class="es-filtro" x-on:click.outside="abierto = false" x-on:keydown.escape="abierto = false">
+                <button type="button" class="es-filtro-boton" x-bind:class="{ 'activo': filtrando() }" x-on:click="abierto = ! abierto" x-bind:aria-expanded="abierto ? 'true' : 'false'">
+                    <span x-text="resumenFiltro()"></span>
+                    {{ svg('heroicon-m-chevron-down', 'es-flecha') }}
+                </button>
+                <div class="es-filtro-lista" x-cloak x-show="abierto">
+                    <button type="button" class="es-filtro-todo" x-on:click="rutas = []; vendedores = []; abierto = false">Todas las rutas y vendedores</button>
+                    <p class="es-filtro-grupo">Rutas</p>
+                    <template x-for="r in opcionesRutas()" x-bind:key="'r-' + r">
+                        <label class="es-filtro-op"><input type="checkbox" class="es-check" x-bind:value="r" x-model="rutas"><span x-text="'Ruta ' + r"></span></label>
+                    </template>
+                    <p class="es-filtro-grupo">Vendedores</p>
+                    <template x-for="v in opcionesVendedores()" x-bind:key="'v-' + v.clave">
+                        <label class="es-filtro-op"><input type="checkbox" class="es-check" x-bind:value="v.clave" x-model="vendedores"><span x-text="v.nombre"></span></label>
+                    </template>
+                    <p class="es-filtro-nota">Marque una o varias. Con rutas y vendedores, se ven las de esos vendedores en esas rutas. «Marcar todo» marca lo que se ve.</p>
+                </div>
+            </div>
             <input type="search" class="es-buscar" x-model.debounce.200ms="buscar" placeholder="Buscar cliente, número, ruta o vendedor" aria-label="Buscar factura">
             <button type="button" class="es-boton" x-on:click="poner(visibles(), true)">Marcar todo</button>
             <button type="button" class="es-boton" x-on:click="poner(visibles(), false)">Quitar todo</button>
         </div>
 
+        <div class="es-barra">
+            <span class="es-etq">Ver</span>
+            <div class="es-vistas" role="group" aria-label="Qué ver">
+                <button type="button" class="es-modo" x-on:click="verVista('facturas')" x-bind:class="{ 'activo': vista === 'facturas' }" x-bind:aria-pressed="vista === 'facturas' ? 'true' : 'false'">Facturas</button>
+                <button type="button" class="es-modo" x-on:click="verVista('tabulado')" x-bind:class="{ 'activo': vista === 'tabulado' }" x-bind:aria-pressed="vista === 'tabulado' ? 'true' : 'false'">Tabulado de lo marcado</button>
+                <button type="button" class="es-modo" x-on:click="verVista('sublista')" x-bind:class="{ 'activo': vista === 'sublista' }" x-bind:aria-pressed="vista === 'sublista' ? 'true' : 'false'">Sublista de facturas</button>
+            </div>
+        </div>
+
+        <template x-if="vista !== 'facturas'">
+            <div>
+                <div class="es-vacio" x-show="estado.length === 0">Marque las facturas que van para ver aquí el tabulado.</div>
+                <div class="es-previa" x-show="estado.length > 0">
+                    <div class="es-previa-cargando" x-show="cargando">Preparando la hoja…</div>
+                    <iframe title="Vista previa de la salida" x-bind:src="urlPrevia()" x-on:load="cargando = false"></iframe>
+                </div>
+            </div>
+        </template>
+
+        <div x-show="vista === 'facturas'">
         @if ($filas === [])
             <div class="es-vacio">No hay facturas impresas por salir en esta bodega: las que faltan de liquidar ya van en una salida.</div>
         @else
-            <div class="es-vacio" x-show="manifiestos().length === 0" x-cloak>Ninguna factura coincide con la búsqueda.</div>
+            <div class="es-vacio" x-show="manifiestos().length === 0" x-cloak>Ninguna factura coincide con la búsqueda o las rutas y vendedores escogidos.</div>
 
             <div class="es-lista">
                 <template x-for="m in manifiestos()" x-bind:key="m.id">
@@ -239,6 +334,7 @@
                 </template>
             </div>
         @endif
+        </div>
     </div>
 
     <aside class="es-der" aria-label="Lo que lleva la salida">

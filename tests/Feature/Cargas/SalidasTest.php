@@ -153,6 +153,13 @@ test('en Impreso: Nueva salida, la tarjeta en ruta, sus hojas (tabulado y sublis
     impresoParaSalida($this, 1);
     $this->actingAs($this->encargado);
 
+    // Antes de crearla se ve el tabulado de lo marcado.
+    $this->get(route('salidas.vista-previa', ['facturas' => (string) $uno->id, 'hoja' => 'productos', 'embebido' => 1]))
+        ->assertOk()
+        ->assertSee('Tabulado de productos')
+        ->assertSee('Vista previa')
+        ->assertSee($this->jabon->descripcion);
+
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Pendiente->value)
         ->assertActionHidden('nuevaSalida')
@@ -188,4 +195,9 @@ test('en Impreso: Nueva salida, la tarjeta en ruta, sus hojas (tabulado y sublis
     Livewire::test(Liquidacion::class, ['record' => $salida->getRouteKey()])
         ->assertOk()
         ->assertSee('Liquidar salida SAL-COP-0001');
+
+    // El vendedor no ve la vista previa.
+    $this->actingAs($this->vendedor)
+        ->get(route('salidas.vista-previa', ['facturas' => (string) $uno->id]))
+        ->assertForbidden();
 });

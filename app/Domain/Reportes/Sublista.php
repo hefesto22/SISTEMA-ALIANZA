@@ -7,6 +7,7 @@ namespace App\Domain\Reportes;
 use App\Domain\Facturacion\DiaDeFacturacion;
 use App\Domain\Facturacion\ResumenDelDia;
 use App\Enums\EntregaFactura;
+use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
 use App\Models\Carga;
 use App\Models\CargaFactura;
@@ -21,6 +22,7 @@ use App\Models\Ruta;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 
@@ -151,6 +153,31 @@ final class Sublista
     }
 
     /**
+     * La vista previa del tabulado (o de la sublista de facturas) de las
+     * facturas que se están escogiendo para una salida, antes de crearla:
+     * las vigentes de esas que el usuario ve.
+     *
+     * @param list<int> $ids
+     *
+     * @return SublistaDatos
+     */
+    public static function deFacturas(User $usuario, array $ids, ?string $filtro): array
+    {
+        $facturas = self::conLoDeLaSublista(Factura::query()->visiblesPara($usuario)->whereIn('facturas.id', $ids)->where('facturas.estado', EstadoFactura::Vigente))->get();
+        $bodega = $facturas->first()?->bodega->nombre ?? '';
+
+        return self::armar(
+            ['codigo' => 'Vista previa', 'fecha' => now(), 'bodega' => $bodega],
+            $facturas->map(fn (Factura $factura): array => self::deFactura($factura))->values(),
+            $filtro,
+            0,
+            0,
+            null,
+            fn (?string $cual): array => [],
+        );
+    }
+
+    /**
      * Las rutas y vendedores de una salida, para el modal de sus hojas.
      *
      * @return SublistaOpciones
@@ -171,9 +198,21 @@ final class Sublista
      */
     private static function facturasDeSalida(Carga $salida): EloquentCollection
     {
-        return Factura::query()
-            ->whereIn('facturas.id', CargaFactura::query()->where('carga_id', $salida->id)->select('factura_id'))
+        return self::conLoDeLaSublista(Factura::query()->whereIn('facturas.id', CargaFactura::query()->where('carga_id', $salida->id)->select('factura_id')))->get();
+    }
+
+    /**
+     * Con lo que piden las sublistas (cliente, vendedor, ruta y productos), por número.
+     *
+     * @param Builder<Factura> $query
+     *
+     * @return Builder<Factura>
+     */
+    private static function conLoDeLaSublista(Builder $query): Builder
+    {
+        return $query
             ->with([
+                'bodega:id,nombre',
                 'pedido.cliente:id,codigo,nombre',
                 'pedido.vendedor:id,name,codigo',
                 'pedido.ruta.bodega',
@@ -183,8 +222,7 @@ final class Sublista
                 'pedido.items.producto.categoria:id,nombre',
                 'pedido.items.producto.tipo:id,nombre',
             ])
-            ->orderBy('facturas.numero')
-            ->get();
+            ->orderBy('facturas.numero');
     }
 
     /**

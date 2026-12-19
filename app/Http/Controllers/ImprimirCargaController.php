@@ -29,6 +29,8 @@ use Illuminate\Http\Response;
  *   ?hoja=liquidacion  el cuadre, para firmar (ya liquidada)
  *
  * Uso: /cargas/12/imprimir?hoja=cobro
+ *
+ * @phpstan-import-type SublistaDatos from Sublista
  */
 class ImprimirCargaController extends Controller
 {
@@ -75,13 +77,28 @@ class ImprimirCargaController extends Controller
         $d = Sublista::deSalida($salida, $filtro);
         $salio = $salida->created_at ?? $salida->fecha;
 
+        return self::sublista($d, $hoja, $usuario, ['etiqueta' => 'Salida', 'numero' => $salida->nombre()], ['Salió', mb_ucfirst($salio->translatedFormat('l d/m/Y · g:i a'))]);
+    }
+
+    /**
+     * El tabulado o la sublista de facturas (reportes.sublista) con esos datos: de una
+     * salida o, en la vista previa (VistaPreviaSalidaController), de las que se escogen.
+     *
+     * @param SublistaDatos $d
+     * @param array{etiqueta: string, numero: string} $documento
+     * @param array{0: string, 1: string} $primero el primer dato de la ficha
+     *
+     * @return array<string, mixed>
+     */
+    public static function sublista(array $d, string $hoja, User $usuario, array $documento, array $primero): array
+    {
         return [
             'titulo'    => self::HOJAS[$hoja],
             'membrete'  => Membrete::actual(),
-            'documento' => ['etiqueta' => 'Salida', 'numero' => $salida->nombre()],
+            'documento' => $documento,
             'usuario'   => $usuario->name,
             'ficha'     => [
-                ['Salió', mb_ucfirst($salio->translatedFormat('l d/m/Y · g:i a'))],
+                $primero,
                 ['Bodega', $d['bodega']],
                 ['Ruta o vendedor', $d['filtroNombre']],
                 ['Facturas', $d['numeros'] ?? '—'],

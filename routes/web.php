@@ -29,6 +29,7 @@ use App\Http\Controllers\ImprimirReporteController;
 use App\Http\Controllers\InstalarAppController;
 use App\Http\Controllers\ManifiestoController;
 use App\Http\Controllers\VistaPreviaFacturaController;
+use App\Http\Controllers\VistaPreviaSalidaController;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
@@ -72,9 +73,13 @@ Route::middleware(['panel:admin', Authenticate::class, AuthenticateSession::clas
     Route::get('cambios/imprimir', ImprimirOrdenDeCambioController::class)
         ->name('cambios.imprimir');
 
-    // Hojas de una carga del camión (?hoja=carga|cobro|liquidacion).
+    // Hojas de una carga del camión (?hoja=carga|cobro|liquidacion; de una salida, también productos|facturas).
     Route::get('cargas/{carga}/imprimir', ImprimirCargaController::class)
         ->name('cargas.imprimir');
+
+    // El tabulado de las facturas que se escogen para una salida, antes de guardarla (?facturas=1,2,3&hoja=productos).
+    Route::get('salidas/vista-previa', VistaPreviaSalidaController::class)
+        ->name('salidas.vista-previa');
 
     // Uno o varios de un solo (?ids=1,2,3), uno por página.
     Route::get('imprimir/pedidos', ImprimirPedidosController::class)
