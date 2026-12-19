@@ -114,14 +114,14 @@ class Manifiesto extends Model
 
     /**
      * Con el que va lo que sale después (una orden de cambio que se
-     * imprime, o la que no se entregó): el abierto de hoy, si todavía no se
-     * empieza a liquidar; si ya se está liquidando, el del día siguiente.
-     * La liquidación que se abrió sola al imprimir no cuenta hasta que
-     * alguien la empieza (Carga::empezada()).
+     * imprime, la que no se entregó, o los pedidos que no se imprimieron en
+     * el que se liquida): el abierto de hoy, si todavía no se empieza a
+     * liquidar; si ya se está liquidando, el del día siguiente. La
+     * liquidación que se abrió sola al imprimir no cuenta hasta que alguien
+     * la empieza (Carga::empezada()). Si lo abre, lo anota con $porque.
      */
-    public static function paraLoQueSigue(int $bodegaId): self
+    public static function paraLoQueSigue(int $bodegaId, string $porque = 'Con una orden de cambio que va en él'): self
     {
-        $porque = 'Con una orden de cambio que va en él';
         $dia = now();
         $manifiesto = self::delDia($bodegaId, $dia, $porque);
 
@@ -131,6 +131,42 @@ class Manifiesto extends Model
         }
 
         return $manifiesto;
+    }
+
+    /**
+     * El que sale hoy en el camión de la bodega (Pedidos → «Salen hoy»,
+     * App\Domain\Pedidos\SalenHoy): el abierto más reciente de un día
+     * anterior que tiene pedidos (lo levantado ayer sale hoy), si todavía no
+     * se empieza a liquidar. Si no hay, o ya se está liquidando (regresó el
+     * camión), el de hoy (paraLoQueSigue: si no existe, lo abre).
+     */
+    public static function queSaleHoy(int $bodegaId): self
+    {
+        return self::anteriorQueSaleHoy($bodegaId) ?? self::paraLoQueSigue($bodegaId, 'Con lo que sale hoy');
+    }
+
+    /**
+     * El mismo de queSaleHoy() sin abrir ninguno: null si es el de hoy y
+     * todavía no existe.
+     */
+    public static function queSaleHoySinAbrir(int $bodegaId): ?self
+    {
+        return self::anteriorQueSaleHoy($bodegaId) ?? self::abiertoDe($bodegaId, today()->toDateString());
+    }
+
+    private static function anteriorQueSaleHoy(int $bodegaId): ?self
+    {
+        // Uno que se quedó sin pedidos (se pasaron a otro) no cuenta.
+        $anterior = self::query()
+            ->where('bodega_id', $bodegaId)
+            ->whereDate('fecha', '<', today())
+            ->whereNull('liquidado_at')
+            ->whereHas('pedidos')
+            ->orderByDesc('fecha')
+            ->orderByDesc('id')
+            ->first();
+
+        return $anterior !== null && ! $anterior->liquidacion()->whereNotNull('empezada_at')->exists() ? $anterior : null;
     }
 
     private static function abiertoDe(int $bodegaId, string $fecha): ?self

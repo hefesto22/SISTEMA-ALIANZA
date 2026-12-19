@@ -28,6 +28,9 @@ enum AccionBitacora: string
     case LlegoOrden = 'llego_orden';
     case AbrioLiquidacion = 'abrio_liquidacion';
     case Liquido = 'liquido';
+    case SaleHoy = 'sale_hoy';
+    case PasoPedido = 'paso_pedido';
+    case LlegoPedido = 'llego_pedido';
 
     public function getLabel(): string
     {
@@ -49,6 +52,9 @@ enum AccionBitacora: string
             self::LlegoOrden       => 'Le pasó una orden de cambio',
             self::AbrioLiquidacion => 'Abrió la liquidación',
             self::Liquido          => 'Liquidó el manifiesto',
+            self::SaleHoy          => 'Escogió que sale hoy',
+            self::PasoPedido       => 'Pasó el pedido a otro manifiesto',
+            self::LlegoPedido      => 'Le pasó un pedido',
         };
     }
 

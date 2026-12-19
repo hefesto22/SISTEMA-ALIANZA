@@ -19,8 +19,9 @@ use Carbon\CarbonImmutable;
  *    $anuladas, las $copias, el primer y el último número usados y cuántas
  *    vigentes son $sustituciones (de una anulada). De las vigentes, cuántas
  *    faltan $porLiquidar (las demás ya se entregaron: liquidadas()); cuántos
- *    pedidos del manifiesto faltan de validar o imprimir ($sinImprimir: así
- *    no se liquida), cuántas órdenes de cambio van con él ($cambios) y su
+ *    pedidos del manifiesto faltan de validar o imprimir ($sinImprimir: al
+ *    liquidarlo pasan al que sigue; la de un vendedor no se liquida así),
+ *    cuántas órdenes de cambio van con él ($cambios) y su
  *    liquidación ($cargaId: se abre sola al imprimir; $liquidando si
  *    alguien ya la empezó; ya liquidado si $liquidado, con su $diferencia).
  */

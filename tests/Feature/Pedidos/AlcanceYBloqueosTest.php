@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Pedidos\AnularPedido;
 use App\Domain\Pedidos\RecalcularPedido;
+use App\Domain\Pedidos\SalenHoy;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Enums\EstadoPedido;
 use App\Enums\ModoImpresion;
@@ -252,15 +253,15 @@ test('el encargado busca y agrega al validar un producto que no venía en el ped
         ->and($pedido->fresh()?->total)->toBe(437.0);
 });
 
-test('las preventas de hoy, bodega las ve hasta las 11:59 pm; las del vendedor que se factura el mismo día y las que levanta el encargado, de una vez', function (): void {
+test('las preventas de hoy, bodega las ve hasta las 11:59 pm; las que escoge en «Salen hoy» y las que levanta el encargado, de una vez', function (): void {
     config(['pedidos.bodega_ve_las_del_dia_desde' => '23:59']);
     $this->travelTo(today()->setTime(10, 0));
 
-    $humberto = User::factory()->create(['bodega_id' => $this->bodega->id, 'factura_el_mismo_dia' => true]);
+    $humberto = User::factory()->create(['bodega_id' => $this->bodega->id]);
     $humberto->assignRole(Rol::Vendedor->value);
 
     $deHoy = pedidoDeAlcance($this->bodega, $this->vendedor, $this->producto);
-    $delMismoDia = pedidoDeAlcance($this->bodega, $humberto, $this->producto);
+    $saleHoy = pedidoDeAlcance($this->bodega, $humberto, $this->producto);
     // Con fecha de ayer: el manifiesto de ayer, que bodega ya está despachando.
     $deAyer = pedidoDeAlcance($this->bodega, $this->vendedor, $this->producto);
     $deAyer->forceFill(['fecha' => today()->subDay(), 'created_at' => now()->subDay()])->saveQuietly();
@@ -269,11 +270,19 @@ test('las preventas de hoy, bodega las ve hasta las 11:59 pm; las del vendedor q
     $this->actingAs($this->encargado);
     $porElEncargado = pedidoDeAlcance($this->bodega, $this->vendedor, $this->producto);
 
-    expect(Pedido::query()->visiblePara($this->encargado)->orderBy('id')->pluck('id')->all())->toBe([$delMismoDia->id, $deAyer->id, $porElEncargado->id])
+    // Las de hoy no las ve hasta que escoge que salen hoy (ya no depende del vendedor).
+    expect($saleHoy->esVisiblePara($this->encargado))->toBeFalse()
+        ->and(SalenHoy::pedidos($this->encargado)->modelKeys())->toContain($deHoy->id, $saleHoy->id);
+
+    app(SalenHoy::class)->mandar([$saleHoy->id], $this->encargado);
+
+    expect(Pedido::query()->visiblePara($this->encargado)->orderBy('id')->pluck('id')->all())->toBe([$saleHoy->id, $deAyer->id, $porElEncargado->id])
         ->and($deHoy->esVisiblePara($this->encargado))->toBeFalse()
+        ->and($saleHoy->esVisiblePara($this->encargado))->toBeTrue()
         ->and($porElEncargado->esVisiblePara($this->encargado))->toBeTrue()
         ->and($this->encargado->can('validar', $deHoy))->toBeFalse()
-        ->and($this->encargado->can('validar', $delMismoDia))->toBeTrue()
+        ->and($this->encargado->can('validar', $saleHoy))->toBeTrue()
+        ->and(SalenHoy::pedidos($this->encargado)->modelKeys())->not->toContain($saleHoy->id)
         ->and(PedidoResource::getNavigationBadge())->toBe('3')
         ->and(Pedido::query()->visiblePara($this->vendedor)->orderBy('id')->pluck('id')->all())->toBe([$deHoy->id, $porElEncargado->id]);
 

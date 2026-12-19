@@ -179,8 +179,11 @@
                 Carga de antes: lo que llevaba el camión está en <b>Imprimir → Hoja de carga</b>.
                 Aquí van las facturas para registrar devoluciones; lo que se entregó y el dinero se anotan en <b>{{ $boton }}</b>.
             @endif
-            @if ($faltan > 0)
-                <br><b class="pl-falta">{{ $faltan === 1 ? 'Falta 1 pedido' : 'Faltan '.$faltan.' pedidos' }} de este manifiesto por validar o imprimir:</b> termínelos (o anúlelos) para poder liquidar.
+            @if ($faltan > 0 && $d['carga']->vendedor_id !== null)
+                <br><b class="pl-falta">{{ $faltan === 1 ? 'Falta 1 pedido' : 'Faltan '.$faltan.' pedidos' }} de este vendedor por validar o imprimir:</b> termínelos (o anúlelos) para poder liquidar.
+            @elseif ($faltan > 0)
+                {{-- La general sí se liquida: lo que no se imprimió no salió y pasa al manifiesto que sigue. --}}
+                <br><b class="pl-falta">{{ $faltan === 1 ? '1 pedido' : $faltan.' pedidos' }} de este manifiesto sin imprimir:</b> no {{ $faltan === 1 ? 'salió' : 'salieron' }}; al liquidar {{ $faltan === 1 ? 'pasa solo' : 'pasan solos' }} al manifiesto que sigue.
             @endif
         </div>
     </div>

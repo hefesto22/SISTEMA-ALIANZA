@@ -41,9 +41,11 @@ use Illuminate\Support\Facades\DB;
  *    nota, que lo explica, es obligatoria. Los dos quedan en la liquidación
  *    y en la bitácora del manifiesto.
  *
- * Un manifiesto no se liquida si le faltan pedidos por imprimir o si se
- * imprimió una factura suya después de abrir la liquidación. Queda
- * Liquidada (y el manifiesto, liquidado) y ya no cambia.
+ * Un manifiesto no se liquida si se imprimió una factura suya después de
+ * abrir la liquidación. Sus pedidos que no se imprimieron (no salieron)
+ * pasan al manifiesto que sigue (2026-12-19; antes no dejaban liquidarlo);
+ * la de solo un vendedor sí pide impresos los suyos. Queda Liquidada (y el
+ * manifiesto, liquidado) y ya no cambia.
  */
 final class LiquidarCarga
 {
@@ -126,8 +128,12 @@ final class LiquidarCarga
 
             // Ya liquidado, el manifiesto no recibe más: lo que no se entregó va al abierto de hoy.
             // La de solo un vendedor no lo cierra: falta la general, con lo de los demás.
-            if (! $carga->esDeUnVendedor()) {
-                $carga->manifiesto?->forceFill(['liquidado_at' => now()])->save();
+            // Lo que no se imprimió no salió: pasa al que sigue (ya liquidado, este no lo recibe).
+            $manifiesto = $carga->esDeUnVendedor() ? null : $carga->manifiesto;
+
+            if ($manifiesto !== null) {
+                $manifiesto->forceFill(['liquidado_at' => now()])->save();
+                LiquidacionDelManifiesto::pasarLoQueNoSeImprimio($manifiesto, $usuario);
             }
 
             foreach ($pasan as $renglon) {

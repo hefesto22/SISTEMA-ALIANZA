@@ -60,7 +60,6 @@ class User extends Authenticatable implements FilamentUser
         'is_active',
         'descuento_maximo',
         'descuento_proveedor_id',
-        'factura_el_mismo_dia',
         'last_login_at',
         'last_login_ip',
         'created_by',
@@ -86,7 +85,6 @@ class User extends Authenticatable implements FilamentUser
             'last_login_at'          => 'datetime',
             'descuento_maximo'       => 'float',
             'descuento_proveedor_id' => 'integer',
-            'factura_el_mismo_dia'   => 'boolean',
         ];
     }
 

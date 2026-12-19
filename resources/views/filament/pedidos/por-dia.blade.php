@@ -21,7 +21,9 @@
         con la vista previa; ListPedidos::reimprimirManifiestoAction) ·
         Liquidar (abre su liquidación, un solo cuadre;
         ListPedidos::liquidarManifiestoAction). Si le faltan pedidos por
-        validar o imprimir, lo dice y Liquidar no se puede.
+        validar o imprimir, lo dice: al liquidar pasan solos al manifiesto
+        que sigue (2026-12-19). La de un solo vendedor sí pide impresos los
+        suyos.
       - Liquidado: lo que se entregó, cómo cuadró · Ver · Hojas · Reimprimir
         (las que se entregaron; 2026-12-10) · Ver liquidación.
     En las cuatro, las Hojas de administración y super admin traen además la
@@ -353,8 +355,9 @@
                                         $d->anuladas > 0 ? ['mal', $d->anuladas === 1 ? '1 anulada' : number_format($d->anuladas).' anuladas', null] : null,
                                         $d->sustituciones > 0 ? ['', number_format($d->sustituciones).' sustituye'.($d->sustituciones === 1 ? '' : 'n').' a anuladas', 'Facturas que sustituyen a una anulada (se corrigió el pedido)'] : null,
                                         $d->cambios > 0 ? ['', 'Órdenes de cambio: '.number_format($d->cambios), 'Órdenes de cambio que van con este manifiesto: salen en sus hojas y se marcan entregadas al liquidarlo'] : null,
-                                        ! $liquidados && $d->sinImprimir > 0 ? ['falta', ($d->sinImprimir === 1 ? 'Falta 1 pedido' : 'Faltan '.number_format($d->sinImprimir).' pedidos').' por validar o imprimir', 'Termínelos (o anúlelos) para poder liquidar'] : null,
-                                        ! $liquidados && $d->sinImprimir === 0 && $d->liquidando ? ['marca', 'Liquidación empezada', 'Falta guardarla: «Seguir liquidando»'] : null,
+                                        ! $liquidados && $d->sinImprimir > 0 && $aparte !== null ? ['falta', ($d->sinImprimir === 1 ? 'Falta 1 pedido' : 'Faltan '.number_format($d->sinImprimir).' pedidos').' por validar o imprimir', 'Termínelos (o anúlelos) para poder liquidar las de '.$aparte] : null,
+                                        ! $liquidados && $d->sinImprimir > 0 && $aparte === null ? ['falta', ($d->sinImprimir === 1 ? '1 pedido sin imprimir' : number_format($d->sinImprimir).' pedidos sin imprimir'), 'No salieron: al liquidar pasan solos al manifiesto que sigue'] : null,
+                                        ! $liquidados && $d->liquidando && ($d->sinImprimir === 0 || $aparte === null) ? ['marca', 'Liquidación empezada', 'Falta guardarla: «Seguir liquidando»'] : null,
                                     ]));
                                 @endphp
                                 @if ($marcas !== [])
@@ -389,9 +392,9 @@
                                 </x-filament::button>
                             @endif
                             @if ($liquida)
-                                @if ($d->sinImprimir > 0)
-                                    <x-filament::button size="sm" icon="heroicon-o-banknotes" :disabled="true" :title="$aparte !== null ? 'Faltan pedidos de '.$aparte.' por validar o imprimir' : 'Faltan pedidos de este manifiesto por validar o imprimir'">
-                                        {{ $aparte !== null ? 'Liquidar las de '.$aparte : 'Liquidar' }}
+                                @if ($d->sinImprimir > 0 && $aparte !== null)
+                                    <x-filament::button size="sm" icon="heroicon-o-banknotes" :disabled="true" :title="'Faltan pedidos de '.$aparte.' por validar o imprimir'">
+                                        Liquidar las de {{ $aparte }}
                                     </x-filament::button>
                                 @else
                                     <x-filament::button size="sm" icon="heroicon-o-banknotes" wire:click="mountAction('liquidarManifiesto', {{ $argumentos }})" :title="$aparte !== null ? 'Solo las facturas de '.$aparte.', con su propio cuadre; el resto del manifiesto se liquida después' : null">

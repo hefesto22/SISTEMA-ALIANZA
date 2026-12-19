@@ -12,6 +12,7 @@ use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Facturacion\DiasDeFacturacion;
 use App\Domain\Facturacion\FiltroDeCuadros;
 use App\Domain\Facturacion\ResumenDelDia;
+use App\Domain\Pedidos\SalenHoy;
 use App\Domain\Reportes\Sublista;
 use App\Enums\EstadoPedido;
 use App\Enums\FormatoFactura;
@@ -34,6 +35,7 @@ use App\Models\Ruta;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\EmbeddedTable;
@@ -46,6 +48,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View as Hoja;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
@@ -73,6 +76,11 @@ use Livewire\Attributes\Url;
  *
  * En las cuatro, administración y super admin ven además la bitácora del
  * manifiesto (lo que se hizo en él y quién; App\Models\Bitacora).
+ *
+ * En Pendiente y Validado, «Salen hoy» (2026-12-19): el encargado marca lo
+ * que sale hoy en el camión (lo levantado hoy y lo atrasado, de cualquier
+ * vendedor) y pasa al manifiesto que sale hoy, para liquidarlo junto
+ * (App\Domain\Pedidos\SalenHoy).
  *
  * "Uno por uno" vuelve a las tarjetas de cada pedido (?vista=lista); en
  * Impreso y en Liquidado trae arriba Reimprimir, con las que se ven.
@@ -143,6 +151,9 @@ class ListPedidos extends ListRecords
     /** @var array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>}|null */
     private ?array $opcionesDeCuadros = null;
 
+    /** @var Collection<int, Pedido>|null */
+    private ?Collection $paraSalirHoy = null;
+
     protected function getHeaderActions(): array
     {
         return [
@@ -169,6 +180,23 @@ class ListPedidos extends ListRecords
                 ->modalHeading('Reimprimir facturas')
                 ->modalDescription(fn (): string => 'Las que se ven, con los filtros y la búsqueda que tiene puestos · '.$this->facturasImpresas(count($this->idsImpresos())))
                 ->visible(fn (): bool => in_array($this->activeTab, [EstadoPedido::Impreso->value, self::LIQUIDADO], true) && ! $this->esPorManifiesto() && $this->idsImpresos() !== []),
+            // En Pendiente y Validado: el encargado marca lo que sale hoy (lo de hoy y lo atrasado) y pasa al manifiesto que sale hoy.
+            Action::make('salenHoy')
+                ->label('Salen hoy')
+                ->icon(Heroicon::OutlinedTruck)
+                ->color('warning')
+                ->modalIcon(Heroicon::OutlinedTruck)
+                ->modalHeading('¿Qué sale hoy?')
+                ->modalDescription(fn (): string => $this->descripcionDeSalenHoy())
+                ->modalSubmitActionLabel('Salen hoy')
+                ->modalWidth(Width::TwoExtraLarge)
+                ->schema(fn (): array => $this->camposDeSalenHoy())
+                ->action(function (array $data): void {
+                    $this->mandarHoy($data);
+                })
+                ->visible(fn (): bool => in_array($this->activeTab, [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value], true)
+                    && Acceso::puede('Validar:Pedido')
+                    && $this->paraSalirHoy()->isNotEmpty()),
             // En la pestaña Pendiente: todos los que se ven (con filtros y búsqueda), del más viejo al más nuevo.
             ValidarVariosAction::modal(Action::make('validarTodos'))
                 ->label(fn (): string => 'Validar todos ('.count($this->idsPendientes()).')')
@@ -378,7 +406,9 @@ class ListPedidos extends ListRecords
     /**
      * "Liquidar" de un cuadro de Impreso: abre la liquidación del manifiesto
      * (un solo cuadre: lo entregado, lo que no y el dinero). Si le faltan
-     * pedidos por validar o imprimir, lo dice y no la abre.
+     * pedidos por validar o imprimir, igual la abre: al liquidarlo pasan
+     * solos al manifiesto que sigue. La de solo un vendedor sí pide que
+     * estén impresos los suyos.
      */
     public function liquidarManifiestoAction(): Action
     {
@@ -992,6 +1022,134 @@ class ListPedidos extends ListRecords
                 ->pluck('pedidos.id')
                 ->all(),
         ));
+    }
+
+    /**
+     * Lo que el usuario puede marcar en «Salen hoy» (con la bodega escogida
+     * arriba de los cuadros, si es administración).
+     *
+     * @return Collection<int, Pedido>
+     */
+    private function paraSalirHoy(): Collection
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario === null || ! Acceso::puede('Validar:Pedido')) {
+            /** @var Collection<int, Pedido> $ninguno */
+            $ninguno = new Collection;
+
+            return $this->paraSalirHoy = $ninguno;
+        }
+
+        return $this->paraSalirHoy ??= SalenHoy::pedidos($usuario, $this->filtroDeCuadros()->bodega);
+    }
+
+    /**
+     * Las dos listas para marcar: lo atrasado (de días anteriores) y lo
+     * levantado hoy, cada una con "marcar todos".
+     *
+     * @return list<CheckboxList>
+     */
+    private function camposDeSalenHoy(): array
+    {
+        [$atrasados, $deHoy] = $this->paraSalirHoy()->partition(fn (Pedido $pedido): bool => $pedido->fecha->lt(today()));
+
+        return [
+            self::listaParaSalirHoy('atrasados', 'Atrasados: de días anteriores, todavía no han salido', $atrasados),
+            self::listaParaSalirHoy('de_hoy', 'Levantadas hoy', $deHoy),
+        ];
+    }
+
+    /**
+     * @param Collection<int, Pedido> $pedidos
+     */
+    private static function listaParaSalirHoy(string $campo, string $titulo, Collection $pedidos): CheckboxList
+    {
+        return CheckboxList::make($campo)
+            ->label($titulo)
+            ->options($pedidos->mapWithKeys(fn (Pedido $pedido): array => [$pedido->id => $pedido->numero.' · '.$pedido->cliente->nombre])->all())
+            ->descriptions($pedidos->mapWithKeys(fn (Pedido $pedido): array => [$pedido->id => self::detalleParaSalirHoy($pedido)])->all())
+            ->bulkToggleable()
+            ->searchable($pedidos->count() > 8)
+            ->visible($pedidos->isNotEmpty());
+    }
+
+    /**
+     * "HO04 · HUMBERTO … · 17/12 · Validado · L 1,234.00 · en el MAN-SB-00011".
+     */
+    private static function detalleParaSalirHoy(Pedido $pedido): string
+    {
+        $vendedor = $pedido->vendedor;
+
+        return implode(' · ', array_filter([
+            filled($vendedor->codigo) ? ((string) $vendedor->codigo).' · '.$vendedor->name : $vendedor->name,
+            $pedido->fecha->format('d/m'),
+            $pedido->estado->getLabel(),
+            lempiras($pedido->total),
+            $pedido->manifiesto !== null ? 'en el '.$pedido->manifiesto->codigo : null,
+        ]));
+    }
+
+    private function descripcionDeSalenHoy(): string
+    {
+        $bodegas = $this->paraSalirHoy()->pluck('bodega_id')->unique();
+        $salida = $bodegas->count() === 1 ? Manifiesto::queSaleHoySinAbrir((int) $bodegas->first()) : null;
+        $cual = match (true) {
+            $bodegas->count() > 1 => 'Cada uno pasa al manifiesto que sale hoy de su bodega',
+            $salida !== null      => "Pasan al {$salida->codigo} ({$salida->fecha->format('d/m')}), el que sale hoy,",
+            default               => 'Pasan al manifiesto de hoy',
+        };
+
+        return "Marque los pedidos que salen hoy en el camión. {$cual} y se liquidan con él cuando regrese."
+            // Lo levantado ayer ya va en él; si es el de hoy, lo de hoy sí hay que marcarlo.
+            .($salida !== null && $salida->fecha->lt(today()) ? " Lo que ya va en el {$salida->codigo} no hace falta marcarlo." : '')
+            .' Lo que no salga pasa solo al manifiesto siguiente al liquidar.';
+    }
+
+    /**
+     * «Salen hoy»: pasa los marcados al manifiesto que sale hoy.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function mandarHoy(array $data): void
+    {
+        $usuario = Acceso::usuario() ?? abort(403);
+        $ids = array_values(array_unique([...self::marcadosDe($data, 'atrasados'), ...self::marcadosDe($data, 'de_hoy')]));
+
+        if ($ids === []) {
+            Notification::make()->title('No marcó ningún pedido.')->warning()->send();
+
+            return;
+        }
+
+        $mandados = app(SalenHoy::class)->mandar($ids, $usuario);
+        $this->paraSalirHoy = null;
+
+        if ($mandados['pedidos'] === 0) {
+            Notification::make()->title('Ya no se pudo: otra persona los imprimió o ya salen hoy.')->warning()->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title(($mandados['pedidos'] === 1 ? '1 pedido sale hoy' : "{$mandados['pedidos']} pedidos salen hoy").': van en el '.implode(', ', $mandados['manifiestos']).'.')
+            ->body('Ya están en su cuadro, para validarlos e imprimirlos con lo demás.')
+            ->success()
+            ->send();
+    }
+
+    /**
+     * Los ids marcados en una lista del modal.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return list<int>
+     */
+    private static function marcadosDe(array $data, string $campo): array
+    {
+        $valor = $data[$campo] ?? null;
+
+        return is_array($valor) ? self::idsDelFiltro($valor) : [];
     }
 
     /**

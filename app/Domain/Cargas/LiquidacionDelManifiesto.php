@@ -35,10 +35,13 @@ use Illuminate\Support\Facades\DB;
  *    sola y lleva las facturas (2026-11-30, el cliente: «desde que se
  *    imprime, el manifiesto aparece en Liquidaciones»). Así sale en
  *    Liquidaciones → Por liquidar. No la cuenta como empezada.
- *  - preparar(): "Liquidar" del manifiesto en Pedidos → Impreso. Pide que
- *    todos sus pedidos estén impresos (o anulados): los que falten de
- *    validar o de imprimir se terminan antes. Abre (o retoma) su
- *    liquidación.
+ *  - preparar(): "Liquidar" del manifiesto en Pedidos → Impreso. Abre (o
+ *    retoma) su liquidación. Desde el 2026-12-19 (pedido del cliente: el
+ *    encargado escoge lo que sale hoy, «Salen hoy», y eso se liquida) no
+ *    pide que todos sus pedidos estén impresos: los que no se imprimieron
+ *    no salieron, y al liquidarlo pasan solos al manifiesto que sigue
+ *    (pasarLoQueNoSeImprimio(), desde LiquidarCarga). Antes había que
+ *    terminarlos (o anularlos) primero.
  *  - sincronizar(): lo que entra en el cuadre. Todas las facturas del
  *    manifiesto que van en camión (no las ventas en bodega que el cliente
  *    se llevó) y que no se liquidaron ya; si alguna iba en una carga de
@@ -54,7 +57,9 @@ use Illuminate\Support\Facades\DB;
  * las demás impresas ya se entregaron (Liquidado).
  *
  * Solo las de un vendedor (2026-12-18, pedido del cliente: el vendedor que
- * factura el mismo día va liquidando lo suyo): preparar() con $vendedorId
+ * factura el mismo día va liquidando lo suyo; desde el 19/12 lo que sale el
+ * mismo día lo escoge bodega en «Salen hoy» y se liquida con el manifiesto,
+ * pero esta sigue para quien la use): preparar() con $vendedorId
  * abre una liquidación aparte (Carga con vendedor_id) con solo las facturas
  * de ese vendedor. Pide que estén impresos solo sus pedidos; los de los
  * demás pueden seguir pendientes. No lleva órdenes de cambio y no cierra el
@@ -81,10 +86,10 @@ final class LiquidacionDelManifiesto
                 throw new ReglaNegocioException("El manifiesto {$manifiesto->codigo} ya se liquidó.");
             }
 
-            self::exigirImpresos($manifiesto, $vendedorId);
-
             if ($vendedorId === null) {
                 self::exigirSinAparte($manifiesto);
+            } else {
+                self::exigirImpresos($manifiesto, $vendedorId);
             }
 
             $carga = $vendedorId === null ? self::liquidacionDe($manifiesto, $usuario) : self::liquidacionDelVendedor($manifiesto, $vendedorId, $usuario);
@@ -203,9 +208,10 @@ final class LiquidacionDelManifiesto
     }
 
     /**
-     * Al liquidar: el manifiesto no puede tener pedidos sin imprimir ni
-     * facturas que no estén en la liquidación (se imprimieron después de
-     * abrirla).
+     * Al liquidar: el manifiesto no puede tener facturas que no estén en la
+     * liquidación (se imprimieron después de abrirla). La de solo un
+     * vendedor, además, pide impresos sus pedidos; en la general los que no
+     * se imprimieron pasan al que sigue.
      */
     public static function revisarAntesDeLiquidar(Carga $carga): void
     {
@@ -215,9 +221,9 @@ final class LiquidacionDelManifiesto
             return;
         }
 
-        self::exigirImpresos($manifiesto, $carga->vendedor_id);
-
-        if (! $carga->esDeUnVendedor()) {
+        if ($carga->esDeUnVendedor()) {
+            self::exigirImpresos($manifiesto, $carga->vendedor_id);
+        } else {
             self::exigirSinAparte($manifiesto);
         }
 
@@ -237,11 +243,52 @@ final class LiquidacionDelManifiesto
      */
     public static function sinImprimir(Manifiesto $manifiesto, ?int $vendedorId = null): int
     {
+        return self::pedidosSinImprimir($manifiesto, $vendedorId)->count();
+    }
+
+    /**
+     * Los pedidos del manifiesto (o, con $vendedorId, de ese vendedor) que
+     * faltan de validar o de imprimir.
+     *
+     * @return Builder<Pedido>
+     */
+    public static function pedidosSinImprimir(Manifiesto $manifiesto, ?int $vendedorId = null): Builder
+    {
         return Pedido::query()
             ->where('manifiesto_id', $manifiesto->id)
             ->when($vendedorId !== null, fn (Builder $q): Builder => $q->where('vendedor_id', $vendedorId))
-            ->whereIn('estado', [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value])
-            ->count();
+            ->whereIn('estado', [EstadoPedido::Pendiente->value, EstadoPedido::PorImprimir->value]);
+    }
+
+    /**
+     * Al liquidar el manifiesto (LiquidarCarga, la general, ya con el
+     * manifiesto liquidado): sus pedidos que no se imprimieron no salieron.
+     * Pasan al que sigue (Manifiesto::paraLoQueSigue: el abierto de hoy, o
+     * el de mañana si ese ya se está liquidando), igual que la orden de
+     * cambio que no se entregó, con la bitácora en los dos. Siguen como
+     * estaban (por validar o validados).
+     *
+     * @return array{pedidos: int, a: string|null} cuántos pasaron y a cuál ("MAN-COP-00013")
+     */
+    public static function pasarLoQueNoSeImprimio(Manifiesto $manifiesto, User $usuario): array
+    {
+        $pedidos = self::pedidosSinImprimir($manifiesto)->with('cliente:id,nombre')->orderBy('id')->lockForUpdate()->get();
+
+        if ($pedidos->isEmpty()) {
+            return ['pedidos' => 0, 'a' => null];
+        }
+
+        $siguiente = Manifiesto::paraLoQueSigue($manifiesto->bodega_id, "Con pedidos que no se imprimieron en el {$manifiesto->codigo}");
+
+        foreach ($pedidos as $pedido) {
+            $cual = Bitacora::delPedido($pedido);
+            $pedido->forceFill(['manifiesto_id' => $siguiente->id])->save();
+
+            Bitacora::anotar($manifiesto->id, AccionBitacora::PasoPedido, "{$cual} · no se imprimió: pasa al {$siguiente->codigo}", $usuario, $pedido->id);
+            Bitacora::anotar($siguiente->id, AccionBitacora::LlegoPedido, "{$cual} · no se imprimió en el {$manifiesto->codigo}", $usuario, $pedido->id);
+        }
+
+        return ['pedidos' => $pedidos->count(), 'a' => $siguiente->codigo];
     }
 
     /**

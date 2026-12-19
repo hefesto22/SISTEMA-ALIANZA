@@ -140,8 +140,8 @@ final class DiasDeFacturacion
             ->selectRaw('manifiesto_id, COUNT(*) AS cambios')
             ->groupBy('manifiesto_id');
 
-        // Los pedidos que faltan de validar o de imprimir (así no se liquida). Con un
-        // solo vendedor escogido se liquidan aparte sus facturas: cuentan solo los suyos.
+        // Los pedidos que faltan de validar o de imprimir (al liquidar pasan al que sigue). Con un
+        // solo vendedor escogido se liquidan aparte sus facturas: cuentan solo los suyos (así no se liquida).
         $vendedor = $liquidadas ? null : $filtro->vendedorParaLiquidar();
         $sinImprimir = Pedido::query()
             ->toBase()

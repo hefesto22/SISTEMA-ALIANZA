@@ -115,7 +115,7 @@ function manifiestoDe(Pedido $pedido): Manifiesto
     return Manifiesto::query()->findOrFail($pedido->manifiesto_id);
 }
 
-test('el manifiesto se liquida completo: lleva sus facturas, no se abre con pedidos sin imprimir y es de su bodega', function (): void {
+test('el manifiesto se liquida completo: lleva sus facturas y es de su bodega', function (): void {
     $uno = pedidoParaCarga($this, 10);
     $dos = pedidoParaCarga($this, 5);
     $tres = preventaParaLiquidar($this, 4);
@@ -130,7 +130,6 @@ test('el manifiesto se liquida completo: lleva sus facturas, no se abre con pedi
         ->and(Manifiesto::paraLoQueSigue($this->bodega->id)->id)->toBe($manifiesto->id);
 
     expect([$dos->manifiesto_id, $tres->manifiesto_id])->toBe([$manifiesto->id, $manifiesto->id])
-        ->and($preparar)->toThrow(ReglaNegocioException::class, 'Falta 1 pedido del manifiesto MAN-COP-00001 por validar o imprimir')
         ->and($abierta->fresh()?->empezada())->toBeFalse();
 
     app(ValidarDespacho::class)->ejecutar($tres, [], $this->encargado);
@@ -163,9 +162,7 @@ test('las facturas de un vendedor se liquidan aparte aunque falten pedidos de ot
     $manifiesto = manifiestoDe($suyo);
     $liquidacion = app(LiquidacionDelManifiesto::class);
 
-    // Todo el manifiesto no: falta el pedido del otro. Solo las de HO48 sí.
-    expect(fn () => $liquidacion->preparar($manifiesto, $this->encargado))->toThrow(ReglaNegocioException::class, 'Falta 1 pedido');
-
+    // Solo las de HO48, aunque falte el pedido del otro.
     $aparte = $liquidacion->preparar($manifiesto, $this->encargado, $humberto->id);
 
     expect([$aparte->vendedor_id, $aparte->esDeUnVendedor(), str_starts_with($aparte->nombre(), 'MAN-COP-00001 · HO48')])->toBe([$humberto->id, true, true])
@@ -330,13 +327,11 @@ test('bodega liquida el manifiesto desde Pedidos → Impreso, lo ve, imprime sus
     $manifiesto = manifiestoDe($uno);
     $this->actingAs($this->encargado);
 
-    // Con un pedido sin validar no se liquida: el cuadro lo dice y el botón avisa.
+    // Con un pedido sin validar el cuadro lo dice, pero igual se puede liquidar (al liquidar pasa al que sigue: SalenHoyTest).
     Livewire::test(ListPedidos::class)
         ->set('activeTab', EstadoPedido::Impreso->value)
-        ->assertSee(['MAN-COP-00001', 'Falta 1 pedido por validar o imprimir', 'Liquidar'])
-        ->callAction('liquidarManifiesto', arguments: ['manifiesto' => $manifiesto->id])
-        ->assertNotified('Falta 1 pedido del manifiesto MAN-COP-00001 por validar o imprimir: termínelos (o anúlelos) antes de liquidar.')
-        ->assertNoRedirect();
+        ->assertSee(['MAN-COP-00001', '1 pedido sin imprimir', 'Liquidar'])
+        ->assertDontSee('Falta 1 pedido por validar o imprimir');
 
     app(ValidarDespacho::class)->ejecutar($pendiente, [], $this->encargado);
     imprimir($pendiente, $this->encargado);

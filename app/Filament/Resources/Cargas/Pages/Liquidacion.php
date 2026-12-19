@@ -24,6 +24,7 @@ use App\Models\Carga;
 use App\Models\CargaFactura;
 use App\Models\CargaReposicion;
 use App\Models\Devolucion;
+use App\Models\Pedido;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
@@ -462,6 +463,10 @@ class Liquidacion extends Page
             return;
         }
 
+        // Los pedidos que no se imprimieron (no salieron) pasan al manifiesto que sigue: se avisa a cuál.
+        $manifiesto = $carga->esDeUnVendedor() ? null : $carga->manifiesto;
+        $noSalieron = $manifiesto === null ? [] : LiquidacionDelManifiesto::pedidosSinImprimir($manifiesto)->pluck('id')->all();
+
         try {
             $carga = app(LiquidarCarga::class)->ejecutar($carga, $this->datos(), $usuario);
         } catch (ReglaNegocioException $e) {
@@ -470,8 +475,11 @@ class Liquidacion extends Page
             return;
         }
 
+        $pasaron = $noSalieron === [] ? null : Pedido::query()->whereKey($noSalieron)->with('manifiesto:id,codigo')->first()?->manifiesto?->codigo;
+
         Notification::make()
             ->title("{$carga->nombre()} liquidado: ".mb_strtolower($carga->diferenciaTexto()))
+            ->body($noSalieron === [] ? null : (count($noSalieron) === 1 ? '1 pedido no se imprimió: pasa al ' : count($noSalieron).' pedidos no se imprimieron: pasan al ').($pasaron ?? 'manifiesto que sigue').'.')
             ->success()
             ->send();
 
