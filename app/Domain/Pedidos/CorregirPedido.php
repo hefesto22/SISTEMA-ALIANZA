@@ -27,7 +27,9 @@ use Illuminate\Support\Facades\DB;
  * (con el motivo) y al reimprimir se emite una nueva que la sustituye.
  * Un impreso se corrige solo el día en que se imprimió su factura: después,
  * lo que regrese va como devolución y lo que pidan de más, en otro pedido.
- * Si no cambió ninguna cantidad no se corrige: no se gasta un número.
+ * Si no cambió ninguna cantidad no se corrige: no se gasta un número;
+ * salvo que cambie la bonificación (2026-12-19: una promoción que ahora sí
+ * cumple, como un producto que se agregó a la línea): entra el regalo.
  * Si solo cambió de contado a crédito o al revés ($aCredito, antes de
  * imprimir), se cambia eso y nada más (CambiarCondicion).
  *
@@ -83,15 +85,18 @@ final class CorregirPedido
 
             AjustarLineas::aplicar($pedido, $sale, faltaSaleCompleta: false, nuevas: $nuevas);
 
-            if (self::cantidades($pedido) === $antes) {
-                if ($cambiaCondicion) {
-                    return $pedido;
-                }
+            $sinCambios = self::cantidades($pedido) === $antes;
 
-                throw new ReglaNegocioException("No cambió ninguna cantidad del pedido {$pedido->numero}: no hay nada que corregir.");
+            if ($sinCambios && $cambiaCondicion) {
+                return $pedido;
             }
 
             $this->recalcular->ejecutar($pedido, preciosVigentes: false, respetarPromocionesDelPedido: true);
+
+            // Sin cambiar cantidades solo se corrige si cambió la bonificación.
+            if ($sinCambios && self::cantidades($pedido->load('items')) === $antes) {
+                throw new ReglaNegocioException("No cambió ninguna cantidad del pedido {$pedido->numero}: no hay nada que corregir.");
+            }
 
             // Lo que ya salió se toma del kárdex. Los validados antes de que
             // hubiera inventario no sacaron nada: a esos no se les devuelve.
