@@ -126,6 +126,23 @@ function facturasDeManifiesto(object $prueba): array
     return [$ana, $marlon, $otra];
 }
 
+test('en la sublista de productos las sueltas que completan una caja salen como caja; lo que sobra queda en Unid.', function (): void {
+    // Como la GALLETA MARÍA: UN y CJ20.
+    $galleta = Producto::factory()->precio(5.0, 7.0)->conCaja(20)->create(['descripcion' => 'GALLETA DE PRUEBA', 'categoria_id' => $this->jabon->categoria_id]);
+
+    imprimirParaManifiesto($this, [
+        pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($galleta)->id, 12]]),
+        pedidoDeManifiesto($this, $this->norte, $this->marlon, [[caja($galleta)->id, 1], [presentacion($galleta)->id, 13]]),
+    ]);
+
+    $d = Sublista::delManifiesto($this->admin, Manifiesto::query()->sole(), null);
+    $fila = collect($d['productos'])->keyBy('descripcion')->get('GALLETA DE PRUEBA');
+
+    // 1 CJ20 y 25 UN sueltas (12 + 13) = 2 CJ20 y 5 UN.
+    expect([$fila['udc'] ?? null, $fila['cajas'] ?? null, $fila['unidades'] ?? null])->toBe(['CJ20', [['sigla' => 'CJ20', 'cantidad' => 2]], 5])
+        ->and([$d['cajas'], $d['unidades']])->toBe([2, 5]);
+});
+
 test('cada bodega abre un manifiesto por día con su primera preventa, solo, con su número seguido', function (): void {
     $otraBodega = Bodega::factory()->create(['codigo' => 'OCO']);
     $deOco = Cliente::factory()->create(['bodega_id' => $otraBodega->id]);

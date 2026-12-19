@@ -16,6 +16,7 @@ use App\Models\Factura;
 use App\Models\Manifiesto;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
+use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\Reposicion;
 use App\Models\Ruta;
@@ -661,7 +662,52 @@ final class Sublista
             }
         }
 
-        return [self::renglones($cobra), self::renglones($regalo)];
+        return [self::renglones(self::completarCajas($cobra)), self::renglones(self::completarCajas($regalo))];
+    }
+
+    /**
+     * Las sueltas que completan una caja salen como caja (2026-12-19, pedido
+     * del cliente: "si hay x cantidad de unidades y completan una caja se
+     * coloca como una caja"; 20 UN de GALLETA MARÍA, que viene en CJ20, son
+     * 1 CJ20). De la caja activa más grande del producto a la más chica; lo
+     * que no completa ninguna queda en Unid.
+     *
+     * @param array<int, array{grupo: string, codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}> $filas
+     *
+     * @return array<int, array{grupo: string, codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}>
+     */
+    private static function completarCajas(array $filas): array
+    {
+        if ($filas === []) {
+            return $filas;
+        }
+
+        $cajas = Presentacion::query()
+            ->with('unidadMedida')
+            ->whereIn('producto_id', array_keys($filas))
+            ->where('activo', true)
+            ->where('es_base', false)
+            ->where('contenido', '>', 1)
+            ->orderByDesc('contenido')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('producto_id');
+
+        foreach ($filas as $id => $fila) {
+            foreach ($cajas->get($id) ?? [] as $caja) {
+                if ($fila['unidades'] < $caja->contenido) {
+                    continue;
+                }
+
+                $completas = intdiv($fila['unidades'], $caja->contenido);
+                $fila['cajas'][$caja->sigla()] = ($fila['cajas'][$caja->sigla()] ?? 0) + $completas;
+                $fila['unidades'] -= $completas * $caja->contenido;
+            }
+
+            $filas[$id] = $fila;
+        }
+
+        return $filas;
     }
 
     /**
