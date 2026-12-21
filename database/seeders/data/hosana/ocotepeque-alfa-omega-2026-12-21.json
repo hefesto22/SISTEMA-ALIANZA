@@ -1,0 +1,11 @@
+{
+  "nota": "Productos de ALFA Y OMEGA (500007) de la factura 000-001-01-00114508 del 17/12/2026 a Distribuidora Hosana, Lucerna, Ocotepeque (ruta Occidente - Cucuyagua), que no estaban en hosana (21/12/2026, pedido del cliente: los tres marcados; los demás de la factura ya estaban). Con el código de barras y la descripción de la factura, como sus hermanos del conteo de Ocotepeque (FAST CHICHAROS 410 GR, COLGATE PASTA DENTAL ORIGINAL 75ML, PALMOLIVE JABON ... 72X150GR): su categoría y su tipo. Sin precio y sin stock infinito: el costo y el precio entran con la compra (el % de su categoría). El cliente dijo «sandía fresa»; la factura dice SANDIA Y LYCHEE.",
+  "bodega": "OCO",
+  "historial": "Productos de Alfa y Omega para Ocotepeque (21/12/2026)",
+  "stock_infinito": false,
+  "productos": [
+    {"codigo": "6938638295410", "descripcion": "FAST CHICHAROS 230 GR", "proveedor": "ALFA Y OMEGA", "proveedor_codigo": "500007", "categoria": "GENERAL", "unidad": "CJ", "contenido": 24, "precio": null, "precio_un": null, "tipo": "ENLATADOS Y CONSERVAS"},
+    {"codigo": "7509546000985", "descripcion": "COLGATE PASTA DENTAL TRIPLE ACCION 75ML", "proveedor": "ALFA Y OMEGA", "proveedor_codigo": "500007", "categoria": "GENERAL", "unidad": "CJ", "contenido": 72, "precio": null, "precio_un": null, "tipo": "CUIDADO ORAL"},
+    {"codigo": "7509546684819", "descripcion": "PALMOLIVE JABON SANDIA Y LYCHEE 72X150GR", "proveedor": "ALFA Y OMEGA", "proveedor_codigo": "500007", "categoria": "CUIDADO HOGAR", "unidad": "CJ", "contenido": 72, "precio": null, "precio_un": null, "tipo": "JABONES DE TOCADOR"}
+  ]
+}

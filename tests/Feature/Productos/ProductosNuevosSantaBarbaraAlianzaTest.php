@@ -15,6 +15,7 @@ use App\Models\Proveedor;
 use App\Models\User;
 use Database\Seeders\BodegaSeeder;
 use Database\Seeders\Productos4ASantaBarbaraAlianzaSeeder;
+use Database\Seeders\ProductosAlfaOmegaOcotepequeHosanaSeeder;
 use Database\Seeders\ProductosNuevosSantaBarbaraAlianzaSeeder;
 use Database\Seeders\ProductosRosaValleOcotepequeHosanaSeeder;
 
@@ -132,4 +133,32 @@ test('los de Rosa Valle para Ocotepeque (hosana) entran con su proveedor por có
         ->and(PreciosDeBodega::seVende($silueta->id, $oco))->toBeTrue()
         ->and(PreciosDeBodega::seVende($silueta->id, $cop))->toBeFalse()
         ->and(StockInfinitoEnBodega::de($oco, [$silueta->id, $menta->id, $xedex->id]))->toBe([]);
+});
+
+test('los de Alfa y Omega para Ocotepeque (hosana): chícharos 230, Colgate triple acción y Palmolive sandía, con su categoría y tipo, sin precio y sin stock infinito, solo para OCO', function (): void {
+    $this->seed(BodegaSeeder::class);
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+    $alfa = Proveedor::factory()->create(['codigo' => '500007', 'nombre' => 'ALFA Y OMEGA']);
+    Categoria::query()->create(['proveedor_id' => $alfa->id, 'nombre' => 'CUIDADO HOGAR', 'margen' => 0.2]);
+    $antes = Producto::query()->count();
+
+    $this->seed(ProductosAlfaOmegaOcotepequeHosanaSeeder::class);
+    $this->seed(ProductosAlfaOmegaOcotepequeHosanaSeeder::class);
+
+    $oco = (int) Bodega::query()->where('codigo', 'OCO')->value('id');
+    $cop = (int) Bodega::query()->where('codigo', 'COP')->value('id');
+    $nuevos = Producto::query()->whereIn('codigo', ['6938638295410', '7509546000985', '7509546684819'])->with(['categoria', 'presentaciones', 'tipo'])->orderBy('codigo')->get();
+
+    expect(Producto::query()->count())->toBe($antes + 3)
+        ->and($nuevos->pluck('descripcion')->all())->toBe(['FAST CHICHAROS 230 GR', 'COLGATE PASTA DENTAL TRIPLE ACCION 75ML', 'PALMOLIVE JABON SANDIA Y LYCHEE 72X150GR'])
+        ->and($nuevos->every(fn (Producto $p): bool => $p->proveedor_id === $alfa->id))->toBeTrue()
+        // La categoría que ya tenía (CUIDADO HOGAR 20 %); GENERAL, que no estaba, con 16 %.
+        ->and($nuevos->map(fn (Producto $p): array => [$p->categoria->nombre, (float) $p->categoria->margen, $p->tipo?->nombre, $p->presentaciones->max('contenido')])->all())->toBe([
+            ['GENERAL', 0.16, 'ENLATADOS Y CONSERVAS', 24],
+            ['GENERAL', 0.16, 'CUIDADO ORAL', 72],
+            ['CUIDADO HOGAR', 0.2, 'JABONES DE TOCADOR', 72],
+        ])
+        ->and($nuevos->every(fn (Producto $p): bool => PreciosDeBodega::seVende($p->id, $oco) && ! PreciosDeBodega::seVende($p->id, $cop)))->toBeTrue()
+        ->and(StockInfinitoEnBodega::de($oco, array_values(array_map(intval(...), $nuevos->pluck('id')->all()))))->toBe([]);
 });
