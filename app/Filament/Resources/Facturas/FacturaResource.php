@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Facturas;
 
+use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Facturacion\AnularFacturaEnBodega;
 use App\Enums\ModoImpresion;
 use App\Filament\Resources\Facturas\Pages\ListFacturas;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
@@ -17,6 +19,9 @@ use App\Support\Busqueda;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Textarea;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\FontWeight;
@@ -214,7 +219,65 @@ class FacturaResource extends Resource
                         }),
                     ModoImpresion::Copia,
                 ),
+                self::accionAnular(),
             ]);
+    }
+
+    /**
+     * «Anular» la factura de un pedido impreso que todavía no se liquidó
+     * (AnularFacturaEnBodega, 2026-12-21): el encargado de la bodega o
+     * administración (PedidoPolicy::anularFactura). El pedido vuelve a
+     * pendiente o se anula.
+     */
+    public static function accionAnular(): Action
+    {
+        return Action::make('anular')
+            ->label('Anular')
+            ->tooltip('Anular la factura')
+            ->icon(Heroicon::OutlinedNoSymbol)
+            ->iconButton()
+            ->color('danger')
+            ->visible(fn (Factura $record): bool => ! $record->estaAnulada() && Gate::allows('anularFactura', $record->pedido))
+            ->requiresConfirmation()
+            ->modalHeading(fn (Factura $record): string => "Anular la factura {$record->numero}")
+            ->modalDescription(fn (Factura $record): string => "{$record->cliente_nombre} · ".lempiras($record->total).'. Lo que salió regresa a la bodega y sale de la liquidación. Retire la factura y guarde el original y las copias marcados ANULADA. No se puede deshacer.')
+            ->schema([
+                Radio::make('pedido')
+                    ->label('¿Y el pedido?')
+                    ->options([
+                        'pendiente' => 'Vuelve a pendiente: se corrige, se valida y se imprime otra vez (con otro número)',
+                        'anular'    => 'Se anula: no se entrega',
+                    ])
+                    ->default('pendiente')
+                    ->required(),
+                Textarea::make('motivo')
+                    ->label('¿Por qué se anula?')
+                    ->placeholder('Ej. No se revisó bien: iban 2 cajas y eran 3.')
+                    ->required()
+                    ->maxLength(200)
+                    ->rows(2),
+            ])
+            ->modalSubmitActionLabel('Sí, anular')
+            ->action(function (array $data, Factura $record): void {
+                $usuario = Acceso::usuario() ?? abort(403);
+                $vuelve = ($data['pedido'] ?? 'pendiente') !== 'anular';
+
+                try {
+                    $pedido = app(AnularFacturaEnBodega::class)->ejecutar($record, $usuario, is_string($data['motivo'] ?? null) ? $data['motivo'] : '', $vuelve);
+                } catch (ReglaNegocioException $e) {
+                    Notification::make()->title($e->getMessage())->danger()->send();
+
+                    return;
+                }
+
+                Notification::make()
+                    ->title("Factura {$record->numero} anulada")
+                    ->body($vuelve
+                        ? "El pedido {$pedido->numero} volvió a pendiente: corríjalo, valídelo e imprímalo otra vez."
+                        : "El pedido {$pedido->numero} quedó anulado.")
+                    ->success()
+                    ->send();
+            });
     }
 
     public static function getPages(): array

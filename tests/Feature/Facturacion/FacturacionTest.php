@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Facturacion\AnularFacturaEnBodega;
 use App\Domain\Facturacion\FacturaMatricial;
 use App\Domain\Facturacion\RenglonFactura;
 use App\Domain\Pedidos\CorregirPedido;
@@ -24,6 +25,7 @@ use App\Models\Cai;
 use App\Models\Cliente;
 use App\Models\DatosFiscales;
 use App\Models\Factura;
+use App\Models\MovimientoInventario;
 use App\Models\Municipio;
 use App\Models\Pedido;
 use App\Models\Producto;
@@ -272,6 +274,61 @@ test('corregir un impreso anula su factura; la nueva la sustituye y todo queda e
         ->set('activeTab', 'anuladas')
         ->assertCanSeeTableRecords([$original])
         ->assertCanNotSeeTableRecords([$nueva]);
+});
+
+test('el encargado anula desde Facturas una factura impresa sin liquidar: lo que salió regresa, el pedido vuelve a pendiente y la nueva factura la sustituye', function (): void {
+    Cai::factory()->create(['punto_emision' => '001']);
+
+    $pedido = pedidoValidado($this->cop, $this->vendedores['COP'], $this->gravado, $this->exento);
+
+    $this->actingAs($this->encargados['COP']);
+    imprimir($pedido, $this->encargados['COP'], ModoImpresion::Originales);
+
+    $factura = Factura::query()->where('pedido_id', $pedido->id)->sole();
+
+    Livewire::test(ListFacturas::class)
+        ->callAction(TestAction::make('anular')->table($factura), data: ['pedido' => 'pendiente', 'motivo' => 'No se revisó bien'])
+        ->assertNotified("Factura {$factura->numero} anulada");
+
+    expect($factura->fresh()?->estado)->toBe(EstadoFactura::Anulada)
+        ->and($factura->fresh()?->anulada_por)->toBe($this->encargados['COP']->id)
+        ->and($factura->fresh()?->motivo_anulacion)->toBe('ANULADA EN BODEGA: NO SE REVISÓ BIEN')
+        ->and($pedido->fresh()?->estado)->toBe(EstadoPedido::Pendiente)
+        ->and($pedido->fresh()?->facturaPorSustituir()?->id)->toBe($factura->id)
+        ->and((int) MovimientoInventario::query()->where('pedido_id', $pedido->id)->sum('cantidad'))->toBe(0);
+
+    // Se valida y se imprime otra vez: sale otra factura que sustituye a la anulada.
+    app(ValidarDespacho::class)->ejecutar($pedido->fresh() ?? $pedido, [], $this->admin);
+    imprimir($pedido, $this->encargados['COP'], ModoImpresion::Originales);
+
+    $nueva = Factura::query()->where('pedido_id', $pedido->id)->where('estado', EstadoFactura::Vigente)->sole();
+
+    expect($nueva->reemplaza_a_id)->toBe($factura->id)
+        ->and($nueva->numero)->not->toBe($factura->numero);
+
+    // La anulada ya no se vuelve a anular.
+    Livewire::test(ListFacturas::class)
+        ->set('activeTab', 'todas')
+        ->assertActionHidden(TestAction::make('anular')->table($factura))
+        ->assertActionVisible(TestAction::make('anular')->table($nueva));
+});
+
+test('al anular la factura el pedido también se puede anular; sin motivo no se anula', function (): void {
+    Cai::factory()->create(['punto_emision' => '001']);
+
+    $pedido = pedidoValidado($this->cop, $this->vendedores['COP'], $this->gravado, $this->exento);
+    imprimir($pedido, $this->encargados['COP'], ModoImpresion::Originales);
+    $factura = Factura::query()->where('pedido_id', $pedido->id)->sole();
+
+    expect(fn () => app(AnularFacturaEnBodega::class)->ejecutar($factura, $this->encargados['COP'], '  ', false))
+        ->toThrow(ReglaNegocioException::class, 'Escriba por qué se anula la factura.');
+
+    app(AnularFacturaEnBodega::class)->ejecutar($factura, $this->encargados['COP'], 'El cliente ya no lo quiso', false);
+
+    expect($factura->fresh()?->estado)->toBe(EstadoFactura::Anulada)
+        ->and($pedido->fresh()?->estado)->toBe(EstadoPedido::Anulado)
+        ->and(fn () => app(AnularFacturaEnBodega::class)->ejecutar($factura, $this->encargados['COP'], 'otra vez', false))
+        ->toThrow(ReglaNegocioException::class, 'ya está anulada');
 });
 
 test('en Facturas el encargado ve solo las de su bodega', function (): void {

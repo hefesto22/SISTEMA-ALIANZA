@@ -79,6 +79,15 @@ class PedidoPolicy
     }
 
     /**
+     * Anular la factura de un pedido impreso que todavía no se liquidó
+     * (AnularFacturaEnBodega, 2026-12-21): bodega o administración.
+     */
+    public function anularFactura(User $user, Pedido $pedido): bool
+    {
+        return $pedido->estado === EstadoPedido::Impreso && $this->leTocaABodega($user, $pedido);
+    }
+
+    /**
      * Imprimirlo cuenta como impresión (pasa a Impreso); los demás solo ven la hoja.
      */
     public function imprimir(User $user, Pedido $pedido): bool
