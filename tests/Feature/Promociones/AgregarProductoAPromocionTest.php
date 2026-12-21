@@ -17,9 +17,11 @@ use App\Models\User;
 use Illuminate\Support\Carbon;
 
 /**
- * promociones:agregar-producto (2026-12-19, pedido del cliente): la Raptor
- * 500 ml del sistema anterior (28001095) es la que aquí se vende como
- * 28001247; la línea 261201-12 vale para las dos.
+ * promociones:agregar-producto, a pedido del cliente:
+ *  - 2026-12-19: la Raptor 500 ml del sistema anterior (28001095) es la que
+ *    aquí se vende como 28001247; la línea 261201-12 vale para las dos.
+ *  - 2026-12-21: el 18+1 del néctar 330 ml FCA (261201-22, manzana y
+ *    melocotón, se mezclan) también vale para la pera 28000251.
  */
 test('el mismo producto con otro código entra a la línea y lo validado sin imprimir y las preventas llevan la bonificación', function (): void {
     $this->travelTo(Carbon::parse('2026-12-19 10:00'));
@@ -86,4 +88,71 @@ test('el mismo producto con otro código entra a la línea y lo validado sin imp
     expect($linea->condiciones()->count())->toBe(2)
         ->and($regalo($validado))->toBe(1)
         ->and($regalo($pendiente))->toBe(1);
+});
+
+test('otro sabor entra a la línea que se mezcla: lo validado que con él junta la compra y las preventas sin stock infinito llevan el regalo', function (): void {
+    $this->travelTo(Carbon::parse('2026-12-21 10:00'));
+
+    $oco = Bodega::factory()->create(['codigo' => 'OCO']);
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+    $encargado = User::factory()->create(['bodega_id' => $oco->id]);
+    $encargado->assignRole(Rol::Bodega->value);
+    $vendedor = User::factory()->create(['bodega_id' => $oco->id]);
+    $vendedor->assignRole(Rol::Vendedor->value);
+    $edt = Proveedor::factory()->create(['codigo' => '500016']);
+    $manzana = Producto::factory()->precio(7.38, 8.69)->conCaja(18)->create(['codigo' => '28000249', 'proveedor_id' => $edt->id]);
+    $melocoton = Producto::factory()->precio(7.38, 8.69)->conCaja(18)->create(['codigo' => '28000250', 'proveedor_id' => $edt->id]);
+    $pera = Producto::factory()->precio(7.38, 8.69)->conCaja(18)->create(['codigo' => '28000251', 'proveedor_id' => $edt->id]);
+    $regalo = Producto::factory()->precio(5.51, 6.48)->conCaja(24)->create(['codigo' => '28001395', 'proveedor_id' => $edt->id]);
+
+    facturacionLista();
+
+    // 18 + 1 de melocotón 200 ml, mezclando manzana y melocotón.
+    $linea = app(GuardarPlanPromocion::class)->ejecutar(null, [
+        'proveedor_id'  => $edt->id,
+        'nombre'        => 'EDT OCOTEPEQUE DICIEMBRE 2026',
+        'vigente_desde' => '2026-12-01',
+        'vigente_hasta' => '2026-12-31',
+        'lineas'        => [['id' => null, 'productos' => [$manzana->id, $melocoton->id], 'compra' => 18, 'regala' => 1, 'mezclar' => true, 'regalo_id' => $regalo->id, 'tope' => 419, 'topes' => [$oco->id => 419]]],
+    ], $admin)->promociones()->sole();
+
+    $nuevo = fn (): Pedido => Pedido::query()->create([
+        'bodega_id'   => $oco->id,
+        'cliente_id'  => Cliente::factory()->create(['bodega_id' => $oco->id])->id,
+        'vendedor_id' => $vendedor->id,
+        'fecha'       => now(),
+    ]);
+
+    // 9 de manzana y 9 de pera, validado: sin la pera no llega a 18.
+    $validado = $nuevo();
+    $validado->items()->create(['producto_id' => $manzana->id, 'presentacion_id' => presentacion($manzana)->id, 'cantidad' => 9]);
+    $validado->items()->create(['producto_id' => $pera->id, 'presentacion_id' => presentacion($pera)->id, 'cantidad' => 9]);
+    app(RecalcularPedido::class)->ejecutar($validado);
+    app(ValidarDespacho::class)->ejecutar($validado, [], $encargado);
+
+    // Una caja de pera, pendiente y sin stock infinito.
+    $pendiente = $nuevo();
+    $pendiente->items()->create(['producto_id' => $pera->id, 'presentacion_id' => presentacion($pera, 18)->id, 'cantidad' => 1]);
+    app(RecalcularPedido::class)->ejecutar($pendiente);
+
+    $regalado = fn (Pedido $pedido): int => (int) $pedido->items()->where('bonificacion', true)->where('producto_id', $regalo->id)->get()->sum(fn (PedidoItem $item): int => $item->cantidadFacturable());
+
+    expect($validado->fresh()?->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and($regalado($validado))->toBe(0)
+        ->and($regalado($pendiente))->toBe(0);
+
+    $this->artisan('promociones:agregar-producto', ['tiene' => '28000249', 'agregar' => '28000251'])->assertSuccessful();
+
+    expect($linea->condiciones()->orderBy('producto_id')->pluck('producto_id')->all())->toBe([$manzana->id, $melocoton->id, $pera->id])
+        ->and($validado->fresh()?->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and($regalado($validado))->toBe(1)
+        ->and($regalado($pendiente))->toBe(1);
+
+    // Otra vez: ya está en la línea y ya llevan el regalo.
+    $this->artisan('promociones:agregar-producto', ['tiene' => '28000249', 'agregar' => '28000251'])->assertSuccessful();
+
+    expect($linea->condiciones()->count())->toBe(3)
+        ->and($regalado($validado))->toBe(1)
+        ->and($regalado($pendiente))->toBe(1);
 });

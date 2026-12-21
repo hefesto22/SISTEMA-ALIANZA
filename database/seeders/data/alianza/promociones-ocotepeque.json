@@ -16,14 +16,15 @@
           "codigo": "261201-22",
           "productos": [
             "28000249",
-            "28000250"
+            "28000250",
+            "28000251"
           ],
           "compra": 18,
           "mezclar": true,
           "regalo": "28001395",
           "regala": 1,
           "tope": 419,
-          "nota": "NECTAR DEL MONTE TETRA 330ML FCA (MANZANA, MELOCOTON…) 18 UN → 1 UN MELOCOTON HN TETRA 200ML; en el sistema anterior la lista de productos sale cortada: puede llevar más"
+          "nota": "NECTAR DEL MONTE TETRA 330ML FCA (MANZANA, MELOCOTON, PERA) 18 UN → 1 UN MELOCOTON HN TETRA 200ML; la pera la confirmó el cliente el 21-dic-2026 (en el sistema anterior la lista sale cortada)"
         },
         {
           "codigo": "261201-21",
