@@ -901,8 +901,8 @@
                 <span class="lc-barra-detalle" x-text="textoCuantos() + (isv() > 0 ? ' · ISV ' + dinero(isv()) : '') + (cuantosInfinitos() > 0 ? ' · ' + cuantosInfinitos() + ' le quita el stock infinito' : '')"></span>
             </div>
 
-            <x-filament::button type="submit" size="lg" icon="heroicon-m-check" wire:target="create">
-                Registrar compra
+            <x-filament::button type="submit" size="lg" icon="heroicon-m-check" wire:target="create,save">
+                {{ $getRecord() instanceof \App\Models\Compra ? 'Guardar cambios' : 'Registrar compra' }}
             </x-filament::button>
         </div>
     </div>

@@ -144,6 +144,7 @@ class PreciosPresentaciones extends Field
         $ultima = CompraItem::query()
             ->with(['compra', 'presentacion.unidadMedida'])
             ->where('producto_id', $producto->id)
+            ->whereHas('compra', fn (Builder $compra): Builder => $compra->whereNull('anulada_at'))
             ->when($bodega !== null, fn (Builder $query): Builder => $query->whereHas('compra', fn (Builder $compra): Builder => $compra->where('bodega_id', $bodega)))
             ->latest('id')
             ->first();

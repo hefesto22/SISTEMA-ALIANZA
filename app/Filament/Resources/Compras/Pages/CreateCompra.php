@@ -26,11 +26,11 @@ class CreateCompra extends CreateRecord
     protected static bool $canCreateAnother = false;
 
     /**
-     * La compra entra por RegistrarCompra: existencia de la bodega, costo,
-     * precio de venta e historial, todo junto (y a los de stock infinito en
-     * la bodega, o en todas, se les quita en ella, con lo que había:
-     * CompraForm::conteos). Los de precio fijo pasan a "Con %". El encargado
-     * registra solo para su bodega.
+     * Se registra por validar (RegistrarCompra::guardar, 2026-12-21): no toca
+     * la bodega y se puede editar. Entra cuando le dan «Validar compra»
+     * (existencia, costo, precio de venta e historial; a los de stock
+     * infinito se les quita con lo que había: CompraForm::conteos). El
+     * encargado registra solo para su bodega.
      *
      * @param array<string, mixed> $data
      */
@@ -52,7 +52,7 @@ class CreateCompra extends CreateRecord
         }
 
         try {
-            return app(RegistrarCompra::class)->ejecutar(
+            return app(RegistrarCompra::class)->guardar(
                 $bodega,
                 Proveedor::query()->findOrFail($data['proveedor_id'] ?? null),
                 CompraForm::lineas($data),
@@ -97,7 +97,7 @@ class CreateCompra extends CreateRecord
 
     protected function getCreatedNotificationTitle(): ?string
     {
-        return 'Compra registrada: subió la existencia y se actualizaron costos y precios (los de precio fijo pasaron a %)';
+        return 'Compra registrada, por validar: revísela y dele «Validar compra» para que entre a la bodega';
     }
 
     protected function getRedirectUrl(): string

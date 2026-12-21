@@ -12,8 +12,9 @@ use Illuminate\Auth\Access\HandlesAuthorization;
  * Permisos Shield ("Accion:Compra") + de qué bodega es la compra:
  * administración ve todas; el encargado, solo las de su bodega.
  *
- * Una compra registrada no se edita ni se borra: ya movió existencia y
- * costos. Lo que entró mal se corrige con un ajuste por conteo.
+ * La compra por validar se edita (2026-12-21); la validada ya no: movió
+ * existencia y costos. Cualquiera de las dos se anula (AnularCompra). No
+ * se borran.
  */
 class CompraPolicy
 {
@@ -35,9 +36,22 @@ class CompraPolicy
         return $user->can('Create:Compra');
     }
 
+    /**
+     * Solo la que está por validar, quien registra compras y en su bodega.
+     */
     public function update(User $user, Compra $compra): bool
     {
-        return false;
+        return ! $compra->estaValidada() && $this->anular($user, $compra);
+    }
+
+    /**
+     * La que no está anulada, quien registra compras y en su bodega.
+     */
+    public function anular(User $user, Compra $compra): bool
+    {
+        return ! $compra->estaAnulada()
+            && $user->can('Create:Compra')
+            && ($user->veTodasLasBodegas() || ($user->bodega_id !== null && $compra->bodega_id === $user->bodega_id));
     }
 
     public function delete(User $user, Compra $compra): bool

@@ -24,7 +24,19 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Entra una compra de un proveedor a una bodega. Cada línea es un producto
+ * Entra una compra de un proveedor a una bodega, en dos pasos (2026-12-21,
+ * pedido del cliente: «se pueden equivocar, así que deben de corregirla»):
+ *
+ *  - guardar(): la registra por validar. Revisa lo mismo que al entrar
+ *    (presentación, cantidad, costo y cuánto había de los de stock
+ *    infinito) y guarda lo que trae en compras.borrador, con su total. No
+ *    toca la bodega, ni costos ni precios; se puede editar (guardar() con
+ *    la compra) las veces que haga falta.
+ *  - validar(): entra, como se explica abajo, y ya no se cambia.
+ *
+ * ejecutar() hace los dos de una vez.
+ *
+ * Al validar, cada línea es un producto
  * en una de sus presentaciones (CJ de 48, CJ de 32, UN…); un mismo
  * producto puede venir en varias en la misma compra. Por cada línea:
  *
@@ -74,6 +86,8 @@ final class RegistrarCompra
     ) {}
 
     /**
+     * Registra y valida de una vez.
+     *
      * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado
      * @param array<int, array<int, int>> $habia [producto_id => [presentacion_id => lo que había antes de la compra]] de los que tienen stock infinito en la bodega
      */
@@ -87,19 +101,94 @@ final class RegistrarCompra
         ?string $notas = null,
         array $habia = [],
     ): Compra {
-        if ($lineas === []) {
-            throw new ReglaNegocioException('Agregue al menos un producto a la compra.');
-        }
+        return DB::transaction(fn (): Compra => $this->validar(
+            $this->guardar($bodega, $proveedor, $lineas, $usuario, $facturaProveedor, $fecha, $notas, $habia),
+            $usuario,
+        ));
+    }
 
-        return DB::transaction(function () use ($bodega, $proveedor, $lineas, $usuario, $facturaProveedor, $fecha, $notas, $habia): Compra {
-            $compra = Compra::query()->create([
+    /**
+     * La registra por validar o, con $compra, la cambia (solo si todavía no
+     * está validada). No toca la bodega.
+     *
+     * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado
+     * @param array<int, array<int, int>> $habia [producto_id => [presentacion_id => lo que había antes de la compra]] de los que tienen stock infinito en la bodega
+     *
+     * @throws ReglaNegocioException
+     */
+    public function guardar(
+        Bodega $bodega,
+        Proveedor $proveedor,
+        array $lineas,
+        User $usuario,
+        ?string $facturaProveedor = null,
+        ?Carbon $fecha = null,
+        ?string $notas = null,
+        array $habia = [],
+        ?Compra $compra = null,
+    ): Compra {
+        [$subtotal, $isv] = $this->revisar($bodega, $lineas, $habia);
+
+        return DB::transaction(function () use ($bodega, $proveedor, $lineas, $usuario, $facturaProveedor, $fecha, $notas, $habia, $compra, $subtotal, $isv): Compra {
+            $datos = [
                 'bodega_id'         => $bodega->id,
                 'proveedor_id'      => $proveedor->id,
                 'factura_proveedor' => filled($facturaProveedor) ? trim((string) $facturaProveedor) : null,
                 'fecha'             => ($fecha ?? now())->toDateString(),
                 'notas'             => filled($notas) ? trim((string) $notas) : null,
-                'user_id'           => $usuario->id,
-            ]);
+                'borrador'          => ['lineas' => $lineas, 'habia' => $habia],
+                'subtotal'          => round($subtotal, 2),
+                'isv'               => round($isv, 2),
+                'total'             => round($subtotal + $isv, 2),
+            ];
+
+            if ($compra === null) {
+                return Compra::query()->create([...$datos, 'user_id' => $usuario->id]);
+            }
+
+            $compra = Compra::query()->lockForUpdate()->findOrFail($compra->id);
+
+            if ($compra->estaAnulada()) {
+                throw new ReglaNegocioException("La compra {$compra->numero} está anulada: ya no se cambia.");
+            }
+
+            if ($compra->estaValidada()) {
+                throw new ReglaNegocioException("La compra {$compra->numero} ya está validada: ya no se cambia. Si entró mal, anúlela y regístrela de nuevo.");
+            }
+
+            $compra->forceFill($datos)->save();
+
+            return $compra;
+        });
+    }
+
+    /**
+     * Entra la compra que está por validar: existencia, costos, precios y
+     * kárdex; a los de stock infinito se les quita con lo que había.
+     *
+     * @throws ReglaNegocioException
+     */
+    public function validar(Compra $compra, User $usuario): Compra
+    {
+        return DB::transaction(function () use ($compra, $usuario): Compra {
+            $compra = Compra::query()->lockForUpdate()->findOrFail($compra->id);
+
+            if ($compra->estaAnulada()) {
+                throw new ReglaNegocioException("La compra {$compra->numero} está anulada: no se valida.");
+            }
+
+            if ($compra->estaValidada()) {
+                throw new ReglaNegocioException("La compra {$compra->numero} ya está validada.");
+            }
+
+            [$lineas, $habia] = self::delBorrador($compra);
+
+            if ($lineas === []) {
+                throw new ReglaNegocioException("La compra {$compra->numero} no trae productos: edítela y agréguelos.");
+            }
+
+            $bodega = Bodega::query()->findOrFail($compra->bodega_id);
+            $proveedor = Proveedor::query()->findOrFail($compra->proveedor_id);
 
             $this->quitarStockInfinito($compra, $bodega, $lineas, $habia, $usuario);
 
@@ -118,13 +207,126 @@ final class RegistrarCompra
             }
 
             $compra->forceFill([
-                'subtotal' => round($subtotal, 2),
-                'isv'      => round($isv, 2),
-                'total'    => round($subtotal + $isv, 2),
+                'subtotal'     => round($subtotal, 2),
+                'isv'          => round($isv, 2),
+                'total'        => round($subtotal + $isv, 2),
+                'validada_at'  => now(),
+                'validada_por' => $usuario->id,
             ])->save();
 
             return $compra;
         });
+    }
+
+    /**
+     * Lo que trae la compra por validar, como lo recibe validar().
+     *
+     * @return array{0: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}>, 1: array<int, array<int, int>>}
+     */
+    public static function delBorrador(Compra $compra): array
+    {
+        $borrador = $compra->borrador ?? [];
+        $lineas = [];
+        $habia = [];
+
+        foreach (is_array($borrador['lineas'] ?? null) ? $borrador['lineas'] : [] as $linea) {
+            if (! is_array($linea) || ! is_numeric($linea['producto_id'] ?? null)) {
+                continue;
+            }
+
+            $lineas[] = [
+                'producto_id'     => (int) $linea['producto_id'],
+                'presentacion_id' => is_numeric($linea['presentacion_id'] ?? null) ? (int) $linea['presentacion_id'] : 0,
+                'cantidad'        => is_numeric($linea['cantidad'] ?? null) ? (int) $linea['cantidad'] : 0,
+                'costo'           => is_numeric($linea['costo'] ?? null) ? (float) $linea['costo'] : 0.0,
+            ];
+        }
+
+        foreach (is_array($borrador['habia'] ?? null) ? $borrador['habia'] : [] as $producto => $presentaciones) {
+            foreach (is_array($presentaciones) ? $presentaciones : [] as $presentacion => $cantidad) {
+                if (is_numeric($cantidad)) {
+                    $habia[(int) $producto][(int) $presentacion] = (int) $cantidad;
+                }
+            }
+        }
+
+        return [$lineas, $habia];
+    }
+
+    /**
+     * Lo que se revisa al registrarla (y otra vez al validarla, en linea()):
+     * al menos un producto, cada uno en una presentación suya activa, con
+     * cantidad y costo, y de los que tienen stock infinito en la bodega (o
+     * en todas) cuánto había de cada presentación. Devuelve el subtotal y el
+     * ISV como quedarán.
+     *
+     * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas
+     * @param array<int, array<int, int>> $habia
+     *
+     * @return array{0: float, 1: float}
+     *
+     * @throws ReglaNegocioException
+     */
+    private function revisar(Bodega $bodega, array $lineas, array $habia): array
+    {
+        if ($lineas === []) {
+            throw new ReglaNegocioException('Agregue al menos un producto a la compra.');
+        }
+
+        $ids = array_values(array_unique(array_map(fn (array $linea): int => $linea['producto_id'], $lineas)));
+        $productos = Producto::query()->whereKey($ids)->with('presentaciones.unidadMedida')->get()->keyBy('id');
+        $subtotal = 0.0;
+        $isv = 0.0;
+
+        foreach ($lineas as $linea) {
+            $producto = $productos->get($linea['producto_id']);
+
+            if (! $producto instanceof Producto) {
+                throw new ReglaNegocioException('Uno de los productos de la compra ya no está en el catálogo.');
+            }
+
+            $presentacion = $producto->presentaciones->firstWhere('id', $linea['presentacion_id']);
+
+            if (! $presentacion instanceof Presentacion || ! $presentacion->activo) {
+                throw new ReglaNegocioException("Escoja en qué presentación viene {$producto->etiqueta()}.");
+            }
+
+            if ($linea['cantidad'] < 1) {
+                throw new ReglaNegocioException("La cantidad de {$producto->etiqueta()} debe ser de 1 en adelante.");
+            }
+
+            if (round($linea['costo'], 4) <= 0) {
+                throw new ReglaNegocioException("El costo de {$producto->etiqueta()} debe ser mayor que cero.");
+            }
+
+            $total = round(round($linea['costo'], 4) * $linea['cantidad'], 2);
+            $sinIsv = $producto->gravado ? round($total / (1 + CalculadoraPrecio::tasaIsv()), 2) : $total;
+            $subtotal += $sinIsv;
+            $isv += round($total - $sinIsv, 2);
+        }
+
+        $conStock = array_values(array_unique([
+            ...StockInfinitoEnBodega::de($bodega->id, $ids),
+            ...array_map(intval(...), $productos->where('stock_infinito', true)->keys()->all()),
+        ]));
+        sort($conStock);
+
+        foreach ($conStock as $id) {
+            $producto = $productos->get($id);
+
+            if (! $producto instanceof Producto) {
+                continue;
+            }
+
+            $cuanto = $habia[$producto->id] ?? [];
+            $falta = $producto->presentacionesActivas()->first(fn (Presentacion $presentacion): bool => ! array_key_exists($presentacion->id, $cuanto));
+
+            if ($cuanto === [] || $falta !== null) {
+                throw new ReglaNegocioException("{$producto->descripcion} tiene stock infinito en esta bodega: escriba cuánto había antes de esta compra.");
+            }
+        }
+
+        return [$subtotal, $isv];
     }
 
     /**

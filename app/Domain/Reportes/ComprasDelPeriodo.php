@@ -327,7 +327,7 @@ final class ComprasDelPeriodo
                     i.cantidad, i.unidades, i.subtotal, i.isv, i.total
                 FROM compra_items i
                 JOIN compras c ON c.id = i.compra_id
-                WHERE c.fecha >= ? AND c.fecha <= ?{$filtros}
+                WHERE c.anulada_at IS NULL AND c.fecha >= ? AND c.fecha <= ?{$filtros}
             )
             SQL;
 

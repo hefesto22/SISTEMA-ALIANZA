@@ -3,11 +3,13 @@
 declare(strict_types=1);
 use App\Domain\Facturacion\ImprimirFacturas;
 use App\Domain\Facturacion\ResultadoImpresion;
+use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Precios\PreciosDeBodega;
 use App\Domain\ValueObjects\Monto;
 use App\Enums\ModoImpresion;
 use App\Models\Bodega;
 use App\Models\Cai;
+use App\Models\Compra;
 use App\Models\DatosFiscales;
 use App\Models\Pedido;
 use App\Models\Presentacion;
@@ -139,4 +141,13 @@ function imprimir(array|Pedido $pedidos, User $usuario, ModoImpresion $modo = Mo
     $lista = $pedidos instanceof Pedido ? [$pedidos] : $pedidos;
 
     return app(ImprimirFacturas::class)->ejecutar(array_map(fn (Pedido $pedido): int => $pedido->id, $lista), $usuario, $modo);
+}
+
+/**
+ * Valida la compra por validar más nueva (como «Validar compra»): entra a
+ * la bodega.
+ */
+function validarCompra(User $usuario): Compra
+{
+    return app(RegistrarCompra::class)->validar(Compra::query()->whereNull('validada_at')->latest('id')->firstOrFail(), $usuario);
 }

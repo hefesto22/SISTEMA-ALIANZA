@@ -12,10 +12,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Compra a un proveedor que entra a UNA bodega. Se registra con
- * App\Domain\Inventario\RegistrarCompra: suma a la existencia de esa
- * bodega y actualiza costo y precio de cada producto. Número propio:
- * COM-000001.
+ * Compra a un proveedor que entra a UNA bodega. Número propio: COM-000001.
+ * Se registra y se valida aparte (2026-12-21, pedido del cliente):
+ * registrada queda por validar (RegistrarCompra::guardar): se puede editar,
+ * lo que trae va en $borrador y no toca la bodega. Al validarla
+ * (RegistrarCompra::validar) suma a la existencia de esa bodega, actualiza
+ * costo y precio de cada producto y ya no se cambia. Se anula con
+ * AnularCompra.
  *
  * @property int $id
  * @property string|null $numero
@@ -27,12 +30,20 @@ use Illuminate\Support\Carbon;
  * @property float $isv
  * @property float $total
  * @property string|null $notas
+ * @property array<string, mixed>|null $borrador lo que trae mientras está por validar: lineas y habia, como los recibe RegistrarCompra
+ * @property Carbon|null $validada_at
+ * @property int|null $validada_por
+ * @property Carbon|null $anulada_at
+ * @property int|null $anulada_por
+ * @property string|null $motivo_anulacion
  * @property int|null $user_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Bodega $bodega
  * @property-read Proveedor $proveedor
  * @property-read User|null $usuario
+ * @property-read User|null $validador
+ * @property-read User|null $anulador
  */
 class Compra extends Model
 {
@@ -51,6 +62,7 @@ class Compra extends Model
         'isv',
         'total',
         'notas',
+        'borrador',
         'user_id',
     ];
 
@@ -60,10 +72,13 @@ class Compra extends Model
     protected function casts(): array
     {
         return [
-            'fecha'    => 'date',
-            'subtotal' => 'float',
-            'isv'      => 'float',
-            'total'    => 'float',
+            'fecha'       => 'date',
+            'subtotal'    => 'float',
+            'isv'         => 'float',
+            'total'       => 'float',
+            'borrador'    => 'array',
+            'validada_at' => 'datetime',
+            'anulada_at'  => 'datetime',
         ];
     }
 
@@ -104,6 +119,48 @@ class Compra extends Model
     }
 
     /**
+     * @return BelongsTo<User, $this>
+     */
+    public function validador(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'validada_por');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function anulador(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'anulada_por');
+    }
+
+    /**
+     * Ya entró a la bodega: no se edita.
+     */
+    public function estaValidada(): bool
+    {
+        return $this->validada_at !== null;
+    }
+
+    public function estaAnulada(): bool
+    {
+        return $this->anulada_at !== null;
+    }
+
+    /**
+     * «Por validar», «Validada» o «Anulada».
+     */
+    public function estado(): string
+    {
+        return $this->estaAnulada() ? 'Anulada' : ($this->estaValidada() ? 'Validada' : 'Por validar');
+    }
+
+    public function colorDelEstado(): string
+    {
+        return $this->estaAnulada() ? 'danger' : ($this->estaValidada() ? 'success' : 'warning');
+    }
+
+    /**
      * @return HasMany<CompraItem, $this>
      */
     public function items(): HasMany
@@ -132,6 +189,6 @@ class Compra extends Model
      */
     protected function camposEnMayusculas(): array
     {
-        return ['factura_proveedor', 'notas'];
+        return ['factura_proveedor', 'notas', 'motivo_anulacion'];
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\AjustarExistencia;
+use App\Domain\Inventario\AnularCompra;
 use App\Domain\Inventario\Disponible;
 use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Inventario\StockInfinitoEnBodega;
@@ -19,7 +20,9 @@ use App\Enums\PrecioAlDespachar;
 use App\Enums\Rol;
 use App\Enums\TipoMovimiento;
 use App\Filament\Pages\BrandingSettingsPage;
+use App\Filament\Resources\Compras\CompraResource;
 use App\Filament\Resources\Compras\Pages\CreateCompra;
+use App\Filament\Resources\Compras\Pages\EditCompra;
 use App\Filament\Resources\Compras\Pages\ListCompras;
 use App\Filament\Resources\Compras\Pages\ViewCompra;
 use App\Filament\Resources\Pedidos\Actions\LineasPedido;
@@ -40,6 +43,7 @@ use App\Models\Promocion;
 use App\Models\Proveedor;
 use App\Models\User;
 use BezhanSalleh\FilamentShield\Support\Utils;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Cache;
 use Livewire\Livewire;
@@ -475,6 +479,7 @@ test('el encargado registra una compra para su bodega desde el panel', function 
         ->call('create')
         ->assertHasNoFormErrors();
 
+    validarCompra($this->encargado);
     $compra = Compra::query()->sole();
 
     expect($compra->bodega_id)->toBe($this->bodega->id)
@@ -486,6 +491,105 @@ test('el encargado registra una compra para su bodega desde el panel', function 
 
     Livewire::test(ListCompras::class)->assertCanSeeTableRecords([$compra]);
     Livewire::test(ViewCompra::class, ['record' => $compra->getRouteKey()])->assertOk();
+});
+
+test('la compra queda por validar: no toca la bodega, se corrige y al validarla entra y ya no se edita', function (): void {
+    $this->actingAs($this->encargado);
+
+    Livewire::test(CreateCompra::class)
+        ->fillForm([
+            'proveedor_id' => $this->proveedor->id,
+            'fecha'        => now()->toDateString(),
+            'lineas'       => [['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 2, 'costo' => 1380]],
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors()
+        ->assertNotified('Compra registrada, por validar: revísela y dele «Validar compra» para que entre a la bodega');
+
+    $compra = Compra::query()->sole();
+
+    // Registrada: por validar, con su total, sin tocar la bodega ni el kárdex.
+    expect($compra->estaValidada())->toBeFalse()
+        ->and($compra->total)->toBe(2760.0)
+        ->and($compra->items()->count())->toBe(0)
+        ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(0)
+        ->and(MovimientoInventario::query()->where('compra_id', $compra->id)->count())->toBe(0);
+
+    Livewire::test(ViewCompra::class, ['record' => $compra->getRouteKey()])
+        ->assertOk()
+        ->assertSee('Productos por validar')
+        ->assertActionVisible('edit')
+        ->assertActionVisible('validar');
+
+    // Se abre con lo que trae: guardar sin tocar los productos los deja igual.
+    Livewire::test(EditCompra::class, ['record' => $compra->getRouteKey()])
+        ->fillForm(['notas' => 'Revisada'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($compra->fresh()?->total)->toBe(2760.0)
+        ->and($compra->fresh()?->notas)->toBe('REVISADA');
+
+    // Se equivocaron: eran 3 cajas.
+    Livewire::test(EditCompra::class, ['record' => $compra->getRouteKey()])
+        ->fillForm(['lineas' => [['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 3, 'costo' => 1380]]])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($compra->fresh()?->total)->toBe(4140.0)
+        ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(0);
+
+    // Se valida desde la lista: entra a la bodega.
+    Livewire::test(ListCompras::class)
+        ->callAction(TestAction::make('validar')->table($compra))
+        ->assertNotified("Compra {$compra->numero} validada: subió la existencia y se actualizaron costos y precios");
+
+    $validada = $compra->fresh();
+
+    expect($validada?->estaValidada())->toBeTrue()
+        ->and($validada?->validada_por)->toBe($this->encargado->id)
+        ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(3)
+        ->and($compra->items()->sole()->cantidad)->toBe(3);
+
+    // Validada: ya no se edita ni se vuelve a validar.
+    Livewire::test(ListCompras::class)
+        ->assertActionHidden(TestAction::make('validar')->table($compra))
+        ->assertActionHidden(TestAction::make('edit')->table($compra));
+    $this->get(CompraResource::getUrl('edit', ['record' => $compra]))->assertForbidden();
+
+    expect(fn () => app(RegistrarCompra::class)->validar($compra, $this->encargado))->toThrow(ReglaNegocioException::class, 'ya está validada');
+
+    // Se anula la validada: sale de la bodega lo que entró y el costo vuelve al de antes.
+    $item = $compra->items()->sole();
+
+    Livewire::test(ListCompras::class)
+        ->callAction(TestAction::make('anular')->table($compra), data: ['motivo' => 'Era de otra factura'])
+        ->assertNotified("Compra {$compra->numero} anulada");
+
+    $anulada = $compra->fresh();
+
+    expect($anulada?->estado())->toBe('Anulada')
+        ->and($anulada?->motivo_anulacion)->toBe('ERA DE OTRA FACTURA')
+        ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(0)
+        ->and(enBodega($this->caja, $this->bodega)->costo)->toBe($item->costo_anterior ?? $item->costo_nuevo)
+        ->and(MovimientoInventario::query()->where('compra_id', $compra->id)->orderBy('id')->pluck('cantidad')->all())->toBe([3, -3]);
+
+    Livewire::test(ListCompras::class)->assertActionHidden(TestAction::make('anular')->table($compra));
+});
+
+test('la compra por validar se anula sin tocar la bodega', function (): void {
+    $compra = app(RegistrarCompra::class)->guardar($this->bodega, $this->proveedor, [
+        ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 2, 'costo' => 1380.0],
+    ], $this->encargado);
+
+    app(AnularCompra::class)->ejecutar($compra, $this->encargado, 'Repetida');
+
+    expect($compra->fresh()?->estado())->toBe('Anulada')
+        ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(0)
+        ->and(MovimientoInventario::query()->where('compra_id', $compra->id)->count())->toBe(0)
+        ->and($this->encargado->can('update', $compra->fresh()))->toBeFalse()
+        ->and(fn () => app(RegistrarCompra::class)->validar($compra, $this->encargado))->toThrow(ReglaNegocioException::class)
+        ->and(fn () => app(AnularCompra::class)->ejecutar($compra, $this->encargado, 'Otra vez'))->toThrow(ReglaNegocioException::class, 'ya está anulada');
 });
 
 test('desde la compra se agrega el proveedor que no está y queda escogido; uno que ya existe no se repite', function (): void {
@@ -545,6 +649,7 @@ test('a un producto con stock infinito en la bodega la compra le pide cuánto ha
         ->call('create')
         ->assertHasNoFormErrors();
 
+    validarCompra($this->encargado);
     $compra = Compra::query()->sole();
     $conteo = MovimientoInventario::query()->where('tipo', TipoMovimiento::ConteoInterno)->orderBy('presentacion_id')->get();
 
@@ -590,6 +695,8 @@ test('al de stock infinito en todas las bodegas la compra también le pide cuán
         ->call('create')
         ->assertHasNoFormErrors();
 
+    validarCompra($this->encargado);
+
     expect($this->producto->fresh()?->stock_infinito)->toBeFalse()
         ->and(StockInfinitoEnBodega::de($this->bodega->id, [$this->producto->id]))->toBe([])
         ->and(StockInfinitoEnBodega::de($this->otra->id, [$this->producto->id]))->toBe([$this->producto->id])
@@ -621,6 +728,7 @@ test('un producto lo puede vender más de un proveedor: la compra a otro lo anot
         ->call('create')
         ->assertHasNoFormErrors();
 
+    validarCompra($this->encargado);
     $ahora = $buscar('');
 
     expect(Compra::query()->sole()->proveedor_id)->toBe($rosaValle->id)
@@ -839,7 +947,9 @@ test('con precio fijo la compra lo pasa a %: sale del costo nuevo con el % que t
         ])
         ->call('create')
         ->assertHasNoFormErrors()
-        ->assertNotified('Compra registrada: subió la existencia y se actualizaron costos y precios (los de precio fijo pasaron a %)');
+        ->assertNotified('Compra registrada, por validar: revísela y dele «Validar compra» para que entre a la bodega');
+
+    validarCompra($this->encargado);
 
     // 2 cajas a L 1,380 con ISV = L 1,200: (2 × 960 + 2 × 1,200) ÷ 4 = 1,080. La CJ12 deja de ser fija: con su 20 %, 1,350.
     // La UN (ya era con %) sigue a su costo: 90 → 112.50.

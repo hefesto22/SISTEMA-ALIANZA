@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Compras\Schemas;
 
+use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Models\Compra;
 use App\Models\CompraItem;
+use App\Models\Presentacion;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
@@ -16,7 +18,8 @@ use Filament\Schemas\Schema;
 /**
  * La compra registrada y cómo quedó cada presentación que entró: costo de
  * la factura, su costo nuevo y su precio de venta nuevo (con ISV si es
- * gravado).
+ * gravado). Mientras está por validar, lo que trae y cuánto había de los de
+ * stock infinito (todavía no entra).
  */
 final class CompraInfolist
 {
@@ -32,6 +35,16 @@ final class CompraInfolist
                             ->label('Número')
                             ->weight('bold')
                             ->copyable(),
+                        TextEntry::make('estado')
+                            ->label('Estado')
+                            ->badge()
+                            ->state(fn (Compra $record): string => $record->estado())
+                            ->color(fn (Compra $record): string => $record->colorDelEstado())
+                            ->helperText(fn (Compra $record): string => match (true) {
+                                $record->estaAnulada()  => trim(($record->anulador->name ?? '').' · '.$record->anulada_at?->format('d/m/Y H:i').' · '.$record->motivo_anulacion, ' ·'),
+                                $record->estaValidada() => trim(($record->validador->name ?? '').' · '.$record->validada_at?->format('d/m/Y H:i'), ' ·'),
+                                default                 => 'Todavía no entra a la bodega: revísela y dele «Validar compra».',
+                            }),
                         TextEntry::make('fecha')
                             ->date('d/m/Y'),
                         TextEntry::make('bodega.nombre')
@@ -59,7 +72,35 @@ final class CompraInfolist
                             ->columnSpanFull(),
                     ]),
 
+                Section::make('Productos por validar')
+                    ->description('Con ISV si el producto es gravado. Todavía no entran: al validar la compra sube la existencia y se actualizan costos y precios.')
+                    ->columnSpanFull()
+                    ->visible(fn (Compra $record): bool => ! $record->estaValidada() && ! $record->estaAnulada())
+                    ->schema([
+                        RepeatableEntry::make('por_validar')
+                            ->hiddenLabel()
+                            ->state(fn (Compra $record): array => self::porValidar($record))
+                            ->table([
+                                TableColumn::make('Producto'),
+                                TableColumn::make('Código'),
+                                TableColumn::make('Entra'),
+                                TableColumn::make('Costo factura'),
+                                TableColumn::make('Total'),
+                                TableColumn::make('Había (stock infinito)'),
+                            ])
+                            ->schema([
+                                TextEntry::make('producto'),
+                                TextEntry::make('codigo'),
+                                TextEntry::make('entra'),
+                                TextEntry::make('costo'),
+                                TextEntry::make('total')
+                                    ->weight('bold'),
+                                TextEntry::make('habia'),
+                            ]),
+                    ]),
+
                 Section::make('Productos')
+                    ->visible(fn (Compra $record): bool => $record->estaValidada())
                     ->description('Con ISV si el producto es gravado. El costo nuevo y el precio nuevo son de la presentación en que entró (cada una tiene su costo; el precio sale de él con su % de utilidad, salvo precio fijo).')
                     ->columnSpanFull()
                     ->schema([
@@ -96,5 +137,50 @@ final class CompraInfolist
                             ]),
                     ]),
             ]);
+    }
+
+    /**
+     * Lo que trae la compra por validar, para verlo: producto, cuánto entra,
+     * costo de la factura, total y, de los de stock infinito, cuánto había.
+     *
+     * @return list<array<string, string>>
+     */
+    private static function porValidar(Compra $compra): array
+    {
+        [$lineas, $habia] = RegistrarCompra::delBorrador($compra);
+        $ids = array_column($lineas, 'presentacion_id');
+
+        foreach ($habia as $deProducto) {
+            $ids = [...$ids, ...array_keys($deProducto)];
+        }
+
+        $presentaciones = Presentacion::query()->with(['producto', 'unidadMedida'])->whereKey(array_values(array_unique($ids)))->get()->keyBy('id');
+        $filas = [];
+
+        foreach ($lineas as $linea) {
+            $presentacion = $presentaciones->get($linea['presentacion_id']);
+
+            if (! $presentacion instanceof Presentacion) {
+                continue;
+            }
+
+            $habiaTexto = [];
+
+            foreach ($habia[$linea['producto_id']] ?? [] as $presentacionId => $cantidad) {
+                $de = $presentaciones->get($presentacionId);
+                $habiaTexto[] = $cantidad.' '.($de instanceof Presentacion ? $de->sigla() : '');
+            }
+
+            $filas[] = [
+                'producto' => $presentacion->producto->descripcion,
+                'codigo'   => $presentacion->producto->codigo,
+                'entra'    => $linea['cantidad'].' '.$presentacion->sigla(),
+                'costo'    => lempiras($linea['costo']),
+                'total'    => lempiras(round($linea['costo'] * $linea['cantidad'], 2)),
+                'habia'    => $habiaTexto === [] ? '—' : implode(' + ', $habiaTexto),
+            ];
+        }
+
+        return $filas;
     }
 }

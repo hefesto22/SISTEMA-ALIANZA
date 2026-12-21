@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Compras\Tables;
 
+use App\Filament\Resources\Compras\CompraResource;
 use App\Filament\Support\Acceso;
 use App\Models\Compra;
+use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
 /**
- * Compras registradas, la más reciente arriba.
+ * Compras registradas, la más reciente arriba. Las que están por validar
+ * se editan y se validan desde aquí; cualquiera se anula.
  */
 final class ComprasTable
 {
@@ -39,6 +42,11 @@ final class ComprasTable
                     ->alignEnd()
                     ->weight('bold')
                     ->sortable(),
+                TextColumn::make('estado')
+                    ->label('Estado')
+                    ->badge()
+                    ->state(fn (Compra $record): string => $record->estado())
+                    ->color(fn (Compra $record): string => $record->colorDelEstado()),
                 TextColumn::make('usuario.name')
                     ->label('Registró')
                     ->placeholder('—')
@@ -58,7 +66,10 @@ final class ComprasTable
                     ->visible(fn (): bool => Acceso::veTodo()),
             ])
             ->recordActions([
+                CompraResource::accionValidar(),
+                EditAction::make(),
                 ViewAction::make(),
+                CompraResource::accionAnular(),
             ]);
     }
 }
