@@ -149,13 +149,43 @@ test('el vendedor de ruta con descuento en Usuarios se lo da al cliente mayorist
     // En su preventa (no escoge vendedor: es él) el total ya lo trae.
     $this->actingAs($vendedor);
 
+    // Al mayorista va su tope, solo: aunque escriban menos (2026-12-22).
     expect(PedidoForm::porcentajeDe(null, 5, $this->cliente->id))->toBe(3.0)
-        ->and(PedidoForm::porcentajeDe(null, 2, $this->cliente->id))->toBe(2.0);
+        ->and(PedidoForm::porcentajeDe(null, 2, $this->cliente->id))->toBe(3.0);
 
     // Al validar se vuelve a calcular con el mismo %.
     $validado = app(ValidarDespacho::class)->ejecutar($pedido, [], $this->encargado);
 
     expect($validado->descuento_mayoreo)->toBe(1.5);
+});
+
+test('al mayorista el descuento va solo con el tope de quien vende; pedidos:descuento-mayorista lo pone en lo ya levantado', function (): void {
+    $this->vendedor->update(['descuento_maximo' => 3]);
+    $vendedor = $this->vendedor->fresh() ?? $this->vendedor;
+    $this->cliente->update(['mayorista' => true]);
+
+    // Lo levantó antes, sin descuento (5 UN a L 10 = 50).
+    $pedido = Pedido::query()->create([
+        'bodega_id'                    => $this->bodega->id,
+        'cliente_id'                   => $this->cliente->id,
+        'vendedor_id'                  => $vendedor->id,
+        'fecha'                        => now(),
+        'descuento_mayoreo_porcentaje' => 0,
+    ]);
+    $pedido->items()->create(['producto_id' => $this->jabon->id, 'presentacion_id' => $this->un->id, 'cantidad' => 5]);
+    app(RecalcularPedido::class)->ejecutar($pedido);
+
+    expect($pedido->fresh()?->descuento_mayoreo)->toBe(0.0)
+        // Ahora va solo: aunque escriban 0 o 1 %, el 3 %.
+        ->and(VentaEnBodega::datos(['vendedor_id' => $vendedor->id, 'cliente_id' => $this->cliente->id, 'descuento_mayoreo_porcentaje' => 0])['descuento_mayoreo_porcentaje'])->toBe(3.0)
+        ->and(VentaEnBodega::datos(['vendedor_id' => $this->encargado->id, 'cliente_id' => $this->cliente->id, 'descuento_mayoreo_porcentaje' => 1])['descuento_mayoreo_porcentaje'])->toBe((float) $this->encargado->descuento_maximo);
+
+    $this->artisan('pedidos:descuento-mayorista')->assertSuccessful();
+
+    expect([$pedido->fresh()?->descuento_mayoreo_porcentaje, $pedido->fresh()?->descuento_mayoreo])->toBe([3.0, 1.5]);
+
+    // Otra vez: ya lo tiene, no cambia.
+    $this->artisan('pedidos:descuento-mayorista')->expectsOutput('Ningún pedido de mayorista cambió.')->assertSuccessful();
 });
 
 test('el descuento puede ser solo en los productos de un proveedor (Usuarios)', function (): void {

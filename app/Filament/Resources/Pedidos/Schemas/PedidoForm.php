@@ -288,9 +288,13 @@ class PedidoForm
                     ]),
 
                 Section::make(fn (Get $get): string => self::vendedorEnBodega($get) instanceof User ? 'Venta en bodega' : 'Descuento al mayorista')
-                    ->description(fn (Get $get): string => self::vendedorEnBodega($get) instanceof User
+                    ->description(fn (Get $get): string => (self::vendedorEnBodega($get) instanceof User
                         ? 'El cliente está en la bodega. Al guardar, la venta queda validada (sale de la bodega) y lista para imprimir.'
                         : 'El cliente es mayorista y usted tiene descuento autorizado.')
+                        // Al mayorista el descuento va solo (2026-12-22).
+                        .(VentaEnBodega::esMayorista($get('cliente_id')) && self::topeDe($get) > 0
+                            ? ' Cliente mayorista: se le descuenta '.self::porcentajeTexto(self::topeDe($get)).' automático a '.self::aQueProductos($get).', también a los de promoción, sin bajar del costo.'
+                            : ''))
                     ->icon(fn (Get $get): Heroicon => self::vendedorEnBodega($get) instanceof User ? Heroicon::OutlinedBuildingStorefront : Heroicon::OutlinedReceiptPercent)
                     ->columns(['default' => 1, 'md' => 2])
                     ->columnSpanFull()
@@ -306,6 +310,8 @@ class PedidoForm
                             ->suffix('%')
                             ->default(0)
                             ->disabled(fn (Get $get): bool => self::topeDe($get) <= 0)
+                            // Al mayorista no se escribe: va el tope, solo.
+                            ->visible(fn (Get $get): bool => ! VentaEnBodega::esMayorista($get('cliente_id')))
                             ->helperText(fn (Get $get): string => self::topeDe($get) <= 0
                                 ? 'Este usuario no tiene descuento autorizado (se pone en Usuarios).'
                                 : 'Hasta '.self::porcentajeTexto(self::topeDe($get)).'. Va a '.self::aQueProductos($get).' que no traen promoción, sin bajar del costo.'),

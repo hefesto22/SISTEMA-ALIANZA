@@ -34,6 +34,12 @@ use Illuminate\Database\Eloquent\Builder;
  * siendo de preventa (no es venta en bodega): va en camión, se valida como
  * siempre y cuenta para su comisión, con la venta ya rebajada. Los demás
  * vendedores de ruta no dan descuento. Ver topeDeDescuento().
+ *
+ * Al cliente mayorista (2026-12-22, pedido del cliente: «cuando el cliente
+ * es mayorista y la registra Humberto o el de bodega se aplica el 3 %»), el
+ * descuento es automático: el tope completo de quien vende, sin escribirlo,
+ * y a todos los productos que se cobran, también los que traen promoción
+ * (RecalcularPedido), sin bajar del costo.
  */
 final class VentaEnBodega
 {
@@ -55,9 +61,15 @@ final class VentaEnBodega
         $vendedor = is_numeric($data['vendedor_id'] ?? null) ? User::query()->find((int) $data['vendedor_id']) : null;
         $enBodega = $vendedor instanceof User && $vendedor->vendeEnBodega();
         $porcentaje = is_numeric($data['descuento_mayoreo_porcentaje'] ?? null) ? (float) $data['descuento_mayoreo_porcentaje'] : 0.0;
+        $tope = self::topeDeDescuento($vendedor, $data['cliente_id'] ?? null);
+
+        // Al mayorista, el tope completo de quien vende, solo (2026-12-22).
+        if (self::esMayorista($data['cliente_id'] ?? null)) {
+            $porcentaje = $tope;
+        }
 
         $data['en_bodega'] = $enBodega;
-        $data['descuento_mayoreo_porcentaje'] = round(max(0.0, min($porcentaje, self::topeDeDescuento($vendedor, $data['cliente_id'] ?? null))), 2);
+        $data['descuento_mayoreo_porcentaje'] = round(max(0.0, min($porcentaje, $tope)), 2);
         // Si su descuento es solo en lo de un proveedor (Usuarios), el pedido lo guarda.
         $data['descuento_proveedor_id'] = $data['descuento_mayoreo_porcentaje'] > 0 ? $vendedor?->descuento_proveedor_id : null;
         $data['se_lo_lleva'] = $enBodega && filter_var($data['se_lo_lleva'] ?? false, FILTER_VALIDATE_BOOLEAN);
@@ -86,6 +98,14 @@ final class VentaEnBodega
         }
 
         return Cliente::query()->whereKey((int) $clienteId)->where('mayorista', true)->exists() ? $vendedor->descuento_maximo : 0.0;
+    }
+
+    /**
+     * ¿El cliente (su id) es mayorista? A él el descuento va solo.
+     */
+    public static function esMayorista(mixed $clienteId): bool
+    {
+        return is_numeric($clienteId) && Cliente::query()->whereKey((int) $clienteId)->where('mayorista', true)->exists();
     }
 
     /**

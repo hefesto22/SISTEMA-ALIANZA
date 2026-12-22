@@ -51,7 +51,8 @@ use Illuminate\Support\Facades\DB;
  * presentación: si el % lo dejaría por debajo, se rebaja solo hasta el costo
  * (y si ya está en el costo o abajo, nada). Va en `descuento` y, aparte, en
  * `descuento_mayoreo`. Si el pedido trae `descuento_proveedor_id`, solo a los
- * productos de ese proveedor.
+ * productos de ese proveedor. Al cliente mayorista (2026-12-22) va también a
+ * las líneas con promoción: sobre lo que queda después de la promoción.
  *
  * Bonificación extra (`bonificacion_extra`, Pedidos → «Bonificación extra»):
  * no lleva promociones ni descuento del pedido; cada línea va con 100 % de
@@ -117,6 +118,8 @@ final class RecalcularPedido
         $isv = 0.0;
         $porcentaje = max(0.0, min(100.0, $pedido->descuento_mayoreo_porcentaje));
         $soloProveedor = $pedido->descuento_proveedor_id;
+        // Al mayorista, a todo lo que se cobra (también con promoción); si no, la promoción queda sola.
+        $aTodo = $porcentaje > 0 && VentaEnBodega::esMayorista($pedido->cliente_id);
 
         foreach ($items as $item) {
             $item->subtotal = round($item->precio * $item->cantidadFacturable(), 2);
@@ -132,11 +135,11 @@ final class RecalcularPedido
                 $item->descuento = min($item->subtotal, $aplicado->monto ?? 0.0);
                 $item->promocion_id = $aplicado?->promocion->id;
 
-                // La promoción queda sola; sin promoción, el descuento del pedido (si es
-                // solo de un proveedor, a sus productos).
-                if ($porcentaje > 0 && $item->descuento <= 0 && ($soloProveedor === null || $item->producto->proveedor_id === $soloProveedor)) {
-                    $item->descuento_mayoreo = self::descuentoMayoreo($item, $porcentaje);
-                    $item->descuento = $item->descuento_mayoreo;
+                // El descuento del pedido (si es solo de un proveedor, a sus productos): sin
+                // promoción; al mayorista también con ella, sobre lo que queda.
+                if ($porcentaje > 0 && ($aTodo || $item->descuento <= 0) && ($soloProveedor === null || $item->producto->proveedor_id === $soloProveedor)) {
+                    $item->descuento_mayoreo = self::descuentoHastaElCosto($item->subtotal - $item->descuento, $item->presentacion->costo * $item->cantidadFacturable(), $porcentaje);
+                    $item->descuento = round($item->descuento + $item->descuento_mayoreo, 2);
                 }
             }
 
