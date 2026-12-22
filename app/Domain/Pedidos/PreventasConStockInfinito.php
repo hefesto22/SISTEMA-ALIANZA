@@ -6,29 +6,24 @@ namespace App\Domain\Pedidos;
 
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Inventario\ModoInventario;
-use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\AccionBitacora;
 use App\Enums\EstadoPedido;
 use App\Models\Bitacora;
 use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\PlanPromocion;
-use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\PromocionCondicion;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Pone al día las preventas (pedidos pendientes) mientras se arranca con
  * stock infinito, para cuadrar (pedido del cliente, 18/12/2026):
  *
- *  - precios(): al cambiar el precio o el costo de un producto (Productos
- *    y precios → Actualizar, o el % de su categoría), sus líneas en las
- *    preventas de las bodegas donde ese producto va con stock infinito
- *    toman el precio de hoy de esa bodega. Las demás líneas no se tocan.
+ *  - los precios nuevos ya no van aquí: desde 2026-12-22 los toman todas
+ *    las pendientes y las validadas sin imprimir (PreciosNuevosEnPedidos).
  *  - delPlan(): al guardar un plan del proveedor, las preventas que traen
  *    sus productos con stock infinito se vuelven a calcular: si cumplen
  *    una línea, se les agrega la bonificación, del más viejo al más nuevo
@@ -47,64 +42,6 @@ final class PreventasConStockInfinito
     private array $sinLimite = [];
 
     public function __construct(private readonly RecalcularPedido $recalcular) {}
-
-    /**
-     * Las líneas de esos productos, al precio de hoy (en $bodegaId o, sin
-     * bodega, en todas).
-     *
-     * @param list<int> $productoIds
-     *
-     * @return list<string> los números de las preventas que cambiaron
-     */
-    public function precios(array $productoIds, ?int $bodegaId, ?User $usuario, string $porQue): array
-    {
-        $this->sinLimite = [];
-        $cambiaron = [];
-
-        foreach ($this->pendientes($productoIds, $bodegaId) as $pedido) {
-            $suyos = $this->sinLimiteEn($productoIds, $pedido->bodega_id);
-
-            if ($suyos === []) {
-                continue;
-            }
-
-            $antes = $pedido->total;
-
-            try {
-                $cambio = DB::transaction(function () use ($pedido, $suyos): bool {
-                    $items = $pedido->items()->where('bonificacion', false)->whereIn('producto_id', $suyos)->with(['producto', 'presentacion'])->get();
-                    // El precio de hoy en la bodega del pedido (o el de base si no tiene el suyo).
-                    PreciosDeBodega::aplicar($items->map(fn (PedidoItem $item): Presentacion => $item->presentacion), $pedido->bodega_id);
-                    $alguno = false;
-
-                    foreach ($items as $item) {
-                        $precio = round($item->presentacion->precio, 4);
-
-                        if (abs($item->precio - $precio) < 0.00005 && $item->gravado === $item->producto->gravado) {
-                            continue;
-                        }
-
-                        PedidoItem::query()->whereKey($item->id)->update(['precio' => $precio, 'gravado' => $item->producto->gravado]);
-                        $alguno = true;
-                    }
-
-                    if ($alguno) {
-                        $this->recalcular->ejecutar($pedido, preciosVigentes: false, respetarPromocionesDelPedido: true);
-                    }
-
-                    return $alguno;
-                });
-            } catch (ReglaNegocioException) {
-                continue;
-            }
-
-            if ($cambio) {
-                $cambiaron[] = $this->anotar($pedido, $antes, $porQue, $usuario);
-            }
-        }
-
-        return $cambiaron;
-    }
 
     /**
      * Las preventas con productos del plan (los que se compran en sus

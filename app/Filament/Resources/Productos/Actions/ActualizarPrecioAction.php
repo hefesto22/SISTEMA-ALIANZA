@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Productos\Actions;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Pedidos\PreciosNuevosEnPedidos;
 use App\Domain\Pedidos\PreventasConStockInfinito;
 use App\Domain\Precios\ActualizarPrecioProducto;
 use App\Domain\Precios\CalculadoraPrecio;
@@ -130,8 +131,8 @@ final class ActualizarPrecioAction
                     return;
                 }
 
-                // Mientras va con stock infinito, sus preventas pendientes toman el precio nuevo.
-                $preventas = app(PreventasConStockInfinito::class)->precios([$record->id], $bodega, $usuario, "Precio nuevo de {$record->descripcion} (stock infinito)");
+                // Las preventas pendientes y los validados sin imprimir toman el precio nuevo (2026-12-22).
+                $preventas = app(PreciosNuevosEnPedidos::class)->aplicar([$record->id], $bodega, $usuario, "Precio nuevo de {$record->descripcion}");
 
                 Notification::make()
                     ->title($bodega === null ? 'Precios base actualizados' : 'Precios actualizados en '.ProductoResource::nombreDePrecios($bodega))
@@ -139,7 +140,7 @@ final class ActualizarPrecioAction
                         ->filter(fn (CambioPrecio $cambio): bool => $cambio->presentacion !== null)
                         ->map(fn (CambioPrecio $cambio): string => $cambio->presentacion?->sigla().': '.lempiras($antes[$cambio->presentacion_id] ?? 0).' → '.lempiras(CalculadoraPrecio::conIsv($cambio->precio_nuevo, $record->gravado)))
                         ->implode(' · ').($record->gravado ? ' (con ISV).' : '.')
-                        .($preventas === [] ? '' : ' Con stock infinito, se puso el precio nuevo en '.(count($preventas) === 1 ? '1 preventa pendiente' : count($preventas).' preventas pendientes').': '.PreventasConStockInfinito::nombrar($preventas).'.'))
+                        .($preventas === [] ? '' : ' Se puso el precio nuevo en '.(count($preventas) === 1 ? '1 pedido pendiente o validado' : count($preventas).' pedidos pendientes o validados').': '.PreventasConStockInfinito::nombrar($preventas).'.'))
                     ->success()
                     ->send();
             });

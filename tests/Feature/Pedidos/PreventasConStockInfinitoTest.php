@@ -2,11 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Domain\Pedidos\PreciosNuevosEnPedidos;
 use App\Domain\Pedidos\PreventasConStockInfinito;
 use App\Domain\Pedidos\RecalcularPedido;
+use App\Domain\Pedidos\ValidarDespacho;
 use App\Domain\Precios\ActualizarPrecioProducto;
 use App\Domain\Promociones\GuardarPlanPromocion;
 use App\Enums\AccionBitacora;
+use App\Enums\EstadoPedido;
 use App\Enums\MotivoCambioPrecio;
 use App\Enums\Rol;
 use App\Models\Bitacora;
@@ -20,10 +23,10 @@ use App\Models\User;
 use Filament\Facades\Filament;
 
 /**
- * Mientras se arranca con stock infinito (pedido del cliente, 18/12/2026),
- * las preventas pendientes se ponen al día solas para cuadrar: toman el
- * precio nuevo de un producto y la bonificación de un plan que se carga
- * después (PreventasConStockInfinito).
+ * Las preventas se ponen al día solas para cuadrar: el precio nuevo de un
+ * producto lo toman las pendientes y las validadas sin imprimir
+ * (PreciosNuevosEnPedidos, 2026-12-22) y la bonificación de un plan que se
+ * carga después, las pendientes con stock infinito (PreventasConStockInfinito).
  *
  * La toalla va con stock infinito (en todas las bodegas); el jabón no.
  */
@@ -73,29 +76,30 @@ function bonificadasDe(Pedido $pedido): int
     return (int) $pedido->items()->where('bonificacion', true)->sum('cantidad');
 }
 
-test('al cambiar el precio, las preventas pendientes toman el precio nuevo de lo que va con stock infinito y queda en la bitácora', function (): void {
+test('al cambiar el precio, las preventas pendientes y los validados sin imprimir toman el precio nuevo (con stock infinito o sin él) y queda en la bitácora', function (): void {
     $unToalla = presentacion($this->toalla);
     $unJabon = presentacion($this->jabon);
     $conToalla = preventaConStockInfinito($this, [[$unToalla, 2], [$unJabon, 1]]);
-    $soloJabon = preventaConStockInfinito($this, [[$unJabon, 3]]);
-    $totalJabon = $soloJabon->total;
+    $validado = app(ValidarDespacho::class)->ejecutar(preventaConStockInfinito($this, [[$unJabon, 3]]), [], $this->admin);
 
     // Los precios de SB: la UN de la toalla pasa de 20 a 36.10 sin ISV y la del jabón, a 12.
     app(ActualizarPrecioProducto::class)->ejecutar($this->toalla, MotivoCambioPrecio::Manual, $this->admin, [$unToalla->id => ['precio' => 36.10, 'fijo' => true]], bodegaId: $this->bodega->id);
     app(ActualizarPrecioProducto::class)->ejecutar($this->jabon, MotivoCambioPrecio::Manual, $this->admin, [$unJabon->id => ['precio' => 12.0, 'fijo' => true]], bodegaId: $this->bodega->id);
 
-    $servicio = app(PreventasConStockInfinito::class);
-    $cambiaron = $servicio->precios([$this->toalla->id, $this->jabon->id], $this->bodega->id, $this->admin, 'Precio nuevo de la toalla');
+    $servicio = app(PreciosNuevosEnPedidos::class);
+    $cambiaron = $servicio->aplicar([$this->toalla->id, $this->jabon->id], $this->bodega->id, $this->admin, 'Precio nuevo');
 
-    expect($cambiaron)->toBe([numeroDePreventa($conToalla)])
+    expect($cambiaron)->toBe([numeroDePreventa($conToalla), numeroDePreventa($validado)])
         ->and($conToalla->items()->where('producto_id', $this->toalla->id)->sole()->precio)->toBe(36.1)
-        // El jabón no va con stock infinito: se queda con el precio de la preventa.
-        ->and($conToalla->items()->where('producto_id', $this->jabon->id)->sole()->precio)->toBe(10.0)
-        ->and($conToalla->fresh()?->total)->toBe(round(2 * 36.10 * 1.15 + 10.0 * 1.15, 2))
-        ->and($soloJabon->fresh()?->total)->toBe($totalJabon)
-        ->and(Bitacora::query()->where('pedido_id', $conToalla->id)->where('accion', AccionBitacora::Cambio)->where('detalle', 'like', '%Precio nuevo de la toalla%')->count())->toBe(1)
+        // El jabón no va con stock infinito y también toma el precio nuevo.
+        ->and($conToalla->items()->where('producto_id', $this->jabon->id)->sole()->precio)->toBe(12.0)
+        ->and($conToalla->fresh()?->total)->toBe(round(2 * 36.10 * 1.15 + 12.0 * 1.15, 2))
+        // El validado sigue por imprimir, con el precio nuevo.
+        ->and($validado->fresh()?->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and($validado->items()->sole()->precio)->toBe(12.0)
+        ->and(Bitacora::query()->where('pedido_id', $conToalla->id)->where('accion', AccionBitacora::Cambio)->where('detalle', 'like', '%Precio nuevo%')->count())->toBe(1)
         // Ya está al día: otra vez no cambia nada.
-        ->and($servicio->precios([$this->toalla->id], $this->bodega->id, $this->admin, 'Precio nuevo de la toalla'))->toBe([]);
+        ->and($servicio->aplicar([$this->toalla->id, $this->jabon->id], $this->bodega->id, $this->admin, 'Precio nuevo'))->toBe([]);
 });
 
 test('al cargar un plan, las preventas pendientes con stock infinito que lo cumplen llevan la bonificación hasta el tope', function (): void {

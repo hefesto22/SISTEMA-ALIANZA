@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Proveedores\RelationManagers;
 
 use App\Domain\Exceptions\ReglaNegocioException;
+use App\Domain\Pedidos\PreciosNuevosEnPedidos;
 use App\Domain\Pedidos\PreventasConStockInfinito;
 use App\Domain\Precios\CambiarMargenCategoria;
 use App\Models\Categoria;
@@ -106,17 +107,17 @@ class CategoriasRelationManager extends RelationManager
                             return $record;
                         }
 
-                        // Mientras van con stock infinito, sus preventas pendientes toman el precio nuevo.
-                        $preventas = app(PreventasConStockInfinito::class)->precios(
+                        // Las preventas pendientes y los validados sin imprimir toman el precio nuevo (2026-12-22).
+                        $preventas = app(PreciosNuevosEnPedidos::class)->aplicar(
                             array_values(array_map(intval(...), $record->productos()->pluck('id')->all())),
                             null,
                             $usuario,
-                            "Utilidad nueva de la categoría {$record->nombre} (stock infinito)",
+                            "Utilidad nueva de la categoría {$record->nombre}",
                         );
 
                         Notification::make()
                             ->title('Margen actualizado')
-                            ->body("Se recalculó el precio de {$cambiados} producto(s).".($preventas === [] ? '' : ' Con stock infinito, se puso el precio nuevo en '.count($preventas).' preventa(s) pendiente(s): '.PreventasConStockInfinito::nombrar($preventas).'.'))
+                            ->body("Se recalculó el precio de {$cambiados} producto(s).".($preventas === [] ? '' : ' Se puso el precio nuevo en '.count($preventas).' pedido(s) pendiente(s) o validado(s): '.PreventasConStockInfinito::nombrar($preventas).'.'))
                             ->success()
                             ->send();
 
