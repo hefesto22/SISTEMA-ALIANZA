@@ -109,6 +109,8 @@ final class ActualizarPrecioAction
                         filled($data['nota'] ?? null) ? (string) $data['nota'] : null,
                         self::costosAGuardar($precios, $record),
                         $bodega,
+                        // Corregir costos: cada presentación con el suyo, sin mover las demás (2026-12-22).
+                        porUnidad: false,
                     );
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();

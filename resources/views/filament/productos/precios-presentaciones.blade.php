@@ -383,15 +383,8 @@
                     return
                 }
 
-                const porUnidad = costo / this.factor() / Math.max(1, Number(this.p(fila).contenido) || 1)
-
-                for (const otra of this.estado.filas) {
-                    this.estado.costos[otra.id] = this.r6(porUnidad * Math.max(1, Number(this.p(otra).contenido) || 1))
-
-                    if (otra.id !== fila.id) {
-                        this.costoTexto[otra.id] = this.fijo2(this.pantalla(this.costoDe(otra)))
-                    }
-                }
+                // Cada presentación con su costo: corregir una no mueve a las demás (2026-12-22).
+                this.estado.costos[fila.id] = this.r6(costo / this.factor())
 
                 this.recalcular()
             },
@@ -444,7 +437,7 @@
             <button type="button" class="ap-enlace" x-show="estado.corregir" x-cloak x-on:click="quitarCorreccion()">Quitar corrección</button>
         </div>
 
-        <p class="ap-aviso-correccion" x-show="estado.corregir" x-cloak>Escriba el costo correcto{{ $conIsv }} de cualquier presentación (la caja completa): el costo es uno por unidad y las demás se ajustan solas. Se guarda en lugar del promedio de las compras.</p>
+        <p class="ap-aviso-correccion" x-show="estado.corregir" x-cloak>Escriba el costo correcto{{ $conIsv }} de cada presentación (la caja completa): cada una tiene el suyo, corregir una no cambia las demás. Se guarda en lugar del promedio de las compras.</p>
 
         {{-- ── Precio de cada presentación ── --}}
         <div class="ap-tabla" role="table" aria-label="Precio de venta de cada presentación">

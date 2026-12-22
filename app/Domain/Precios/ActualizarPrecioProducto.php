@@ -52,6 +52,7 @@ final class ActualizarPrecioProducto
      * @param array<int, array{precio?: float|null, fijo?: bool|null, margen?: float|null}> $precios por presentación (id): precio sin ISV de la presentación completa (null = el que le toca), si queda fijo (null = como está) y su % de utilidad propio (0.10 = 10 %; si viene null, el del producto; si no viene, el que tiene)
      * @param array<int, float> $costos por presentación (id): su costo nuevo sin ISV, de la presentación completa (con una basta: de ella sale el de todas)
      * @param int|null $bodegaId los de esa bodega; null, los de base
+     * @param bool $porUnidad true: de un costo sale el de todas (compras, conteos); false: cada presentación de $costos con el suyo y las demás como están (corrección a mano, 2026-12-22)
      *
      * @return list<CambioPrecio> lo que quedó en el historial
      */
@@ -63,6 +64,7 @@ final class ActualizarPrecioProducto
         ?string $nota = null,
         array $costos = [],
         ?int $bodegaId = null,
+        bool $porUnidad = true,
     ): array {
         if ($bodegaId === null) {
             $producto->loadMissing(['categoria', 'presentaciones.unidadMedida']);
@@ -74,7 +76,7 @@ final class ActualizarPrecioProducto
 
         $margenProducto = $producto->margenAplicado();
         $primera = $bodegaId === null && $producto->precio_actualizado_at === null;
-        $costos = self::porUnidad($producto, $costos);
+        $costos = $porUnidad ? self::porUnidad($producto, $costos) : $costos;
         $planes = [];
 
         foreach ($producto->presentaciones as $presentacion) {

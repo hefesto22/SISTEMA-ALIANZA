@@ -167,11 +167,12 @@ test('cada presentación con su %: la caja deja menos que la unidad y las dos si
         ->and(enBodega(presentacion($this->producto), $this->bodega)->precio)->toBe(53.5714);
 });
 
-test('corregir costos: el corregido de una presentación da el costo por unidad de todas y su precio "Con %" sale de él', function (): void {
+test('corregir costos: cada presentación con su costo; corregir la caja no mueve la unidad, y su precio "Con %" sale de él', function (): void {
     $this->actingAs($this->encargado);
     $caja = presentacion($this->producto, 12);
+    $unidad = enBodega(presentacion($this->producto), $this->bodega);
 
-    // CJ12 a L 600 con ISV → 521.739130 sin ISV: 43.4783 la unidad.
+    // CJ12 a L 600 con ISV → 521.739130 sin ISV; la UN se queda con el suyo.
     Livewire::test(ViewProducto::class, ['record' => $this->producto->getRouteKey()])
         ->mountAction('actualizarPrecio')
         ->fillForm(['precios.corregir' => true, 'precios.costos.'.$caja->id => 521.73913])
@@ -180,9 +181,9 @@ test('corregir costos: el corregido de una presentación da el costo por unidad 
 
     expect(enBodega($caja, $this->bodega)->costo)->toBe(521.7391)
         ->and(enBodega($caja, $this->bodega)->precio)->toBe(621.1180)
-        ->and(enBodega(presentacion($this->producto), $this->bodega)->costo)->toBe(43.4783)
-        ->and(enBodega(presentacion($this->producto), $this->bodega)->precio)->toBe(51.7599)
-        ->and($this->producto->cambiosPrecio()->pluck('motivo')->all())->toBe([MotivoCambioPrecio::Manual, MotivoCambioPrecio::Manual]);
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->costo)->toBe($unidad->costo)
+        ->and(enBodega(presentacion($this->producto), $this->bodega)->precio)->toBe($unidad->precio)
+        ->and($this->producto->cambiosPrecio()->pluck('motivo')->all())->toBe([MotivoCambioPrecio::Manual]);
 });
 
 test('sin "Corregir costos", el costo que llegue no se toca', function (): void {
