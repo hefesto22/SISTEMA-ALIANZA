@@ -51,8 +51,10 @@ use Illuminate\Support\Facades\DB;
  * presentación: si el % lo dejaría por debajo, se rebaja solo hasta el costo
  * (y si ya está en el costo o abajo, nada). Va en `descuento` y, aparte, en
  * `descuento_mayoreo`. Si el pedido trae `descuento_proveedor_id`, solo a los
- * productos de ese proveedor. Al cliente mayorista (2026-12-22) va también a
- * las líneas con promoción: sobre lo que queda después de la promoción.
+ * productos de ese proveedor. Al cliente mayorista (2026-12-22) va el %
+ * completo a todo lo que se cobra, gravado o exento, también a las líneas
+ * con promoción (sobre lo que queda después de la promoción), sin el freno
+ * del costo: el cliente lo quiere así.
  *
  * Bonificación extra (`bonificacion_extra`, Pedidos → «Bonificación extra»):
  * no lleva promociones ni descuento del pedido; cada línea va con 100 % de
@@ -136,9 +138,12 @@ final class RecalcularPedido
                 $item->promocion_id = $aplicado?->promocion->id;
 
                 // El descuento del pedido (si es solo de un proveedor, a sus productos): sin
-                // promoción; al mayorista también con ella, sobre lo que queda.
+                // promoción y sin bajar del costo; al mayorista, el % completo a todo, también
+                // con promoción (sobre lo que queda), gravado o exento (2026-12-22).
                 if ($porcentaje > 0 && ($aTodo || $item->descuento <= 0) && ($soloProveedor === null || $item->producto->proveedor_id === $soloProveedor)) {
-                    $item->descuento_mayoreo = self::descuentoHastaElCosto($item->subtotal - $item->descuento, $item->presentacion->costo * $item->cantidadFacturable(), $porcentaje);
+                    $item->descuento_mayoreo = $aTodo
+                        ? round(($item->subtotal - $item->descuento) * $porcentaje / 100, 2)
+                        : self::descuentoHastaElCosto($item->subtotal - $item->descuento, $item->presentacion->costo * $item->cantidadFacturable(), $porcentaje);
                     $item->descuento = round($item->descuento + $item->descuento_mayoreo, 2);
                 }
             }

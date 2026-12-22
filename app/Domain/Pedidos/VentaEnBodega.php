@@ -39,8 +39,8 @@ use Illuminate\Database\Eloquent\Builder;
  * es mayorista y la registra Humberto o el de bodega se aplica el 3 %»), el
  * descuento es automático: el tope completo de quien vende, sin escribirlo,
  * y a todos los productos que se cobran (aunque en Usuarios su descuento
- * sea solo de un proveedor), también los que traen promoción
- * (RecalcularPedido), sin bajar del costo.
+ * sea solo de un proveedor), gravados o exentos, también los que traen
+ * promoción (RecalcularPedido). Al mayorista no lo frena el costo.
  */
 final class VentaEnBodega
 {

@@ -293,7 +293,7 @@ class PedidoForm
                         : 'El cliente es mayorista y usted tiene descuento autorizado.')
                         // Al mayorista el descuento va solo (2026-12-22).
                         .(VentaEnBodega::esMayorista($get('cliente_id')) && self::topeDe($get) > 0
-                            ? ' Cliente mayorista: se le descuenta '.self::porcentajeTexto(self::topeDe($get)).' automático a todos los productos, también a los de promoción, sin bajar del costo.'
+                            ? ' Cliente mayorista: se le descuenta '.self::porcentajeTexto(self::topeDe($get)).' automático a todos los productos, gravados o exentos, también a los de promoción.'
                             : ''))
                     ->icon(fn (Get $get): Heroicon => self::vendedorEnBodega($get) instanceof User ? Heroicon::OutlinedBuildingStorefront : Heroicon::OutlinedReceiptPercent)
                     ->columns(['default' => 1, 'md' => 2])
