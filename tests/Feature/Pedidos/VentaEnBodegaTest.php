@@ -31,6 +31,7 @@ use App\Models\Pedido;
 use App\Models\PedidoItem;
 use App\Models\Producto;
 use App\Models\Promocion;
+use App\Models\Proveedor;
 use App\Models\User;
 use BezhanSalleh\FilamentShield\Support\Utils;
 use Filament\Facades\Filament;
@@ -183,6 +184,11 @@ test('al mayorista el descuento va solo con el tope de quien vende; pedidos:desc
     $this->artisan('pedidos:descuento-mayorista')->assertSuccessful();
 
     expect([$pedido->fresh()?->descuento_mayoreo_porcentaje, $pedido->fresh()?->descuento_mayoreo])->toBe([3.0, 1.5]);
+
+    // Aunque en Usuarios su descuento sea solo de otro proveedor, al mayorista va a todos los productos.
+    $vendedor->update(['descuento_proveedor_id' => Proveedor::factory()->create()->id]);
+
+    expect(VentaEnBodega::datos(['vendedor_id' => $vendedor->id, 'cliente_id' => $this->cliente->id])['descuento_proveedor_id'])->toBeNull();
 
     // Otra vez: ya lo tiene, no cambia.
     $this->artisan('pedidos:descuento-mayorista')->expectsOutput('Ningún pedido de mayorista cambió.')->assertSuccessful();

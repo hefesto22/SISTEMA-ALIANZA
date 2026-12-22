@@ -38,7 +38,8 @@ use Illuminate\Database\Eloquent\Builder;
  * Al cliente mayorista (2026-12-22, pedido del cliente: «cuando el cliente
  * es mayorista y la registra Humberto o el de bodega se aplica el 3 %»), el
  * descuento es automático: el tope completo de quien vende, sin escribirlo,
- * y a todos los productos que se cobran, también los que traen promoción
+ * y a todos los productos que se cobran (aunque en Usuarios su descuento
+ * sea solo de un proveedor), también los que traen promoción
  * (RecalcularPedido), sin bajar del costo.
  */
 final class VentaEnBodega
@@ -63,15 +64,17 @@ final class VentaEnBodega
         $porcentaje = is_numeric($data['descuento_mayoreo_porcentaje'] ?? null) ? (float) $data['descuento_mayoreo_porcentaje'] : 0.0;
         $tope = self::topeDeDescuento($vendedor, $data['cliente_id'] ?? null);
 
-        // Al mayorista, el tope completo de quien vende, solo (2026-12-22).
-        if (self::esMayorista($data['cliente_id'] ?? null)) {
+        // Al mayorista, el tope completo de quien vende, solo, y a todos los productos (2026-12-22).
+        $mayorista = self::esMayorista($data['cliente_id'] ?? null);
+
+        if ($mayorista) {
             $porcentaje = $tope;
         }
 
         $data['en_bodega'] = $enBodega;
         $data['descuento_mayoreo_porcentaje'] = round(max(0.0, min($porcentaje, $tope)), 2);
-        // Si su descuento es solo en lo de un proveedor (Usuarios), el pedido lo guarda.
-        $data['descuento_proveedor_id'] = $data['descuento_mayoreo_porcentaje'] > 0 ? $vendedor?->descuento_proveedor_id : null;
+        // Si su descuento es solo en lo de un proveedor (Usuarios), el pedido lo guarda; al mayorista no.
+        $data['descuento_proveedor_id'] = $data['descuento_mayoreo_porcentaje'] > 0 && ! $mayorista ? $vendedor?->descuento_proveedor_id : null;
         $data['se_lo_lleva'] = $enBodega && filter_var($data['se_lo_lleva'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         return $data;
