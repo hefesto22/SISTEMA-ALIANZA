@@ -274,11 +274,13 @@ class ListPedidos extends ListRecords
 
     public function updatedRutaDeCuadros(): void
     {
+        $this->podarZonas();
         $this->cuadros = self::CUADROS;
     }
 
     public function updatedVendedorDeCuadros(): void
     {
+        $this->podarZonas();
         $this->cuadros = self::CUADROS;
     }
 
@@ -314,7 +316,28 @@ class ListPedidos extends ListRecords
             $this->zonaDeCuadros = self::alternar(self::idsDelFiltro($this->zonaDeCuadros), (int) $id);
         }
 
+        if ($cual !== 'zona') {
+            $this->podarZonas();
+        }
+
         $this->cuadros = self::CUADROS;
+    }
+
+    /**
+     * Al cambiar el vendedor o la ruta, las zonas escogidas que ya no son de
+     * ellos se quitan (las opciones de Zona son solo las de lo escogido).
+     */
+    private function podarZonas(): void
+    {
+        $escogidas = self::idsDelFiltro($this->zonaDeCuadros);
+
+        if ($escogidas === []) {
+            return;
+        }
+
+        $this->opcionesDeCuadros = null;
+        $opciones = array_keys($this->opcionesDeCuadros()['zonas']);
+        $this->zonaDeCuadros = array_values(array_map(strval(...), array_intersect($escogidas, $opciones)));
     }
 
     /**
@@ -328,6 +351,10 @@ class ListPedidos extends ListRecords
             $this->vendedorDeCuadros = [];
         } elseif ($cual === 'zona') {
             $this->zonaDeCuadros = [];
+        }
+
+        if ($cual !== 'zona') {
+            $this->podarZonas();
         }
 
         $this->cuadros = self::CUADROS;
@@ -841,7 +868,9 @@ class ListPedidos extends ListRecords
     /**
      * Las opciones de arriba de los cuadros: las bodegas (administración) y,
      * de la bodega escogida (o de la suya), las rutas, los vendedores con
-     * pedidos y las zonas (municipios) de los clientes con pedidos.
+     * pedidos y las zonas (municipios) de los clientes con pedidos: con
+     * vendedores escogidos, solo las de sus pedidos; con rutas, solo los
+     * municipios de esas rutas (2026-12-23).
      *
      * @return array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>, zonas: array<int, string>}
      */
@@ -864,9 +893,14 @@ class ListPedidos extends ListRecords
         /** @var array<int, string> $bodegas */
         $bodegas = $veTodo ? Bodega::query()->orderBy('nombre')->pluck('nombre', 'id')->all() : [];
         $conPedidos = Pedido::query()->visiblePara($usuario)->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega));
+        $filtro = $this->filtroDeCuadros();
+        $deLasZonas = (clone $conPedidos)
+            ->where('estado', '!=', EstadoPedido::Anulado->value)
+            ->when($filtro->vendedores !== [], fn (Builder $q): Builder => $q->whereIn('vendedor_id', $filtro->vendedores));
         /** @var array<int, string> $zonas */
         $zonas = Municipio::query()
-            ->whereIn('id', Cliente::query()->whereIn('id', (clone $conPedidos)->select('cliente_id'))->whereNotNull('municipio_id')->select('municipio_id'))
+            ->whereIn('id', Cliente::query()->whereIn('id', $deLasZonas->select('cliente_id'))->whereNotNull('municipio_id')->select('municipio_id'))
+            ->when($filtro->rutas !== [], fn (Builder $q): Builder => $q->whereHas('rutas', fn (Builder $r): Builder => $r->whereIn('rutas.id', $filtro->rutas)))
             ->orderBy('nombre')
             ->pluck('nombre', 'id')
             ->all();

@@ -49,7 +49,7 @@ use Illuminate\Support\Facades\DB;
  * Queda en la bitácora de cada manifiesto: salió, se quitó, se abrió la
  * liquidación y se liquidó.
  *
- * @phpstan-type FilaSalida array{id: int, numero: string, cliente: string, ruta: string, vendedor: string, vendedorNombre: string, total: float, credito: bool, manifiestoId: int, manifiesto: string, dia: string, marcada: bool}
+ * @phpstan-type FilaSalida array{id: int, numero: string, cliente: string, ruta: string, vendedor: string, vendedorNombre: string, zona: string, total: float, credito: bool, manifiestoId: int, manifiesto: string, dia: string, marcada: bool}
  */
 final class Salidas
 {
@@ -89,7 +89,7 @@ final class Salidas
 
         $facturas = Factura::query()
             ->whereIn('id', array_values(array_unique([...$ids, ...$deLaSalida])))
-            ->with(['pedido:id,cliente_id,vendedor_id,ruta_id', 'pedido.ruta.bodega', 'pedido.vendedor:id,name,codigo', 'manifiesto:id,codigo,fecha'])
+            ->with(['pedido:id,cliente_id,vendedor_id,ruta_id', 'pedido.ruta.bodega', 'pedido.vendedor:id,name,codigo', 'pedido.cliente:id,municipio_id', 'pedido.cliente.municipio:id,nombre', 'manifiesto:id,codigo,fecha'])
             ->orderBy('manifiesto_id')
             ->orderBy('numero')
             ->get();
@@ -111,12 +111,14 @@ final class Salidas
                 'ruta'           => $factura->pedido->ruta?->codigo() ?? 'Sin ruta',
                 'vendedor'       => filled($vendedor->codigo) ? (string) $vendedor->codigo : $vendedor->name,
                 'vendedorNombre' => $vendedor->name,
-                'total'          => round($factura->total, 2),
-                'credito'        => $factura->a_credito,
-                'manifiestoId'   => $manifiesto->id,
-                'manifiesto'     => $manifiesto->codigo,
-                'dia'            => self::dia($manifiesto->fecha),
-                'marcada'        => in_array($factura->id, $deLaSalida, true),
+                // La zona: el municipio del cliente (2026-12-23).
+                'zona'         => $factura->pedido->cliente->municipio->nombre ?? 'Sin zona',
+                'total'        => round($factura->total, 2),
+                'credito'      => $factura->a_credito,
+                'manifiestoId' => $manifiesto->id,
+                'manifiesto'   => $manifiesto->codigo,
+                'dia'          => self::dia($manifiesto->fecha),
+                'marcada'      => in_array($factura->id, $deLaSalida, true),
             ];
         }
 

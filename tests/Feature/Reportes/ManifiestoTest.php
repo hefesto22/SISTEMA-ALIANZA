@@ -655,4 +655,14 @@ test('se filtra por zona (el municipio del cliente): arriba de los cuadros, en V
         ->call('verManifiesto', $manifiesto->id)
         ->assertCanSeeTableRecords([$deAna])
         ->assertCanNotSeeTableRecords([$deMarlon]);
+
+    // Con un vendedor escogido, Zona trae solo las suyas: la que no es de él se quita, la suya se queda.
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Pendiente->value)
+        ->call('alternarFiltroDeCuadros', 'zona', $montanita)
+        ->call('alternarFiltroDeCuadros', 'vendedor', $this->ana->id)
+        ->assertSet('zonaDeCuadros', [])
+        ->call('alternarFiltroDeCuadros', 'zona', $entrada)
+        ->call('alternarFiltroDeCuadros', 'vendedor', $this->marlon->id)
+        ->assertSet('zonaDeCuadros', [(string) $entrada]);
 });

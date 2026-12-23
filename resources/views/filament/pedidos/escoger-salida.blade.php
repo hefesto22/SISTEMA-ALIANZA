@@ -107,6 +107,7 @@
         cerrados: {},
         rutas: [],
         vendedores: [],
+        zonas: [],
         abierto: false,
         cargando: false,
         previa: @js($vistaPrevia),
@@ -116,6 +117,9 @@
             }
 
             this.estado = this.estado.map((id) => Number(id));
+            // Al cambiar rutas o vendedores, las zonas que ya no son de ellos se quitan.
+            this.$watch('rutas', () => this.podarZonas());
+            this.$watch('vendedores', () => this.podarZonas());
         },
         norm(texto) {
             return (texto ?? '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -125,7 +129,19 @@
 
             return this.filas.filter((f) => (this.rutas.length === 0 || this.rutas.includes(f.ruta))
                 && (this.vendedores.length === 0 || this.vendedores.includes(f.vendedor))
-                && (q === '' || this.norm(f.numero + ' ' + f.cliente + ' ' + f.ruta + ' ' + f.vendedor + ' ' + f.vendedorNombre + ' ' + f.manifiesto).includes(q)));
+                && (this.zonas.length === 0 || this.zonas.includes(f.zona))
+                && (q === '' || this.norm(f.numero + ' ' + f.cliente + ' ' + f.ruta + ' ' + f.vendedor + ' ' + f.vendedorNombre + ' ' + f.zona + ' ' + f.manifiesto).includes(q)));
+        },
+        // Las zonas (municipio del cliente) de lo que dejan las rutas y los vendedores escogidos.
+        opcionesZonas() {
+            return [...new Set(this.filas
+                .filter((f) => (this.rutas.length === 0 || this.rutas.includes(f.ruta)) && (this.vendedores.length === 0 || this.vendedores.includes(f.vendedor)))
+                .map((f) => f.zona))].sort((a, b) => a.localeCompare(b, 'es'));
+        },
+        podarZonas() {
+            const hay = this.opcionesZonas();
+
+            this.zonas = this.zonas.filter((z) => hay.includes(z));
         },
         opcionesRutas() {
             return [...new Set(this.filas.map((f) => f.ruta))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
@@ -140,14 +156,14 @@
             return Object.keys(nombres).sort().map((clave) => ({ clave: clave, nombre: nombres[clave] }));
         },
         filtrando() {
-            return this.rutas.length + this.vendedores.length > 0;
+            return this.rutas.length + this.vendedores.length + this.zonas.length > 0;
         },
         resumenFiltro() {
             if (! this.filtrando()) {
-                return 'Rutas y vendedores';
+                return 'Rutas, vendedores y zonas';
             }
 
-            const partes = [...this.rutas.map((r) => 'Ruta ' + r), ...this.vendedores];
+            const partes = [...this.rutas.map((r) => 'Ruta ' + r), ...this.vendedores, ...this.zonas];
 
             return partes.length <= 2 ? partes.join(', ') : partes.length + ' escogidos';
         },
@@ -266,7 +282,7 @@
                     {{ svg('heroicon-m-chevron-down', 'es-flecha') }}
                 </button>
                 <div class="es-filtro-lista" x-cloak x-show="abierto">
-                    <button type="button" class="es-filtro-todo" x-on:click="rutas = []; vendedores = []; abierto = false">Todas las rutas y vendedores</button>
+                    <button type="button" class="es-filtro-todo" x-on:click="rutas = []; vendedores = []; zonas = []; abierto = false">Todas las rutas, vendedores y zonas</button>
                     <p class="es-filtro-grupo">Rutas</p>
                     <template x-for="r in opcionesRutas()" x-bind:key="'r-' + r">
                         <label class="es-filtro-op"><input type="checkbox" class="es-check" x-bind:value="r" x-model="rutas"><span x-text="'Ruta ' + r"></span></label>
@@ -275,10 +291,14 @@
                     <template x-for="v in opcionesVendedores()" x-bind:key="'v-' + v.clave">
                         <label class="es-filtro-op"><input type="checkbox" class="es-check" x-bind:value="v.clave" x-model="vendedores"><span x-text="v.nombre"></span></label>
                     </template>
-                    <p class="es-filtro-nota">Marque una o varias. Con rutas y vendedores, se ven las de esos vendedores en esas rutas. «Marcar todo» marca lo que se ve.</p>
+                    <p class="es-filtro-grupo" x-show="opcionesZonas().length > 0">Zonas</p>
+                    <template x-for="z in opcionesZonas()" x-bind:key="'z-' + z">
+                        <label class="es-filtro-op"><input type="checkbox" class="es-check" x-bind:value="z" x-model="zonas"><span x-text="z"></span></label>
+                    </template>
+                    <p class="es-filtro-nota">Marque una o varias. Con vendedor y zona, se ven las de ese vendedor en esa zona (las zonas son las de lo escogido). «Marcar todo» marca lo que se ve.</p>
                 </div>
             </div>
-            <input type="search" class="es-buscar" x-model.debounce.200ms="buscar" placeholder="Buscar cliente, número, ruta o vendedor" aria-label="Buscar factura">
+            <input type="search" class="es-buscar" x-model.debounce.200ms="buscar" placeholder="Buscar cliente, número, ruta, vendedor o zona" aria-label="Buscar factura">
             <button type="button" class="es-boton" x-on:click="poner(visibles(), true)">Marcar todo</button>
             <button type="button" class="es-boton" x-on:click="poner(visibles(), false)">Quitar todo</button>
         </div>
@@ -301,7 +321,7 @@
         @if ($filas === [])
             <div class="es-vacio">No hay facturas impresas por salir en esta bodega: las que faltan de liquidar ya van en una salida.</div>
         @else
-            <div class="es-vacio" x-show="manifiestos().length === 0" x-cloak>Ninguna factura coincide con la búsqueda o las rutas y vendedores escogidos.</div>
+            <div class="es-vacio" x-show="manifiestos().length === 0" x-cloak>Ninguna factura coincide con la búsqueda o las rutas, vendedores y zonas escogidos.</div>
 
             <div class="es-lista">
                 <template x-for="m in manifiestos()" x-bind:key="m.id">
