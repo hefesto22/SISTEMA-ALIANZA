@@ -111,7 +111,7 @@ class ManifiestoController extends Controller
             'ficha' => [
                 ['Fecha', self::fecha($manifiesto)],
                 ['Bodega', $d['bodega']],
-                ['Ruta o vendedor', $d['filtroNombre']],
+                ['Ruta, vendedor o zona', $d['filtroNombre']],
                 $de === null ? ['Facturas', $d['numeros'] ?? '—'] : ['Pedidos', Sublista::cuantos($d['facturas'], $de)],
             ],
             'kpis'         => self::kpis($hoja, $d),

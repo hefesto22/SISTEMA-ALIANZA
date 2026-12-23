@@ -43,7 +43,8 @@ use Illuminate\Support\Collection;
  * pedido y la ruta, la que va a llevar al facturar (pedidosDe).
  * Los regalos de las promociones no se suman: van aparte (bonificaciones),
  * con cuántas facturas (o pedidos) los llevan. Se puede sacar de todo el
- * manifiesto, de una ruta ("ruta:3") o de un vendedor ("vendedor:7"); las
+ * manifiesto, de una ruta ("ruta:3"), de un vendedor ("vendedor:7") o de una
+ * zona, el municipio del cliente ("zona:12", 2026-12-23); las
  * opciones del filtro son los que tienen algo en él. Al final de las dos,
  * las órdenes de cambio que van con el manifiesto (lo que se le lleva a cada
  * cliente por un cambio por cambio).
@@ -55,7 +56,7 @@ use Illuminate\Support\Collection;
  * @phpstan-type SublistaFactura array{numero: string, cliente: string, codigo: string, vendedor: string, total: float, regalo: bool}
  * @phpstan-type SublistaRuta array{ruta: string, facturas: list<SublistaFactura>, total: float}
  * @phpstan-type SublistaCambio array{numero: string, cliente: string, ruta: string|null, lleva: string, devolucion: string}
- * @phpstan-type SublistaOpciones array{rutas: array<string, string>, vendedores: array<string, string>}
+ * @phpstan-type SublistaOpciones array{rutas: array<string, string>, vendedores: array<string, string>, zonas: array<string, string>}
  * @phpstan-type SublistaDocumento array{id: int, numero: string, cliente: string, total: float, pedido: Pedido, ruta: Ruta|null}
  * @phpstan-type SublistaDatos array{
  *     manifiesto: string,
@@ -107,7 +108,8 @@ final class Sublista
             ->visiblesPara($usuario)
             ->where('facturas.manifiesto_id', $manifiesto->id)
             ->with([
-                'pedido.cliente:id,codigo,nombre',
+                'pedido.cliente:id,codigo,nombre,municipio_id',
+                'pedido.cliente.municipio:id,nombre',
                 'pedido.vendedor:id,name,codigo',
                 'pedido.ruta.bodega',
                 'pedido.items.presentacion.unidadMedida',
@@ -214,7 +216,8 @@ final class Sublista
         return $query
             ->with([
                 'bodega:id,nombre',
-                'pedido.cliente:id,codigo,nombre',
+                'pedido.cliente:id,codigo,nombre,municipio_id',
+                'pedido.cliente.municipio:id,nombre',
                 'pedido.vendedor:id,name,codigo',
                 'pedido.ruta.bodega',
                 'pedido.items.presentacion.unidadMedida',
@@ -272,7 +275,7 @@ final class Sublista
             ->where('pedidos.estado', $estado)
             ->select('pedidos.*')
             ->selectRaw(Ruta::delPedidoEnSql().' AS ruta_que_lleva')
-            ->with(['cliente:id,codigo,nombre', 'vendedor:id,name,codigo', ...$con])
+            ->with(['cliente:id,codigo,nombre,municipio_id', 'cliente.municipio:id,nombre', 'vendedor:id,name,codigo', ...$con])
             ->orderBy('pedidos.id')
             ->get();
 
@@ -320,7 +323,7 @@ final class Sublista
         $facturas = Factura::query()
             ->visiblesPara($usuario)
             ->where('facturas.manifiesto_id', $manifiesto->id)
-            ->with(['pedido.vendedor:id,name,codigo', 'pedido.ruta.bodega'])
+            ->with(['pedido.vendedor:id,name,codigo', 'pedido.ruta.bodega', 'pedido.cliente:id,municipio_id', 'pedido.cliente.municipio:id,nombre'])
             ->get()
             ->reject(fn (Factura $factura): bool => $factura->estaAnulada() || $factura->pedido->se_lo_lleva);
 
@@ -354,7 +357,7 @@ final class Sublista
             'fechaCorta'     => $de['fecha']->format('d/m/Y'),
             'bodega'         => $de['bodega'],
             'filtro'         => $filtro,
-            'filtroNombre'   => $filtro === null ? 'Todas las rutas' : implode(', ', array_map(fn (string $clave): string => $opciones['rutas'][$clave] ?? $opciones['vendedores'][$clave] ?? '', explode(',', $filtro))),
+            'filtroNombre'   => $filtro === null ? 'Todas las rutas' : implode(', ', array_map(fn (string $clave): string => $opciones['rutas'][$clave] ?? $opciones['vendedores'][$clave] ?? $opciones['zonas'][$clave] ?? '', explode(',', $filtro))),
             'rutas'          => self::porRuta($documentos),
             'productos'      => $productos,
             'regalos'        => $regalos,
@@ -420,6 +423,7 @@ final class Sublista
     {
         $rutas = [];
         $vendedores = [];
+        $zonas = [];
 
         foreach ($documentos as $documento) {
             $ruta = $documento['ruta'];
@@ -429,12 +433,18 @@ final class Sublista
             }
 
             $vendedores['vendedor:'.$documento['pedido']->vendedor_id] = self::vendedor($documento['pedido']);
+            $municipio = $documento['pedido']->cliente->municipio;
+
+            if ($municipio !== null) {
+                $zonas['zona:'.$municipio->id] = $municipio->nombre;
+            }
         }
 
         asort($rutas, SORT_NATURAL);
         asort($vendedores);
+        asort($zonas);
 
-        return ['rutas' => $rutas, 'vendedores' => $vendedores];
+        return ['rutas' => $rutas, 'vendedores' => $vendedores, 'zonas' => $zonas];
     }
 
     /**
@@ -447,10 +457,10 @@ final class Sublista
     {
         $cambios = [];
 
-        foreach (Reposicion::query()->where('manifiesto_id', $manifiesto->id)->with(['cliente:id,nombre', 'pedido.ruta.bodega', 'pedido.vendedor:id,name', 'devolucion:id,numero', 'devolucion.items.presentacion.unidadMedida', 'devolucion.items.presentacion.producto'])->orderBy('id')->get() as $orden) {
+        foreach (Reposicion::query()->where('manifiesto_id', $manifiesto->id)->with(['cliente:id,nombre,municipio_id', 'pedido.ruta.bodega', 'pedido.vendedor:id,name', 'devolucion:id,numero', 'devolucion.items.presentacion.unidadMedida', 'devolucion.items.presentacion.producto'])->orderBy('id')->get() as $orden) {
             $pedido = $orden->pedido;
 
-            if ($filtro !== null && ($pedido === null || ! self::coincide($filtro, $pedido->ruta_id, $pedido->vendedor_id))) {
+            if ($filtro !== null && ($pedido === null || ! self::coincide($filtro, $pedido->ruta_id, $pedido->vendedor_id, $orden->cliente->municipio_id))) {
                 continue;
             }
 
@@ -478,7 +488,7 @@ final class Sublista
         $renglones = CargaReposicion::query()
             ->where('carga_id', $salida->id)
             ->where('estado', '!=', EntregaFactura::OtraCarga->value)
-            ->with(['reposicion.cliente:id,nombre', 'reposicion.pedido.ruta.bodega', 'reposicion.devolucion:id,numero', 'reposicion.devolucion.items.presentacion.unidadMedida', 'reposicion.devolucion.items.presentacion.producto'])
+            ->with(['reposicion.cliente:id,nombre,municipio_id', 'reposicion.pedido.ruta.bodega', 'reposicion.devolucion:id,numero', 'reposicion.devolucion.items.presentacion.unidadMedida', 'reposicion.devolucion.items.presentacion.producto'])
             ->orderBy('id')
             ->get();
 
@@ -486,7 +496,7 @@ final class Sublista
             $orden = $renglon->reposicion;
             $pedido = $orden->pedido;
 
-            if ($filtro !== null && ($pedido === null || ! self::coincide($filtro, $pedido->ruta_id, $pedido->vendedor_id))) {
+            if ($filtro !== null && ($pedido === null || ! self::coincide($filtro, $pedido->ruta_id, $pedido->vendedor_id, $orden->cliente->municipio_id))) {
                 continue;
             }
 
@@ -515,6 +525,7 @@ final class Sublista
     {
         $rutas = [];
         $vendedores = [];
+        $zonas = [];
 
         foreach (explode(',', (string) $filtro) as $clave) {
             $clave = trim($clave);
@@ -523,10 +534,12 @@ final class Sublista
                 $rutas[$clave] = $clave;
             } elseif (isset($opciones['vendedores'][$clave])) {
                 $vendedores[$clave] = $clave;
+            } elseif (isset($opciones['zonas'][$clave])) {
+                $zonas[$clave] = $clave;
             }
         }
 
-        $todas = [...array_values($rutas), ...array_values($vendedores)];
+        $todas = [...array_values($rutas), ...array_values($vendedores), ...array_values($zonas)];
 
         return $todas === [] ? null : implode(',', $todas);
     }
@@ -536,22 +549,25 @@ final class Sublista
      */
     private static function pasa(array $documento, ?string $filtro): bool
     {
-        return $filtro === null || self::coincide($filtro, $documento['ruta']?->id, $documento['pedido']->vendedor_id);
+        return $filtro === null || self::coincide($filtro, $documento['ruta']?->id, $documento['pedido']->vendedor_id, $documento['pedido']->cliente->municipio_id);
     }
 
     /**
-     * Si la ruta y el vendedor pasan el filtro: con rutas escogidas, una de
-     * ellas; con vendedores escogidos, uno de ellos (las dos cosas si se
-     * escogieron las dos, como arriba de los cuadros: FiltroDeCuadros).
+     * Si la ruta, el vendedor y la zona (municipio del cliente) pasan el
+     * filtro: con rutas escogidas, una de ellas; con vendedores, uno de
+     * ellos; con zonas, una de ellas (todo lo que se escogió a la vez, como
+     * arriba de los cuadros: FiltroDeCuadros).
      */
-    private static function coincide(string $filtro, ?int $rutaId, int $vendedorId): bool
+    private static function coincide(string $filtro, ?int $rutaId, int $vendedorId, ?int $municipioId = null): bool
     {
         $claves = explode(',', $filtro);
         $rutas = array_values(array_filter($claves, fn (string $clave): bool => str_starts_with($clave, 'ruta:')));
         $vendedores = array_values(array_filter($claves, fn (string $clave): bool => str_starts_with($clave, 'vendedor:')));
+        $zonas = array_values(array_filter($claves, fn (string $clave): bool => str_starts_with($clave, 'zona:')));
 
         return ($rutas === [] || ($rutaId !== null && in_array('ruta:'.$rutaId, $rutas, true)))
-            && ($vendedores === [] || in_array('vendedor:'.$vendedorId, $vendedores, true));
+            && ($vendedores === [] || in_array('vendedor:'.$vendedorId, $vendedores, true))
+            && ($zonas === [] || ($municipioId !== null && in_array('zona:'.$municipioId, $zonas, true)));
     }
 
     /**

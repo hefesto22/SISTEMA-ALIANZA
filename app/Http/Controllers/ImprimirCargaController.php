@@ -100,7 +100,7 @@ class ImprimirCargaController extends Controller
             'ficha'     => [
                 $primero,
                 ['Bodega', $d['bodega']],
-                ['Ruta o vendedor', $d['filtroNombre']],
+                ['Ruta, vendedor o zona', $d['filtroNombre']],
                 ['Facturas', $d['numeros'] ?? '—'],
             ],
             'kpis'         => ManifiestoController::kpis($hoja, $d),

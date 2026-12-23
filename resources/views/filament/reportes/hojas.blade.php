@@ -16,10 +16,12 @@
     /** @var list<array{clave: string, nombre: string, url: string, filtra: bool}> $hojas */
     $rutas = $opciones['rutas'] ?? [];
     $vendedores = $opciones['vendedores'] ?? [];
-    $hayFiltro = $rutas !== [] || $vendedores !== [];
+    // Zonas: el municipio del cliente (2026-12-23).
+    $zonas = $opciones['zonas'] ?? [];
+    $hayFiltro = $rutas !== [] || $vendedores !== [] || $zonas !== [];
     $filtro ??= '';
     // Solo las que son de las opciones (si no queda ninguna, todo).
-    $elegidos = array_values(array_filter(explode(',', $filtro), fn (string $clave): bool => isset($rutas[$clave]) || isset($vendedores[$clave])));
+    $elegidos = array_values(array_filter(explode(',', $filtro), fn (string $clave): bool => isset($rutas[$clave]) || isset($vendedores[$clave]) || isset($zonas[$clave])));
 @endphp
 
 <div
@@ -29,7 +31,7 @@
         hojas: @js($hojas),
         hoja: @js($hoja),
         elegidos: @js($elegidos),
-        nombres: @js((object) ($rutas + $vendedores)),
+        nombres: @js((object) ($rutas + $vendedores + $zonas)),
         abierto: false,
         cargando: true,
         filtro() {
@@ -37,7 +39,7 @@
         },
         resumen() {
             if (this.elegidos.length === 0) {
-                return 'Todo (todas las rutas y vendedores)';
+                return 'Todo (todas las rutas, vendedores y zonas)';
             }
 
             return this.elegidos.length === 1 ? (this.nombres[this.elegidos[0]] ?? '') : this.elegidos.length + ' escogidos: ' + this.elegidos.map((c) => this.nombres[c] ?? '').join(', ');
@@ -82,11 +84,11 @@
                 <span>Sacar de</span>
                 <div class="hj-varios">
                     <button type="button" class="hj-varios-boton" x-on:click="abierto = ! abierto" x-bind:disabled="! actual().filtra" x-bind:aria-expanded="abierto ? 'true' : 'false'">
-                        <span x-text="resumen()">Todo (todas las rutas y vendedores)</span>
+                        <span x-text="resumen()">Todo (todas las rutas, vendedores y zonas)</span>
                         {{ svg('heroicon-m-chevron-down', 'hj-varios-flecha') }}
                     </button>
                     <div class="hj-varios-lista" x-cloak x-show="abierto">
-                        <button type="button" class="hj-varios-todo" x-on:click="poner([]); abierto = false" x-bind:class="{ 'activa': elegidos.length === 0 }">Todo (todas las rutas y vendedores)</button>
+                        <button type="button" class="hj-varios-todo" x-on:click="poner([]); abierto = false" x-bind:class="{ 'activa': elegidos.length === 0 }">Todo (todas las rutas, vendedores y zonas)</button>
                         @if ($rutas !== [])
                             <p class="hj-varios-grupo">Rutas</p>
                             @foreach ($rutas as $clave => $nombre)
@@ -105,7 +107,16 @@
                                 </label>
                             @endforeach
                         @endif
-                        <p class="hj-varios-nota">Marque una o varias. Con rutas y vendedores, salen los de esos vendedores en esas rutas.</p>
+                        @if ($zonas !== [])
+                            <p class="hj-varios-grupo">Zonas</p>
+                            @foreach ($zonas as $clave => $nombre)
+                                <label class="hj-varios-opcion">
+                                    <input type="checkbox" value="{{ $clave }}" x-model="elegidos" x-on:change="cargando = true" />
+                                    <span>{{ $nombre }}</span>
+                                </label>
+                            @endforeach
+                        @endif
+                        <p class="hj-varios-nota">Marque una o varias. Con vendedor y zona, salen las de ese vendedor en esa zona.</p>
                     </div>
                 </div>
             </div>

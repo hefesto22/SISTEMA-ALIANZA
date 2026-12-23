@@ -176,6 +176,8 @@ test('cada bodega abre un manifiesto por día con su primera preventa, solo, con
 test('la sublista de productos lleva cajas y unidades en su columna y los regalos aparte; la de facturas va por ruta con subtotales', function (): void {
     [$ana, $marlon, $otra] = facturasDeManifiesto($this);
     $manifiesto = Manifiesto::query()->sole();
+    $this->centro->municipio->update(['nombre' => 'LA ENTRADA']);
+    $this->norte->municipio->update(['nombre' => 'LA MONTAÑITA']);
 
     $d = Sublista::delManifiesto($this->admin, $manifiesto, null);
     $productos = collect($d['productos'])->keyBy('descripcion');
@@ -199,6 +201,8 @@ test('la sublista de productos lleva cajas y unidades en su columna y los regalo
         ->and($d['opciones'])->toBe([
             'rutas'      => ["ruta:{$this->r22->id}" => 'Ruta CO22', "ruta:{$this->r30->id}" => 'Ruta CO30'],
             'vendedores' => ["vendedor:{$this->ana->id}" => 'HO32 · ANA PEREZ', "vendedor:{$this->marlon->id}" => 'HO46 · MARLON HENRIQUEZ'],
+            // Zonas: el municipio del cliente (2026-12-23).
+            'zonas' => ["zona:{$this->centro->municipio_id}" => 'LA ENTRADA', "zona:{$this->norte->municipio_id}" => 'LA MONTAÑITA'],
         ])
         ->and($d['cambios'])->toBe([]);
 
@@ -617,4 +621,38 @@ test('en las hojas se escogen varias rutas o varios vendedores; con rutas y vend
         ->and($de('ruta:999999')['filtro'])->toBeNull()
         // Lo escogido arriba de los cuadros abre las hojas con todo eso.
         ->and((new FiltroDeCuadros(ruta: [$this->r22->id, $this->r30->id], vendedor: $this->ana->id))->deHojas())->toBe("ruta:{$this->r22->id},ruta:{$this->r30->id},vendedor:{$this->ana->id}");
+});
+
+test('se filtra por zona (el municipio del cliente): arriba de los cuadros, en Ver y en las hojas, sola o con el vendedor', function (): void {
+    $this->centro->municipio->update(['nombre' => 'LA ENTRADA']);
+    $this->norte->municipio->update(['nombre' => 'LA MONTAÑITA']);
+    $deAna = pedidoDeManifiesto($this, $this->centro, $this->ana, [[presentacion($this->suave)->id, 1]]);
+    $deMarlon = pedidoDeManifiesto($this, $this->norte, $this->marlon, [[presentacion($this->suave)->id, 2]]);
+    $manifiesto = Manifiesto::query()->sole();
+    $entrada = (int) $this->centro->municipio_id;
+    $montanita = (int) $this->norte->municipio_id;
+
+    expect(DiasDeFacturacion::idsPendientes($this->encargado, $manifiesto->id, new FiltroDeCuadros(zona: $entrada)))->toBe([$deAna->id])
+        ->and(DiasDeFacturacion::idsPendientes($this->encargado, $manifiesto->id, new FiltroDeCuadros(vendedor: $this->ana->id, zona: $montanita)))->toBe([])
+        ->and((new FiltroDeCuadros(vendedor: $this->ana->id, zona: $entrada))->deHojas())->toBe("vendedor:{$this->ana->id},zona:{$entrada}");
+
+    // Las hojas (tabulado y sublista de facturas): de una zona, o de un vendedor en una zona.
+    $de = fn (string $filtro): array => Sublista::dePedidos($this->encargado, $manifiesto, EstadoPedido::Pendiente, $filtro);
+    $soloEntrada = $de("zona:{$entrada}");
+
+    expect([$soloEntrada['facturas'], $soloEntrada['filtroNombre']])->toBe([1, 'LA ENTRADA'])
+        ->and($soloEntrada['opciones']['zonas'])->toBe(["zona:{$entrada}" => 'LA ENTRADA', "zona:{$montanita}" => 'LA MONTAÑITA'])
+        ->and($de("vendedor:{$this->ana->id},zona:{$montanita}")['facturas'])->toBe(0)
+        ->and($de("vendedor:{$this->marlon->id},zona:{$montanita}")['facturas'])->toBe(1);
+
+    $this->actingAs($this->encargado);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Pendiente->value)
+        ->assertSee('Todas las zonas')
+        ->call('alternarFiltroDeCuadros', 'zona', $entrada)
+        ->assertSee('Se ve solo lo de LA ENTRADA.')
+        ->call('verManifiesto', $manifiesto->id)
+        ->assertCanSeeTableRecords([$deAna])
+        ->assertCanNotSeeTableRecords([$deMarlon]);
 });

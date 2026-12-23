@@ -55,7 +55,7 @@
     {"fila": 43, "lista": "JG TAMPICO CITRUS_PUNCH PET 300ML TR", "codigo": "28000148", "proveedor_codigo": "500016", "unidad": "CJ", "contenido": 24, "precio": 282.0, "precio_un": 11.75},
     {"fila": 44, "lista": "NC DEL_MONTE ARANDANO_ROJO TETRA 1L CC", "codigo": "28000350", "proveedor_codigo": "500016", "unidad": "CJ", "contenido": 12, "precio": 510.72, "precio_un": 45.52},
     {"fila": 45, "lista": "NC DEL_MONTE MANZANA FCA TETRA 330ML CT", "codigo": "28000249", "proveedor_codigo": "500016", "unidad": "CJ", "contenido": 18, "precio": 180.0, "precio_un": 10.0},
-    {"fila": 46, "lista": "NC DEL_MONTE MANZANA LATA 330ML TR", "codigo": "28001295", "proveedor_codigo": "500016", "unidad": "CJ", "contenido": 24, "precio": 245.0, "precio_un": 10.2},
+    {"fila": 46, "lista": "NC DEL_MONTE MANZANA LATA 320ML TR", "codigo": "28001295", "proveedor_codigo": "500016", "unidad": "CJ", "contenido": 24, "precio": 245.0, "precio_un": 10.2},
     {"fila": 47, "lista": "NC DEL_MONTE MELCTON FCA TETRA 330ML CT", "codigo": "28000250", "proveedor_codigo": "500016", "unidad": "CJ", "contenido": 18, "precio": 180.0, "precio_un": 10.0},
     {"fila": 48, "lista": "NC DEL_MONTE MELOCOTON LATA 330ML TR", "codigo": "28001298", "proveedor_codigo": "500016", "unidad": "CJ", "contenido": 24, "precio": 245.0, "precio_un": 10.2},
     {"fila": 49, "lista": "NC DEL_MONTE MLCT HN TETRA 200ML CT", "codigo": "28001395", "proveedor_codigo": "500016", "unidad": "CJ", "contenido": 24, "precio": 178.8, "precio_un": 7.45},

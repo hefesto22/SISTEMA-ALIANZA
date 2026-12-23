@@ -16,6 +16,7 @@ use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
 use App\Models\Cliente;
 use App\Models\Manifiesto;
+use App\Models\Municipio;
 use App\Models\Pedido;
 use App\Models\Ruta;
 use App\Support\Busqueda;
@@ -187,6 +188,20 @@ class PedidosTable
                         return $rutas === []
                             ? $query
                             : $query->whereRaw(Ruta::delPedidoEnSql().' IN ('.implode(', ', array_fill(0, count($rutas), '?')).')', $rutas);
+                    })
+                    ->visible(! $esVendedor),
+                // La zona: el municipio del cliente (2026-12-23).
+                SelectFilter::make('zona')
+                    ->label('Zona')
+                    ->options(fn (): array => self::zonas())
+                    ->multiple()
+                    ->searchable()
+                    ->query(function (Builder $query, array $data): Builder {
+                        $zonas = array_values(array_map(intval(...), array_filter((array) ($data['values'] ?? []), is_numeric(...))));
+
+                        return $zonas === []
+                            ? $query
+                            : $query->whereIn('pedidos.cliente_id', Cliente::query()->whereIn('municipio_id', $zonas)->select('id'));
                     })
                     ->visible(! $esVendedor),
                 // El "Ver" de un cuadro: los pedidos de ese manifiesto.
@@ -364,6 +379,29 @@ class PedidosTable
             ->get(['id', 'bodega_id', 'numero', 'nombre'])
             ->mapWithKeys(fn (Ruta $ruta): array => [$ruta->id => 'Ruta '.$ruta->codigo()])
             ->all();
+    }
+
+    /**
+     * Las zonas (municipios) de los clientes que esta persona ve, por nombre.
+     *
+     * @return array<int, string>
+     */
+    private static function zonas(): array
+    {
+        $usuario = Acceso::usuario();
+
+        if ($usuario === null) {
+            return [];
+        }
+
+        /** @var array<int, string> $zonas */
+        $zonas = Municipio::query()
+            ->whereIn('id', Cliente::query()->visiblePara($usuario)->whereNotNull('municipio_id')->select('municipio_id'))
+            ->orderBy('nombre')
+            ->pluck('nombre', 'id')
+            ->all();
+
+        return $zonas;
     }
 
     /**

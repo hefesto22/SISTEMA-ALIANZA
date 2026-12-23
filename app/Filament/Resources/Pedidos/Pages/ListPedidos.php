@@ -28,8 +28,10 @@ use App\Filament\Support\VistaImpresion;
 use App\Http\Controllers\ManifiestoController;
 use App\Models\Bodega;
 use App\Models\Carga;
+use App\Models\Cliente;
 use App\Models\Factura;
 use App\Models\Manifiesto;
+use App\Models\Municipio;
 use App\Models\Pedido;
 use App\Models\Ruta;
 use App\Models\User;
@@ -129,6 +131,14 @@ class ListPedidos extends ListRecords
     #[Url(as: 'vendedor')]
     public array|string|null $vendedorDeCuadros = [];
 
+    /**
+     * Las zonas (el municipio del cliente), una o varias. Ninguna = todas.
+     *
+     * @var list<string>|string|null
+     */
+    #[Url(as: 'zona')]
+    public array|string|null $zonaDeCuadros = [];
+
     public int $cuadros = self::CUADROS;
 
     /** @var list<int>|null */
@@ -150,7 +160,7 @@ class ListPedidos extends ListRecords
      */
     private array $manifiestos = [];
 
-    /** @var array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>}|null */
+    /** @var array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>, zonas: array<int, string>}|null */
     private ?array $opcionesDeCuadros = null;
 
     protected function getHeaderActions(): array
@@ -258,6 +268,7 @@ class ListPedidos extends ListRecords
     {
         $this->rutaDeCuadros = [];
         $this->vendedorDeCuadros = [];
+        $this->zonaDeCuadros = [];
         $this->cuadros = self::CUADROS;
     }
 
@@ -271,11 +282,17 @@ class ListPedidos extends ListRecords
         $this->cuadros = self::CUADROS;
     }
 
+    public function updatedZonaDeCuadros(): void
+    {
+        $this->cuadros = self::CUADROS;
+    }
+
     public function quitarFiltroDeCuadros(): void
     {
         $this->bodegaDeCuadros = null;
         $this->rutaDeCuadros = [];
         $this->vendedorDeCuadros = [];
+        $this->zonaDeCuadros = [];
         $this->cuadros = self::CUADROS;
     }
 
@@ -293,6 +310,8 @@ class ListPedidos extends ListRecords
             $this->rutaDeCuadros = self::alternar(self::idsDelFiltro($this->rutaDeCuadros), (int) $id);
         } elseif ($cual === 'vendedor') {
             $this->vendedorDeCuadros = self::alternar(self::idsDelFiltro($this->vendedorDeCuadros), (int) $id);
+        } elseif ($cual === 'zona') {
+            $this->zonaDeCuadros = self::alternar(self::idsDelFiltro($this->zonaDeCuadros), (int) $id);
         }
 
         $this->cuadros = self::CUADROS;
@@ -307,6 +326,8 @@ class ListPedidos extends ListRecords
             $this->rutaDeCuadros = [];
         } elseif ($cual === 'vendedor') {
             $this->vendedorDeCuadros = [];
+        } elseif ($cual === 'zona') {
+            $this->zonaDeCuadros = [];
         }
 
         $this->cuadros = self::CUADROS;
@@ -340,6 +361,10 @@ class ListPedidos extends ListRecords
 
         if ($filtro->rutas !== []) {
             $filtros['ruta'] = ['values' => array_map(strval(...), $filtro->rutas)];
+        }
+
+        if ($filtro->zonas !== []) {
+            $filtros['zona'] = ['values' => array_map(strval(...), $filtro->zonas)];
         }
 
         $this->tableFilters = $filtros;
@@ -737,6 +762,7 @@ class ListPedidos extends ListRecords
             bodega: Acceso::veTodo() ? $numero($this->bodegaDeCuadros) : null,
             ruta: self::idsDelFiltro($this->rutaDeCuadros),
             vendedor: self::idsDelFiltro($this->vendedorDeCuadros),
+            zona: self::idsDelFiltro($this->zonaDeCuadros),
         );
     }
 
@@ -805,6 +831,7 @@ class ListPedidos extends ListRecords
         $partes = [
             ...array_map(fn (int $id): ?string => $opciones['rutas'][$id] ?? null, $filtro->rutas),
             ...array_map(fn (int $id): ?string => $opciones['vendedores'][$id] ?? null, $filtro->vendedores),
+            ...array_map(fn (int $id): ?string => $opciones['zonas'][$id] ?? null, $filtro->zonas),
         ];
         $partes = array_filter($partes);
 
@@ -813,10 +840,10 @@ class ListPedidos extends ListRecords
 
     /**
      * Las opciones de arriba de los cuadros: las bodegas (administración) y,
-     * de la bodega escogida (o de la suya), las rutas y los vendedores con
-     * pedidos.
+     * de la bodega escogida (o de la suya), las rutas, los vendedores con
+     * pedidos y las zonas (municipios) de los clientes con pedidos.
      *
-     * @return array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>}
+     * @return array{bodegas: array<int, string>, rutas: array<int, string>, vendedores: array<int, string>, zonas: array<int, string>}
      */
     private function opcionesDeCuadros(): array
     {
@@ -827,7 +854,7 @@ class ListPedidos extends ListRecords
         $usuario = Acceso::usuario();
 
         if ($usuario === null) {
-            return $this->opcionesDeCuadros = ['bodegas' => [], 'rutas' => [], 'vendedores' => []];
+            return $this->opcionesDeCuadros = ['bodegas' => [], 'rutas' => [], 'vendedores' => [], 'zonas' => []];
         }
 
         $veTodo = $usuario->veTodasLasBodegas();
@@ -836,6 +863,13 @@ class ListPedidos extends ListRecords
 
         /** @var array<int, string> $bodegas */
         $bodegas = $veTodo ? Bodega::query()->orderBy('nombre')->pluck('nombre', 'id')->all() : [];
+        $conPedidos = Pedido::query()->visiblePara($usuario)->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega));
+        /** @var array<int, string> $zonas */
+        $zonas = Municipio::query()
+            ->whereIn('id', Cliente::query()->whereIn('id', (clone $conPedidos)->select('cliente_id'))->whereNotNull('municipio_id')->select('municipio_id'))
+            ->orderBy('nombre')
+            ->pluck('nombre', 'id')
+            ->all();
 
         return $this->opcionesDeCuadros = [
             'bodegas' => $bodegas,
@@ -848,11 +882,12 @@ class ListPedidos extends ListRecords
                 ->mapWithKeys(fn (Ruta $ruta): array => [$ruta->id => 'Ruta '.$ruta->codigo()])
                 ->all(),
             'vendedores' => User::query()
-                ->whereIn('id', Pedido::query()->visiblePara($usuario)->when($bodega !== null, fn (Builder $q): Builder => $q->where('bodega_id', $bodega))->select('vendedor_id'))
+                ->whereIn('id', (clone $conPedidos)->select('vendedor_id'))
                 ->orderBy('name')
                 ->get(['id', 'name', 'codigo'])
                 ->mapWithKeys(fn (User $u): array => [$u->id => $persona($u)])
                 ->all(),
+            'zonas' => $zonas,
         ];
     }
 

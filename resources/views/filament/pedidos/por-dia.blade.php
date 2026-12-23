@@ -206,10 +206,12 @@
             @if ($filtros !== null)
                 @php
                     $conBodega = $veTodo && $filtros['bodegas'] !== [];
-                    // Rutas y vendedores: se escogen uno o varios.
+                    // Rutas, vendedores y zonas: se escogen uno o varios.
                     $varios = array_values(array_filter([
                         $filtros['rutas'] !== [] ? ['cual' => 'ruta', 'nombre' => 'Ruta', 'icono' => 'heroicon-m-map', 'todos' => 'Todas las rutas', 'plural' => 'rutas', 'opciones' => $filtros['rutas'], 'escogidos' => $filtro->rutas ?? []] : null,
                         $filtros['vendedores'] !== [] ? ['cual' => 'vendedor', 'nombre' => 'Vendedor', 'icono' => 'heroicon-m-user', 'todos' => 'Todos los vendedores', 'plural' => 'vendedores', 'opciones' => $filtros['vendedores'], 'escogidos' => $filtro->vendedores ?? []] : null,
+                        // Zona: el municipio del cliente (2026-12-23).
+                        ($filtros['zonas'] ?? []) !== [] ? ['cual' => 'zona', 'nombre' => 'Zona', 'icono' => 'heroicon-m-map-pin', 'todos' => 'Todas las zonas', 'plural' => 'zonas', 'opciones' => $filtros['zonas'], 'escogidos' => $filtro->zonas ?? []] : null,
                     ]));
                 @endphp
                 @if ($conBodega || $varios !== [])
