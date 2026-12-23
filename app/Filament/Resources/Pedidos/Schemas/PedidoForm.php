@@ -293,16 +293,16 @@ class PedidoForm
                 Section::make(fn (Get $get): string => self::vendedorEnBodega($get) instanceof User ? 'Venta en bodega' : 'Descuento al mayorista')
                     ->description(fn (Get $get): string => (self::vendedorEnBodega($get) instanceof User
                         ? 'El cliente está en la bodega. Al guardar, la venta queda validada (sale de la bodega) y lista para imprimir.'
-                        : 'El cliente es mayorista y usted tiene descuento autorizado.')
-                        // Al mayorista el descuento va solo (2026-12-22).
-                        .(VentaEnBodega::esMayorista($get('cliente_id')) && self::topeDe($get) > 0
-                            ? ' Cliente mayorista: se le descuenta '.self::porcentajeTexto(self::topeDe($get)).' automático a todos los productos, gravados o exentos, también a los de promoción.'
+                        : 'El cliente es mayorista.')
+                        // Al mayorista el 3 % va solo, venda quien venda (2026-12-23).
+                        .(VentaEnBodega::esMayorista($get('cliente_id'))
+                            ? ' Cliente mayorista: se le descuenta '.self::porcentajeTexto(VentaEnBodega::descuentoMayorista()).' automático a todos los productos, gravados o exentos, también a los de promoción.'
                             : ''))
                     ->icon(fn (Get $get): Heroicon => self::vendedorEnBodega($get) instanceof User ? Heroicon::OutlinedBuildingStorefront : Heroicon::OutlinedReceiptPercent)
                     ->columns(['default' => 1, 'md' => 2])
                     ->columnSpanFull()
                     ->extraAttributes(['class' => 'pv'])
-                    ->visible(fn (Get $get, mixed $livewire): bool => ! self::esBonificacionExtra($livewire) && (self::vendedorEnBodega($get) instanceof User || self::topeDe($get) > 0))
+                    ->visible(fn (Get $get, mixed $livewire): bool => ! self::esBonificacionExtra($livewire) && (self::vendedorEnBodega($get) instanceof User || self::topeDe($get) > 0 || VentaEnBodega::esMayorista($get('cliente_id'))))
                     ->schema([
                         TextInput::make('descuento_mayoreo_porcentaje')
                             ->label('Descuento a todo el pedido')

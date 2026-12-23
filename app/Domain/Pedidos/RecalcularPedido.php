@@ -118,10 +118,13 @@ final class RecalcularPedido
         $descuento = 0.0;
         $mayoreo = 0.0;
         $isv = 0.0;
-        $porcentaje = max(0.0, min(100.0, $pedido->descuento_mayoreo_porcentaje));
-        $soloProveedor = $pedido->descuento_proveedor_id;
-        // Al mayorista, a todo lo que se cobra (también con promoción); si no, la promoción queda sola.
-        $aTodo = $porcentaje > 0 && VentaEnBodega::esMayorista($pedido->cliente_id);
+        // Al mayorista, siempre el 3 % (venda quien venda) y a todo lo que se cobra, también con
+        // promoción; se pone aquí para que cualquier recálculo lo lleve (2026-12-23). Si no es
+        // mayorista, el % del pedido y la promoción queda sola.
+        $mayorista = ! $pedido->bonificacion_extra && VentaEnBodega::esMayorista($pedido->cliente_id);
+        $porcentaje = $mayorista ? VentaEnBodega::descuentoMayorista() : max(0.0, min(100.0, $pedido->descuento_mayoreo_porcentaje));
+        $soloProveedor = $mayorista ? null : $pedido->descuento_proveedor_id;
+        $aTodo = $mayorista && $porcentaje > 0;
 
         foreach ($items as $item) {
             $item->subtotal = round($item->precio * $item->cantidadFacturable(), 2);
@@ -157,6 +160,10 @@ final class RecalcularPedido
             $descuento += $item->descuento;
             $mayoreo += $item->descuento_mayoreo;
             $isv += $item->isv;
+        }
+
+        if ($mayorista) {
+            $pedido->forceFill(['descuento_mayoreo_porcentaje' => $porcentaje, 'descuento_proveedor_id' => null]);
         }
 
         $pedido->forceFill([

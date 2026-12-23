@@ -35,9 +35,9 @@ use Illuminate\Database\Eloquent\Builder;
  * siempre y cuenta para su comisión, con la venta ya rebajada. Los demás
  * vendedores de ruta no dan descuento. Ver topeDeDescuento().
  *
- * Al cliente mayorista (2026-12-22, pedido del cliente: «cuando el cliente
- * es mayorista y la registra Humberto o el de bodega se aplica el 3 %»), el
- * descuento es automático: el tope completo de quien vende, sin escribirlo,
+ * Al cliente mayorista el descuento es automático y es siempre el mismo
+ * (descuentoMayorista(), 3 %), venda quien venda, aunque tenga 0 en
+ * Usuarios (2026-12-23; del 22/12 era el tope de quien vendía), sin escribirlo,
  * y a todos los productos que se cobran (aunque en Usuarios su descuento
  * sea solo de un proveedor), gravados o exentos, también los que traen
  * promoción (RecalcularPedido). Al mayorista no lo frena el costo.
@@ -64,15 +64,13 @@ final class VentaEnBodega
         $porcentaje = is_numeric($data['descuento_mayoreo_porcentaje'] ?? null) ? (float) $data['descuento_mayoreo_porcentaje'] : 0.0;
         $tope = self::topeDeDescuento($vendedor, $data['cliente_id'] ?? null);
 
-        // Al mayorista, el tope completo de quien vende, solo, y a todos los productos (2026-12-22).
+        // Al mayorista, el 3 % solo, venda quien venda, y a todos los productos (2026-12-23).
         $mayorista = self::esMayorista($data['cliente_id'] ?? null);
 
-        if ($mayorista) {
-            $porcentaje = $tope;
-        }
-
         $data['en_bodega'] = $enBodega;
-        $data['descuento_mayoreo_porcentaje'] = round(max(0.0, min($porcentaje, $tope)), 2);
+        $data['descuento_mayoreo_porcentaje'] = $mayorista
+            ? self::descuentoMayorista()
+            : round(max(0.0, min($porcentaje, $tope)), 2);
         // Si su descuento es solo en lo de un proveedor (Usuarios), el pedido lo guarda; al mayorista no.
         $data['descuento_proveedor_id'] = $data['descuento_mayoreo_porcentaje'] > 0 && ! $mayorista ? $vendedor?->descuento_proveedor_id : null;
         $data['se_lo_lleva'] = $enBodega && filter_var($data['se_lo_lleva'] ?? false, FILTER_VALIDATE_BOOLEAN);
@@ -101,6 +99,17 @@ final class VentaEnBodega
         }
 
         return Cliente::query()->whereKey((int) $clienteId)->where('mayorista', true)->exists() ? $vendedor->descuento_maximo : 0.0;
+    }
+
+    /**
+     * El % del cliente mayorista (config pedidos.descuento_mayorista, 3 %),
+     * venda quien venda.
+     */
+    public static function descuentoMayorista(): float
+    {
+        $porcentaje = config('pedidos.descuento_mayorista', 3);
+
+        return round(max(0.0, min(100.0, is_numeric($porcentaje) ? (float) $porcentaje : 3.0)), 2);
     }
 
     /**

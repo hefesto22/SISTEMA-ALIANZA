@@ -24,4 +24,11 @@ return [
     */
     'bodega_ve_las_del_dia_desde' => env('PEDIDOS_BODEGA_VE_LAS_DEL_DIA_DESDE'),
 
+    /*
+    | El % que se le descuenta al cliente mayorista, a todo lo que se cobra,
+    | venda quien venda (2026-12-23, pedido del cliente: «si el cliente es
+    | mayorista, no importa qué vendedor le venda, se le aplica el 3 %»).
+    */
+    'descuento_mayorista' => (float) env('PEDIDOS_DESCUENTO_MAYORISTA', 3),
+
 ];
