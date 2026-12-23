@@ -26,9 +26,10 @@ use Illuminate\Database\Eloquent\Builder;
  *          − sus abonos (no anulados)
  *
  * Los abonos se aplican de la factura más vieja a la más nueva. Mientras
- * debe algo, o tiene un pedido a crédito que todavía no se factura, no se le
- * vende: no se le toma ni se le valida otro pedido, ni al contado, hasta que
- * termine de pagar (impedimento()).
+ * debe algo, o tiene un pedido a crédito que todavía no se factura, se le
+ * sigue vendiendo, pero solo al contado: otro a crédito no se le toma, ni se
+ * le valida, ni se le pasa, hasta que termine de pagar (impedimento();
+ * 2026-12-23, pedido del cliente; antes no se le vendía nada).
  *
  * @phpstan-type FacturaDeCuenta array{id: int, numero: string, fecha: string, vence: string|null, total: float, devuelto: float, abonado: float, saldo: float, diasVencida: int}
  * @phpstan-type EstadoDeCuenta array{facturas: list<FacturaDeCuenta>, abonos: list<Abono>, credito: float, devuelto: float, abonado: float, saldo: float, vencido: float, vence: string|null}
@@ -63,11 +64,16 @@ final class CuentaDelCliente
     }
 
     /**
-     * Por qué no se le puede vender, o null si se puede: debe algo, o
+     * Por qué no se le puede dar a crédito, o null si se puede. Al contado
+     * ($aCredito false) siempre se le vende. A crédito no, si debe algo o
      * ($tambienPedidos) tiene otro pedido a crédito que todavía no se factura.
      */
-    public static function impedimento(int $clienteId, ?int $exceptoPedido = null, bool $tambienPedidos = true): ?string
+    public static function impedimento(int $clienteId, ?int $exceptoPedido = null, bool $tambienPedidos = true, bool $aCredito = true): ?string
     {
+        if (! $aCredito) {
+            return null;
+        }
+
         $nombre = (string) Cliente::query()->whereKey($clienteId)->value('nombre');
         $saldo = self::saldo($clienteId);
 
@@ -76,7 +82,7 @@ final class CuentaDelCliente
 
             return "{$nombre} debe ".lempiras($saldo)
                 .($primera === null ? '' : " (factura {$primera['numero']}".($primera['vence'] === null ? '' : ', vence el '.$primera['vence']).')')
-                .'. No se le puede vender hasta que termine de pagar; los abonos se anotan en Cuentas por cobrar.';
+                .'. A crédito no se le puede dar hasta que termine de pagar; al contado sí se le vende. Los abonos se anotan en Cuentas por cobrar.';
         }
 
         if (! $tambienPedidos) {
@@ -91,15 +97,15 @@ final class CuentaDelCliente
             ->orderBy('id')
             ->value('numero');
 
-        return $pendiente === null ? null : "{$nombre} tiene el pedido {$pendiente} a crédito sin facturar. No se le puede tomar otro pedido hasta que pague ese.";
+        return $pendiente === null ? null : "{$nombre} tiene el pedido {$pendiente} a crédito sin facturar. Otro a crédito no se le puede dar hasta que pague ese; al contado sí se le vende.";
     }
 
     /**
-     * @throws ReglaNegocioException si no se le puede vender (impedimento())
+     * @throws ReglaNegocioException si se pide a crédito y no se le puede dar (impedimento())
      */
-    public static function asegurarQuePuedeComprar(int $clienteId, ?int $exceptoPedido = null, bool $tambienPedidos = true): void
+    public static function asegurarQuePuedeComprar(int $clienteId, ?int $exceptoPedido = null, bool $tambienPedidos = true, bool $aCredito = true): void
     {
-        $impedimento = self::impedimento($clienteId, $exceptoPedido, $tambienPedidos);
+        $impedimento = self::impedimento($clienteId, $exceptoPedido, $tambienPedidos, $aCredito);
 
         if ($impedimento !== null) {
             throw new ReglaNegocioException($impedimento);

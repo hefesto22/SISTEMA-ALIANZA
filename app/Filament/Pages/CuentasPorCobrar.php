@@ -86,7 +86,7 @@ class CuentasPorCobrar extends Page implements HasTable
 
     public function getSubheading(): string
     {
-        return 'Las ventas a crédito tienen '.CuentaDelCliente::PLAZO.' días para pagarse. Al cliente que debe no se le vende hasta que termine de pagar.';
+        return 'Las ventas a crédito tienen '.CuentaDelCliente::PLAZO.' días para pagarse. Al cliente que debe solo se le vende al contado; a crédito otra vez, cuando termine de pagar.';
     }
 
     public function table(Table $table): Table

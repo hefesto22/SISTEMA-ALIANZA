@@ -24,7 +24,8 @@ use Illuminate\Support\Facades\DB;
  * Bodega confirma qué sale de cada línea. Lo que no hay se baja (hasta 0)
  * y el pedido se recalcula: eso es lo que le llega al cliente. Después de
  * esto el pedido queda Por imprimir. Si el cliente debe una venta a
- * crédito, no se valida hasta que termine de pagar (CuentaDelCliente).
+ * crédito, solo se le valida al contado: a crédito, hasta que termine de
+ * pagar (CuentaDelCliente).
  *
  * Precio (Configuración): el del día del despacho, o el del pedido salvo que
  * ya quede por debajo del costo (ahí el de hoy, para no vender a pérdida).
@@ -74,8 +75,8 @@ final class ValidarDespacho
                 $pedido = $this->condicion->ejecutar($pedido, $aCredito);
             }
 
-            // Al cliente que debe una venta a crédito no se le despacha nada hasta que termine de pagar.
-            CuentaDelCliente::asegurarQuePuedeComprar($pedido->cliente_id, $pedido->id, tambienPedidos: false);
+            // Al cliente que debe una venta a crédito solo se le despacha al contado hasta que termine de pagar.
+            CuentaDelCliente::asegurarQuePuedeComprar($pedido->cliente_id, $pedido->id, tambienPedidos: false, aCredito: $pedido->a_credito);
 
             // Lo que pidió, para anotar en la bitácora qué cambió de cada producto.
             $pide = CambiosDeLineas::pide($pedido);

@@ -28,8 +28,8 @@ class CreatePedido extends CreateRecord
      * no es de sus rutas, el pedido queda marcado fuera de ruta.
      * Bodega crea pedidos solo para su bodega. Si el vendedor escogido es un
      * usuario de bodega, es venta en bodega: el descuento no pasa de su tope
-     * (VentaEnBodega::datos). Al cliente que debe una venta a crédito no se
-     * le vende (CuentaDelCliente::impedimento). Si no tenía RTN ni DNI con su
+     * (VentaEnBodega::datos). Al cliente que debe una venta a crédito solo
+     * se le vende al contado (CuentaDelCliente::impedimento). Si no tenía RTN ni DNI con su
      * nombre, se le guardan los que dio (PedidoForm::guardarDatosParaFacturar).
      *
      * @param array<string, mixed> $data
@@ -61,12 +61,14 @@ class CreatePedido extends CreateRecord
             $this->halt();
         }
 
-        // Al que debe una venta a crédito no se le vende (el formulario ya lo avisa; esto es por si acaso).
-        $impedimento = is_numeric($data['cliente_id'] ?? null) ? CuentaDelCliente::impedimento((int) $data['cliente_id']) : null;
+        // Al que debe una venta a crédito solo al contado (el formulario ya lo avisa; esto es por si acaso).
+        $impedimento = is_numeric($data['cliente_id'] ?? null)
+            ? CuentaDelCliente::impedimento((int) $data['cliente_id'], aCredito: (bool) ($data['a_credito'] ?? false))
+            : null;
 
         if ($impedimento !== null) {
             Notification::make()
-                ->title('No se le puede vender a este cliente')
+                ->title('A este cliente solo al contado')
                 ->body($impedimento)
                 ->danger()
                 ->persistent()

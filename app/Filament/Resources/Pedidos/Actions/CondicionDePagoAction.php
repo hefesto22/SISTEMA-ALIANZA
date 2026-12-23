@@ -36,7 +36,7 @@ final class CondicionDePagoAction
             ->modalHeading(fn (Pedido $record): string => $record->a_credito ? "¿Pasar el pedido {$record->numero} a contado?" : "¿Pasar el pedido {$record->numero} a crédito?")
             ->modalDescription(fn (Pedido $record): string => $record->a_credito
                 ? 'La factura sale al contado: se cobra al entregar.'
-                : 'La factura sale a crédito, con '.CuentaDelCliente::PLAZO.' días para pagar. Mientras deba, al cliente no se le vende otra vez.')
+                : 'La factura sale a crédito, con '.CuentaDelCliente::PLAZO.' días para pagar. Mientras deba, al cliente solo se le vende al contado.')
             ->modalSubmitActionLabel(fn (Pedido $record): string => $record->a_credito ? 'Pasar a contado' : 'Pasar a crédito')
             ->action(function (Pedido $record): void {
                 try {
@@ -74,7 +74,7 @@ final class CondicionDePagoAction
             ->inline()
             ->disabled(! $sePuede)
             ->helperText($sePuede
-                ? 'Viene como lo marcó el vendedor; cámbielo si hace falta. A crédito: '.CuentaDelCliente::PLAZO.' días para pagar y, mientras deba, no se le vende otra vez.'
+                ? 'Viene como lo marcó el vendedor; cámbielo si hace falta. A crédito: '.CuentaDelCliente::PLAZO.' días para pagar y, mientras deba, solo se le vende al contado.'
                 : 'La factura ya se imprimió: la condición de pago ya no se cambia.');
     }
 

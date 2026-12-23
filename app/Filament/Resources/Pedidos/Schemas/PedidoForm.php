@@ -69,8 +69,8 @@ use Illuminate\Support\HtmlString;
  *
  * Venta a crédito: se marca debajo del cliente (30 días de plazo; sin
  * marcar, al contado). Al cliente que debe una venta a crédito, o tiene otro
- * pedido a crédito sin facturar, no se le vende: se avisa al escogerlo y no
- * se guarda (CuentaDelCliente::impedimento).
+ * pedido a crédito sin facturar, solo se le vende al contado: se avisa al
+ * escogerlo y, si se marca a crédito, no se guarda (CuentaDelCliente::impedimento).
  *
  * Datos para facturar: al escoger un cliente que no tiene RTN, ni DNI con
  * el nombre del cliente, sale "Registre los datos para facturar": el RTN
@@ -144,13 +144,15 @@ class PedidoForm
                                 ->extraModalWindowAttributes(['class' => 'modal-telefono'])
                                 ->fillForm(fn (Select $component): ?array => self::clienteNuevoDesde($component)))
                             ->createOptionUsing(fn (array $data): int => (int) Cliente::query()->create(ClienteForm::completar($data))->getKey())
-                            // Al que debe una venta a crédito (o tiene otro pedido a crédito sin facturar) no se le vende.
+                            // Al que debe una venta a crédito (o tiene otro pedido a crédito sin facturar) solo al contado.
                             ->live()
                             ->afterStateUpdated(fn (mixed $state, Set $set) => $set('facturacion', self::datosDelCliente($state)))
-                            ->helperText(fn (mixed $state, ?Model $record): ?HtmlString => self::avisoDeCredito($state, $record))
+                            ->helperText(fn (mixed $state, ?Model $record, Get $get): ?HtmlString => self::avisoDeCredito($state, $record, (bool) $get('a_credito')))
                             ->rules([
-                                fn (?Model $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
-                                    $impedimento = is_numeric($value) ? CuentaDelCliente::impedimento((int) $value, $record instanceof Pedido ? $record->id : null) : null;
+                                fn (?Model $record, Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record, $get): void {
+                                    $impedimento = is_numeric($value)
+                                        ? CuentaDelCliente::impedimento((int) $value, $record instanceof Pedido ? $record->id : null, aCredito: (bool) $get('a_credito'))
+                                        : null;
 
                                     if ($impedimento !== null) {
                                         $fail($impedimento);
@@ -281,8 +283,9 @@ class PedidoForm
                             ->extraFieldWrapperAttributes(['class' => 'pf-fila']),
                         Toggle::make('a_credito')
                             ->label('Venta a crédito')
-                            ->helperText(CuentaDelCliente::PLAZO.' días para pagar. Mientras deba, no se le vende otra vez.')
+                            ->helperText(CuentaDelCliente::PLAZO.' días para pagar. Mientras deba, solo se le vende al contado.')
                             ->default(false)
+                            ->live()
                             ->visible(fn (mixed $livewire): bool => ! self::esBonificacionExtra($livewire))
                             ->columnSpanFull(),
                     ]),
@@ -678,14 +681,22 @@ class PedidoForm
     }
 
     /**
-     * Debajo del cliente, en rojo, por qué no se le puede vender (debe una
-     * venta a crédito o tiene otro pedido a crédito sin facturar).
+     * Debajo del cliente, por qué no se le puede dar a crédito (debe una
+     * venta a crédito o tiene otro pedido a crédito sin facturar): en
+     * naranja si va al contado (se le vende), en rojo si está marcado a
+     * crédito (así no se guarda).
      */
-    private static function avisoDeCredito(mixed $cliente, ?Model $pedido): ?HtmlString
+    private static function avisoDeCredito(mixed $cliente, ?Model $pedido, bool $aCredito): ?HtmlString
     {
         $impedimento = is_numeric($cliente) ? CuentaDelCliente::impedimento((int) $cliente, $pedido instanceof Pedido ? $pedido->id : null) : null;
 
-        return $impedimento === null ? null : new HtmlString('<span style="color: var(--danger-600); font-weight: 600">'.e($impedimento).'</span>');
+        if ($impedimento === null) {
+            return null;
+        }
+
+        $color = $aCredito ? 'var(--danger-600)' : 'var(--warning-600)';
+
+        return new HtmlString('<span style="color: '.$color.'; font-weight: 600">'.e(($aCredito ? '' : 'Solo al contado. ').$impedimento).'</span>');
     }
 
     /**

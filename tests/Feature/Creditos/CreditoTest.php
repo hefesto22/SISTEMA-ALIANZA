@@ -37,8 +37,8 @@ use Livewire\Livewire;
 
 /**
  * Ventas a crédito: 30 días de plazo (sin marcar, al contado). Al cliente
- * que debe, o que tiene otro pedido a crédito sin facturar, no se le vende
- * hasta que termine de pagar; los abonos se anotan en Cuentas por cobrar y
+ * que debe, o que tiene otro pedido a crédito sin facturar, solo se le vende
+ * al contado hasta que termine de pagar; los abonos se anotan en Cuentas por cobrar y
  * se aplican de la factura más vieja a la más nueva. En la carga, lo de
  * crédito no se cobra.
  */
@@ -126,7 +126,7 @@ test('sin marcar es al contado; a crédito la factura vence a los 30 días y el 
         ->assertSee('Vence: 10/12/2026');
 });
 
-test('al que debe no se le vende: ni pedido nuevo, ni validar el que ya tenía, ni pasarlo a crédito', function (): void {
+test('al que debe solo al contado: el de contado se toma y se valida; a crédito no (ni nuevo, ni validarlo, ni pasarlo)', function (): void {
     $antes = pedidoDeCredito($this, $this->cliente, 1, aCredito: false);
     $credito = vendidoACredito($this, $this->cliente, 3);
 
@@ -135,10 +135,62 @@ test('al que debe no se le vende: ni pedido nuevo, ni validar el que ya tenía, 
     expect($impedimento)->toContain('PULPERIA LA FE debe')
         ->toContain(facturaACreditoDe($credito)->numero)
         ->toContain('vence el 10/12/2026')
-        ->and(fn () => app(ValidarDespacho::class)->ejecutar($antes, [], $this->encargado))
-        ->toThrow(ReglaNegocioException::class, 'No se le puede vender hasta que termine de pagar')
+        ->toContain('al contado sí se le vende')
+        ->and(CuentaDelCliente::impedimento($this->cliente->id, aCredito: false))->toBeNull()
         ->and(fn () => app(CambiarCondicion::class)->ejecutar($antes, true))
-        ->toThrow(ReglaNegocioException::class, 'No se le puede vender hasta que termine de pagar');
+        ->toThrow(ReglaNegocioException::class, 'A crédito no se le puede dar hasta que termine de pagar');
+
+    // El de contado sí se valida.
+    app(ValidarDespacho::class)->ejecutar($antes->fresh(), [], $this->encargado);
+
+    expect($antes->fresh()->estado)->toBe(EstadoPedido::PorImprimir);
+
+    // Pasarlo a crédito en el modal de Validar, no: queda pendiente y al contado.
+    $otro = pedidoDeCredito($this, $this->cliente, 1, aCredito: false);
+
+    expect(fn () => app(ValidarDespacho::class)->ejecutar($otro, [], $this->encargado, aCredito: true))
+        ->toThrow(ReglaNegocioException::class, 'A crédito no se le puede dar')
+        ->and($otro->fresh()->estado)->toBe(EstadoPedido::Pendiente)
+        ->and($otro->fresh()->a_credito)->toBeFalse();
+
+    $this->actingAs($this->encargado);
+
+    // Nuevo a crédito no se guarda.
+    Livewire::test(CreatePedido::class)
+        ->fillForm([
+            'cliente_id'  => $this->cliente->id,
+            'vendedor_id' => $this->vendedor->id,
+            'fecha'       => now()->toDateString(),
+            'a_credito'   => true,
+            'items'       => [['producto_id' => $this->jabon->id, 'presentacion_id' => $this->un->id, 'cantidad' => 1]],
+        ])
+        ->assertSee('A crédito no se le puede dar hasta que termine de pagar')
+        ->call('create')
+        ->assertHasFormErrors(['cliente_id']);
+
+    // Al contado sí, con el aviso.
+    Livewire::test(CreatePedido::class)
+        ->fillForm([
+            'cliente_id'  => $this->cliente->id,
+            'vendedor_id' => $this->vendedor->id,
+            'fecha'       => now()->toDateString(),
+            'a_credito'   => false,
+            'items'       => [['producto_id' => $this->jabon->id, 'presentacion_id' => $this->un->id, 'cantidad' => 1]],
+        ])
+        ->assertSee('Solo al contado.')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Pedido::query()->count())->toBe(4)
+        ->and(Pedido::query()->latest('id')->first()?->a_credito)->toBeFalse();
+});
+
+test('un pedido a crédito sin facturar no deja tomar otro a crédito (al contado sí); ese mismo sí se valida y se puede pasar a contado', function (): void {
+    $pedido = pedidoDeCredito($this, $this->cliente, 2);
+
+    expect(CuentaDelCliente::impedimento($this->cliente->id))->toContain("el pedido {$pedido->numero} a crédito sin facturar")
+        ->and(CuentaDelCliente::impedimento($this->cliente->id, $pedido->id))->toBeNull()
+        ->and(CuentaDelCliente::impedimento($this->cliente->id, aCredito: false))->toBeNull();
 
     $this->actingAs($this->encargado);
 
@@ -147,23 +199,11 @@ test('al que debe no se le vende: ni pedido nuevo, ni validar el que ya tenía, 
             'cliente_id'  => $this->cliente->id,
             'vendedor_id' => $this->vendedor->id,
             'fecha'       => now()->toDateString(),
+            'a_credito'   => true,
             'items'       => [['producto_id' => $this->jabon->id, 'presentacion_id' => $this->un->id, 'cantidad' => 1]],
         ])
-        ->assertSee('No se le puede vender hasta que termine de pagar')
         ->call('create')
         ->assertHasFormErrors(['cliente_id']);
-
-    expect(Pedido::query()->count())->toBe(2)
-        ->and($antes->fresh()->estado)->toBe(EstadoPedido::Pendiente);
-});
-
-test('un pedido a crédito sin facturar no deja tomar otro; ese mismo sí se valida y se puede pasar a contado', function (): void {
-    $pedido = pedidoDeCredito($this, $this->cliente, 2);
-
-    expect(CuentaDelCliente::impedimento($this->cliente->id))->toContain("el pedido {$pedido->numero} a crédito sin facturar")
-        ->and(CuentaDelCliente::impedimento($this->cliente->id, $pedido->id))->toBeNull();
-
-    $this->actingAs($this->encargado);
 
     Livewire::test(CreatePedido::class)
         ->fillForm([
@@ -174,7 +214,9 @@ test('un pedido a crédito sin facturar no deja tomar otro; ese mismo sí se val
             'items'       => [['producto_id' => $this->jabon->id, 'presentacion_id' => $this->un->id, 'cantidad' => 1]],
         ])
         ->call('create')
-        ->assertHasFormErrors(['cliente_id']);
+        ->assertHasNoFormErrors();
+
+    expect(Pedido::query()->count())->toBe(2);
 
     // Bodega lo pasa a contado desde el pedido: ya se le puede tomar otro.
     Livewire::test(ViewPedido::class, ['record' => $pedido->getRouteKey()])
