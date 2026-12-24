@@ -23,6 +23,7 @@ use App\Models\Presentacion;
 use App\Models\Producto;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Forms\Components\ViewField;
@@ -81,6 +82,9 @@ final class ValidarVariosAction
     /** Lo que se agregó en el detalle de cada pedido: [pedido => [{id, medidas: [{presentacion_id, sale}]}]]. */
     public const AGREGADOS = 'agregados';
 
+    /** Los pedidos cuya promoción se valida aparte (salen sin promoción; 2026-12-23). */
+    public const PROMOCION_APARTE = 'promocion_aparte';
+
     /** Cuántos números (o productos) se nombran; del resto se dice cuántos más. */
     private const NOMBRADOS = 6;
 
@@ -103,7 +107,7 @@ final class ValidarVariosAction
                 ->color('success')
                 ->icon(Heroicon::OutlinedCheck)
                 ->extraAttributes(['x-bind:disabled' => "(typeof isProcessing !== 'undefined' && isProcessing) || (\$store.validarPedidos?.vacio ?? false)"]))
-            ->fillForm([self::SI_NO_ALCANZA => self::LO_QUE_HAY, self::CAMBIOS => [], self::AGREGADOS => []]);
+            ->fillForm([self::SI_NO_ALCANZA => self::LO_QUE_HAY, self::CAMBIOS => [], self::AGREGADOS => [], self::PROMOCION_APARTE => []]);
     }
 
     /**
@@ -127,6 +131,7 @@ final class ValidarVariosAction
             self::campoPedidos($ids),
             Hidden::make(self::CAMBIOS),
             Hidden::make(self::AGREGADOS),
+            self::campoPromocionAparte($ids),
             Callout::make('No alcanza para todos')
                 ->description(self::nombrar($faltan, ' · ').'. Van del más viejo al más nuevo: a los últimos les toca lo que quede.')
                 ->icon(Heroicon::OutlinedExclamationTriangle)
@@ -193,9 +198,55 @@ final class ValidarVariosAction
             conLoQueHay: ($data[self::SI_NO_ALCANZA] ?? self::LO_QUE_HAY) !== self::DEJARLO,
             cambios: self::cambios($data),
             agregados: self::agregados($data, array_values(array_map(intval(...), $suyos))),
+            promocionAparte: self::promocionAparte($data),
         );
 
         self::avisar($resultado);
+    }
+
+    /**
+     * Los pedidos marcados en «La promoción se valida aparte».
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return list<int>
+     */
+    public static function promocionAparte(array $data): array
+    {
+        return array_values(array_map(intval(...), array_filter((array) ($data[self::PROMOCION_APARTE] ?? []), is_numeric(...))));
+    }
+
+    /**
+     * «La promoción se valida aparte» (2026-12-23): debajo de la tabla, un
+     * renglón por pedido para marcar los que salen sin la promoción porque
+     * se factura aparte, a mano. De entrada, ninguno. Los que traen
+     * promoción lo dicen.
+     *
+     * @param list<int> $ids
+     */
+    private static function campoPromocionAparte(array $ids): CheckboxList
+    {
+        $pedidos = Pedido::query()
+            ->whereKey($ids)
+            ->where('estado', EstadoPedido::Pendiente)
+            ->with('cliente:id,nombre')
+            ->orderBy('fecha')
+            ->orderBy('id')
+            ->get(['id', 'numero', 'cliente_id']);
+        $conPromocion = array_map(intval(...), PedidoItem::query()->whereIn('pedido_id', $pedidos->modelKeys())->whereNotNull('promocion_id')->distinct()->pluck('pedido_id')->all());
+        $opciones = [];
+
+        foreach ($pedidos as $pedido) {
+            $opciones[$pedido->id] = ($pedido->numero ?? '#'.$pedido->id).' · '.$pedido->cliente->nombre.(in_array($pedido->id, $conPromocion, true) ? ' · trae promoción' : '');
+        }
+
+        return CheckboxList::make(self::PROMOCION_APARTE)
+            ->label('La promoción se valida aparte')
+            ->helperText('Marque los pedidos cuya promoción se factura aparte: salen sin la promoción (sin regalos ni descuento de promoción) y la promoción se registra a mano. Los que no marque salen como siempre.')
+            ->options($opciones)
+            ->columns(2)
+            ->searchable(count($opciones) > 6)
+            ->visible($opciones !== []);
     }
 
     /**

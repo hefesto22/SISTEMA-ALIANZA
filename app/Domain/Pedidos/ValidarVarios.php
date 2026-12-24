@@ -57,8 +57,9 @@ final class ValidarVarios
      * @param array<int, array<int, int>> $faltaron [bodega_id => [presentacion_id => cuántas no se encontraron]]
      * @param array<int, array<int, int>> $cambios [pedido_id => [id de línea => cuánto sale]]
      * @param array<int, list<array{presentacion_id: int, cantidad: int}>> $agregados [pedido_id => productos que no traía]
+     * @param list<int> $promocionAparte los pedidos que salen sin la promoción (se registra aparte, a mano)
      */
-    public function ejecutar(array $ids, User $usuario, bool $conLoQueHay = true, array $faltaron = [], array $cambios = [], array $agregados = []): PedidosValidados
+    public function ejecutar(array $ids, User $usuario, bool $conLoQueHay = true, array $faltaron = [], array $cambios = [], array $agregados = [], array $promocionAparte = []): PedidosValidados
     {
         $validados = [];
         $incompletos = [];
@@ -87,6 +88,7 @@ final class ValidarVarios
             $sale = isset($quedan[$bodega]) ? self::repartir($lineas, $quedan[$bodega]) : $pidio;
             $sale = self::conCambios($sale, $cambios[$pedido->id] ?? []);
             $nuevas = $agregados[$pedido->id] ?? [];
+            $aparte = in_array($pedido->id, $promocionAparte, true) ? true : null;
 
             if (array_sum($sale) === 0 && $nuevas === []) {
                 $pendientes[$numero] = 'No se encontró nada de lo que pidió.';
@@ -95,7 +97,7 @@ final class ValidarVarios
             }
 
             try {
-                $validados[] = $this->validar->ejecutar($pedido, $sale === $pidio ? [] : $sale, $usuario, $nuevas);
+                $validados[] = $this->validar->ejecutar($pedido, $sale === $pidio ? [] : $sale, $usuario, $nuevas, promocionAparte: $aparte);
 
                 if (self::faltaAlgo($sale, $pidio)) {
                     $incompletos[] = $numero;
@@ -125,7 +127,7 @@ final class ValidarVarios
             }
 
             try {
-                $validados[] = $this->validar->ejecutar($pedido, $alcanza, $usuario, $nuevas);
+                $validados[] = $this->validar->ejecutar($pedido, $alcanza, $usuario, $nuevas, promocionAparte: $aparte);
                 $incompletos[] = $numero;
 
                 if (isset($quedan[$bodega])) {

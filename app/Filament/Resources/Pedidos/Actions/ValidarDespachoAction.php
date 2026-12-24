@@ -26,9 +26,10 @@ use Illuminate\Database\Eloquent\Builder;
  * de la bodega y queda Por imprimir. Arriba sale si es al contado o a
  * crédito, como lo marcó el vendedor, y ahí mismo se cambia.
  *
- * Si el pedido trae promoción, sale «La promoción se valida aparte»
- * (apagado): prendido, el pedido sale sin la promoción (sin regalos ni
- * descuento de promoción) porque se registra aparte, a mano (2026-12-23).
+ * Siempre sale «La promoción se valida aparte» (apagado; no en la
+ * bonificación extra): prendido, el pedido sale sin la promoción (sin
+ * regalos ni descuento de promoción) porque se registra aparte, a mano
+ * (2026-12-23).
  *
  * Las líneas quitadas no se borran del pedido: quedan con "sale 0" para que
  * se sepa qué faltó (en la impresión salen tachadas).
@@ -92,16 +93,17 @@ final class ValidarDespachoAction
     }
 
     /**
-     * «La promoción se valida aparte»: sale solo si el pedido trae promoción
-     * (o ya estaba marcado). Apagado de entrada.
+     * «La promoción se valida aparte»: en todo pedido (menos la bonificación
+     * extra, que ya va sin promociones), porque la promoción puede salir al
+     * validar aunque la preventa no la trajera. Apagado de entrada.
      */
     private static function promocionAparte(Pedido $pedido): Toggle
     {
         return Toggle::make('promocion_aparte')
             ->label('La promoción se valida aparte')
-            ->helperText('Prendido, este pedido sale sin la promoción (sin regalos ni descuento de promoción): la promoción se registra aparte, a mano.')
+            ->helperText('Prendido, este pedido sale sin promoción (sin regalos ni descuento de promoción): la promoción se registra aparte, a mano.')
             ->default(false)
-            ->visible($pedido->promocion_aparte || $pedido->items()->whereNotNull('promocion_id')->exists());
+            ->visible(! $pedido->bonificacion_extra);
     }
 
     private static function descripcion(Pedido $pedido): string

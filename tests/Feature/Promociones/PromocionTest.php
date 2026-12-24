@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
+use App\Domain\Pedidos\ValidarVarios;
 use App\Enums\EstadoPedido;
 use App\Enums\Rol;
 use App\Models\Bodega;
@@ -161,6 +162,17 @@ test('promoción aparte con regalo: el regalo queda en 0 (pidió 1, sale 0) y ap
 
     expect($normal->promocion_aparte)->toBeFalse()
         ->and($normal->items()->where('bonificacion', true)->sole()->cantidad_despachada)->toBe(1);
+});
+
+test('en «Validar los N» se marcan los pedidos cuya promoción va aparte: esos salen sin ella, los demás con ella', function (): void {
+    promoCajaExento($this->gravado, $this->exento);
+    $aparte = pedidoConPromo($this->bodega, $this->vendedor, $this->gravado, $this->exento);
+    $normal = pedidoConPromo($this->bodega, $this->vendedor, $this->gravado, $this->exento);
+
+    app(ValidarVarios::class)->ejecutar([$aparte->id, $normal->id], $this->encargado, promocionAparte: [$aparte->id]);
+
+    expect([$aparte->fresh()?->estado, $aparte->fresh()?->promocion_aparte, $aparte->fresh()?->total])->toBe([EstadoPedido::PorImprimir, true, 730.0])
+        ->and([$normal->fresh()?->estado, $normal->fresh()?->promocion_aparte, $normal->fresh()?->total])->toBe([EstadoPedido::PorImprimir, false, 672.5]);
 });
 
 test('si al despachar ya no se cumple la condición, el producto se cobra completo', function (): void {
