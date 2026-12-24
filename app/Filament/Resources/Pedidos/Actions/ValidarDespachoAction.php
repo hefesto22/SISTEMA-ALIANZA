@@ -12,6 +12,7 @@ use App\Filament\Support\Acceso;
 use App\Models\Configuracion;
 use App\Models\Pedido;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -24,6 +25,10 @@ use Illuminate\Database\Eloquent\Builder;
  * pedido se recalcula (precio según Configuración), sale de la existencia
  * de la bodega y queda Por imprimir. Arriba sale si es al contado o a
  * crédito, como lo marcó el vendedor, y ahí mismo se cambia.
+ *
+ * Si el pedido trae promoción, sale «La promoción se valida aparte»
+ * (apagado): prendido, el pedido sale sin la promoción (sin regalos ni
+ * descuento de promoción) porque se registra aparte, a mano (2026-12-23).
  *
  * Las líneas quitadas no se borran del pedido: quedan con "sale 0" para que
  * se sepa qué faltó (en la impresión salen tachadas).
@@ -44,10 +49,12 @@ final class ValidarDespachoAction
             ->fillForm(fn (Pedido $record): array => [
                 ...LineasPedido::datos($record, segunExistencia: true),
                 // 0 / 1, como lo manda el botón (con true / false no pasa la validación).
-                'a_credito' => (int) $record->a_credito,
+                'a_credito'        => (int) $record->a_credito,
+                'promocion_aparte' => $record->promocion_aparte,
             ])
             ->schema(fn (Pedido $record): array => [
                 CondicionDePagoAction::campo($record),
+                self::promocionAparte($record),
                 ...LineasPedido::schema(paraValidar: true),
             ])
             ->action(function (array $data, Pedido $record): void {
@@ -58,7 +65,15 @@ final class ValidarDespachoAction
                 }
 
                 try {
-                    $pedido = app(ValidarDespacho::class)->ejecutar($record, LineasPedido::cantidades($data, $record), $usuario, LineasPedido::nuevas($data), LineasPedido::aperturas($data), aCredito: CondicionDePagoAction::marcado($data, $record));
+                    $pedido = app(ValidarDespacho::class)->ejecutar(
+                        $record,
+                        LineasPedido::cantidades($data, $record),
+                        $usuario,
+                        LineasPedido::nuevas($data),
+                        LineasPedido::aperturas($data),
+                        aCredito: CondicionDePagoAction::marcado($data, $record),
+                        promocionAparte: array_key_exists('promocion_aparte', $data) ? (bool) $data['promocion_aparte'] : null,
+                    );
                 } catch (ReglaNegocioException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();
 
@@ -74,6 +89,19 @@ final class ValidarDespachoAction
 
                 $record->refresh();
             });
+    }
+
+    /**
+     * «La promoción se valida aparte»: sale solo si el pedido trae promoción
+     * (o ya estaba marcado). Apagado de entrada.
+     */
+    private static function promocionAparte(Pedido $pedido): Toggle
+    {
+        return Toggle::make('promocion_aparte')
+            ->label('La promoción se valida aparte')
+            ->helperText('Prendido, este pedido sale sin la promoción (sin regalos ni descuento de promoción): la promoción se registra aparte, a mano.')
+            ->default(false)
+            ->visible($pedido->promocion_aparte || $pedido->items()->whereNotNull('promocion_id')->exists());
     }
 
     private static function descripcion(Pedido $pedido): string

@@ -60,6 +60,11 @@ use Illuminate\Support\Facades\DB;
  * no lleva promociones ni descuento del pedido; cada línea va con 100 % de
  * descuento, así que todo sale en L 0.00 (el precio queda a la vista).
  *
+ * Promoción aparte (`promocion_aparte`, «La promoción se valida aparte» en
+ * Validar; 2026-12-23): no lleva promociones (ni regalos ni descuento de
+ * promoción) porque la promoción se registra aparte, a mano. El regalo que
+ * ya traía queda en 0. Los demás descuentos (mayorista) siguen igual.
+ *
  * Por línea: subtotal (bruto) − descuento = neto; el ISV va sobre el neto.
  */
 final class RecalcularPedido
@@ -110,7 +115,7 @@ final class RecalcularPedido
         }
 
         /** @var Collection<int, Promocion> $promociones */
-        $promociones = $pedido->bonificacion_extra ? new Collection : $this->promociones($pedido, $items, $respetarPromocionesDelPedido);
+        $promociones = $pedido->bonificacion_extra || $pedido->promocion_aparte ? new Collection : $this->promociones($pedido, $items, $respetarPromocionesDelPedido);
         $resultado = $this->motor->calcular($lineas, $promociones, $this->disponibles($pedido, $promociones));
         $items = $this->bonificaciones($pedido, $items, $resultado->regalos);
 

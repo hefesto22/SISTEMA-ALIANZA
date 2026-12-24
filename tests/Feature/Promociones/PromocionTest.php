@@ -128,6 +128,41 @@ test('al despachar se respeta la promoción aunque la hayan desactivado', functi
         ->and($despachado->total)->toBe(672.5);
 });
 
+test('«La promoción se valida aparte»: al validar sale sin la promoción y así se queda al recalcular', function (): void {
+    promoCajaExento($this->gravado, $this->exento);
+    $pedido = pedidoConPromo($this->bodega, $this->vendedor, $this->gravado, $this->exento);
+
+    expect($pedido->total)->toBe(672.5);
+
+    $despachado = app(ValidarDespacho::class)->ejecutar($pedido, [], $this->encargado, promocionAparte: true);
+
+    // Sin la mitad de precio: 200 + 30 ISV + 500 = 730.
+    expect($despachado->promocion_aparte)->toBeTrue()
+        ->and($despachado->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and($despachado->descuento)->toBe(0.0)
+        ->and($despachado->total)->toBe(730.0)
+        ->and($despachado->items()->whereNotNull('promocion_id')->count())->toBe(0);
+
+    // Otro recálculo (corregir, precio nuevo…) no se la vuelve a poner.
+    app(RecalcularPedido::class)->ejecutar($despachado->fresh() ?? $despachado, respetarPromocionesDelPedido: true);
+
+    expect($despachado->fresh()?->total)->toBe(730.0);
+});
+
+test('promoción aparte con regalo: el regalo queda en 0 (pidió 1, sale 0) y apagado sale como siempre', function (): void {
+    Promocion::factory()->para($this->exento, $this->gravado, enCaja: true)->create();
+    $aparte = app(ValidarDespacho::class)->ejecutar(pedidoConPromo($this->bodega, $this->vendedor, $this->gravado, $this->exento), [], $this->encargado, promocionAparte: true);
+    $regalo = $aparte->items()->where('bonificacion', true)->sole();
+
+    expect([$regalo->cantidad, $regalo->cantidad_despachada])->toBe([1, 0])
+        ->and($aparte->total)->toBe(730.0);
+
+    $normal = app(ValidarDespacho::class)->ejecutar(pedidoConPromo($this->bodega, $this->vendedor, $this->gravado, $this->exento), [], $this->encargado);
+
+    expect($normal->promocion_aparte)->toBeFalse()
+        ->and($normal->items()->where('bonificacion', true)->sole()->cantidad_despachada)->toBe(1);
+});
+
 test('si al despachar ya no se cumple la condición, el producto se cobra completo', function (): void {
     promoCajaExento($this->gravado, $this->exento);
     $pedido = pedidoConPromo($this->bodega, $this->vendedor, $this->gravado, $this->exento);

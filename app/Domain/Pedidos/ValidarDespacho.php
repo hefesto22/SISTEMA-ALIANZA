@@ -47,6 +47,10 @@ use Illuminate\Support\Facades\DB;
  *
  * Con $aCredito, bodega deja ahí mismo el pedido al contado o a crédito
  * (CambiarCondicion), en la misma operación: si no se valida, tampoco cambia.
+ *
+ * Con $promocionAparte («La promoción se valida aparte», 2026-12-23), el
+ * pedido sale sin la promoción (sin regalos ni descuento de promoción): se
+ * registra aparte, a mano (Pedido::promocion_aparte, RecalcularPedido).
  */
 final class ValidarDespacho
 {
@@ -61,10 +65,11 @@ final class ValidarDespacho
      * @param list<array{presentacion_id: int, cantidad: int}> $nuevas líneas nuevas: un producto del pedido en otra presentación o uno que no venía (ver AjustarLineas)
      * @param array<int, int> $abrir [presentacion_id de la caja => cuántas se abren] para tener unidades sueltas (si no viene, se abre sola la que haga falta)
      * @param bool|null $aCredito contado (false) o crédito (true) como quedó en el modal; null, como lo marcó el vendedor
+     * @param bool|null $promocionAparte true: sale sin la promoción (se registra aparte); null, como estaba
      */
-    public function ejecutar(Pedido $pedido, array $despachado, User $usuario, array $nuevas = [], array $abrir = [], ?bool $aCredito = null): Pedido
+    public function ejecutar(Pedido $pedido, array $despachado, User $usuario, array $nuevas = [], array $abrir = [], ?bool $aCredito = null, ?bool $promocionAparte = null): Pedido
     {
-        return DB::transaction(function () use ($pedido, $despachado, $usuario, $nuevas, $abrir, $aCredito): Pedido {
+        return DB::transaction(function () use ($pedido, $despachado, $usuario, $nuevas, $abrir, $aCredito, $promocionAparte): Pedido {
             $pedido = Pedido::query()->lockForUpdate()->findOrFail($pedido->id);
 
             if (! $pedido->estaPendiente()) {
@@ -77,6 +82,10 @@ final class ValidarDespacho
 
             // Al cliente que debe una venta a crédito solo se le despacha al contado hasta que termine de pagar.
             CuentaDelCliente::asegurarQuePuedeComprar($pedido->cliente_id, $pedido->id, tambienPedidos: false, aCredito: $pedido->a_credito);
+
+            if ($promocionAparte !== null && $promocionAparte !== $pedido->promocion_aparte) {
+                $pedido->forceFill(['promocion_aparte' => $promocionAparte])->save();
+            }
 
             // Lo que pidió, para anotar en la bitácora qué cambió de cada producto.
             $pide = CambiosDeLineas::pide($pedido);
@@ -103,7 +112,7 @@ final class ValidarDespacho
                 'validado_at'  => now(),
             ])->save();
 
-            Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Valido, Bitacora::delPedido($pedido).' · '.lempiras($pedido->total), $usuario, $pedido->id, CambiosDeLineas::entre($pide, CambiosDeLineas::sale($pedido)));
+            Bitacora::anotar($pedido->manifiesto_id, AccionBitacora::Valido, Bitacora::delPedido($pedido).' · '.lempiras($pedido->total).($pedido->promocion_aparte ? ' · LA PROMOCIÓN SE VALIDA APARTE' : ''), $usuario, $pedido->id, CambiosDeLineas::entre($pide, CambiosDeLineas::sale($pedido)));
 
             return $pedido;
         });

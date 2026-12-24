@@ -62,6 +62,7 @@ use Illuminate\Support\Facades\Auth;
  * @property bool $se_lo_lleva
  * @property bool $a_credito venta a crédito (30 días); sin marcar, al contado
  * @property bool $bonificacion_extra «Bonificación extra»: todo sale en L 0.00 (RecalcularPedido)
+ * @property bool $promocion_aparte «La promoción se valida aparte»: sale sin promociones (se registran a mano; RecalcularPedido)
  * @property float $descuento_mayoreo_porcentaje
  * @property int|null $descuento_proveedor_id el descuento va solo a los productos de este proveedor (vacío: a todos)
  * @property float $descuento_mayoreo
@@ -109,6 +110,7 @@ class Pedido extends Model
         'se_lo_lleva',
         'a_credito',
         'bonificacion_extra',
+        'promocion_aparte',
         'descuento_mayoreo_porcentaje',
         'descuento_proveedor_id',
     ];
@@ -121,6 +123,7 @@ class Pedido extends Model
         'se_lo_lleva'                  => false,
         'a_credito'                    => false,
         'bonificacion_extra'           => false,
+        'promocion_aparte'             => false,
         'descuento_mayoreo_porcentaje' => 0,
         'descuento_mayoreo'            => 0,
         'impresiones'                  => 0,
@@ -139,6 +142,7 @@ class Pedido extends Model
             'se_lo_lleva'                  => 'boolean',
             'a_credito'                    => 'boolean',
             'bonificacion_extra'           => 'boolean',
+            'promocion_aparte'             => 'boolean',
             'descuento_mayoreo_porcentaje' => 'float',
             'descuento_proveedor_id'       => 'integer',
             'descuento_mayoreo'            => 'float',
