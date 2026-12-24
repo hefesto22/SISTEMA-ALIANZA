@@ -184,10 +184,10 @@ test('la sublista de productos lleva cajas y unidades en su columna y los regalo
 
     expect([$d['manifiesto'], $d['facturas'], $d['clientes'], $d['vendedores'], $d['conRegalo'], $d['enBodega']])->toBe(['MAN-COP-00001', 3, 2, 2, 1, 0])
         ->and($productos->keys()->all())->toBe(['JABON DE PRUEBA', 'SUAVIZANTE DE PRUEBA'])
-        // Jabón: 1 CJ12 de ANA y 3 UN de MARLON; sin el regalo. La UDC dice solo la caja: las sueltas van en Unid.
-        ->and([$productos['JABON DE PRUEBA']['udc'], $productos['JABON DE PRUEBA']['cajas'], $productos['JABON DE PRUEBA']['unidades']])->toBe(['CJ12', [['sigla' => 'CJ12', 'cantidad' => 1]], 3])
+        // Jabón: 1 CJ12 de ANA y 3 UN de MARLON, más las 2 UN del regalo (van sumadas, en L 0.00; 2026-12-23). La UDC dice solo la caja: las sueltas van en Unid.
+        ->and([$productos['JABON DE PRUEBA']['udc'], $productos['JABON DE PRUEBA']['cajas'], $productos['JABON DE PRUEBA']['unidades']])->toBe(['CJ12', [['sigla' => 'CJ12', 'cantidad' => 1]], 5])
         ->and([$productos['SUAVIZANTE DE PRUEBA']['udc'], $productos['SUAVIZANTE DE PRUEBA']['cajas'], $productos['SUAVIZANTE DE PRUEBA']['unidades']])->toBe(['UN', [], 8])
-        ->and([$d['cajas'], $d['unidades']])->toBe([1, 11])
+        ->and([$d['cajas'], $d['unidades']])->toBe([1, 13])
         // El regalo: 2 UN de jabón, en una factura.
         ->and(array_map(fn (array $r): array => [$r['descripcion'], $r['unidades'], $r['facturas']], $d['regalos']))->toBe([['JABON DE PRUEBA', 2, 1]])
         // Lo de los productos suma lo mismo que las facturas.

@@ -12,7 +12,9 @@
     grupo por descripción; los que todavía no tienen tipo, al final, en "SIN
     TIPO" (2026-12-19, pedido del cliente: que lo del mismo tipo vaya
     seguido y que no salga el proveedor).
-    Los regalos de las promociones van aparte (no están sumados).
+    Los regalos de las promociones van sumados en la fila de su producto (en
+    L 0.00); abajo, «Bonificaciones» dice cuáles llevan regalo y cuánto, solo
+    para saberlo (2026-12-23; antes iban aparte, sin sumar).
     En Pendiente y Validado (todavía sin factura) es lo que se va a cobrar
     en esos pedidos ($d['dePedidos']).
     Hoja: resources/views/reportes/sublista.blade.php (ManifiestoController, hoja productos).
@@ -107,7 +109,7 @@
 
 @if ($regalos !== [])
     <section class="regalos">
-        <h2>Bonificaciones · regalos de promoción · {{ count($regalos) }} {{ count($regalos) === 1 ? 'producto' : 'productos' }}</h2>
+        <h2>Bonificaciones incluidas arriba · regalos de promoción · {{ count($regalos) }} {{ count($regalos) === 1 ? 'producto' : 'productos' }}</h2>
         <table class="sl">
             <thead>
                 <tr>
@@ -139,7 +141,7 @@
                 @endforeach
             </tbody>
         </table>
-        <p class="nota"><b>Van sin costo (L 0.00) y no están sumadas arriba.</b> Se sacan aparte, cada una con su {{ $dePedidos ? 'pedido (en la sublista de facturas, los' : 'factura (en la sublista de facturas, las' }} que dicen BONIF.).</p>
+        <p class="nota"><b>Estas cantidades ya están sumadas en las filas y totales de arriba</b> y van sin costo (L 0.00): esta lista solo dice qué productos llevan bonificación, para identificarla al cargar. No cambia el total general. Cada una va con su {{ $dePedidos ? 'pedido (en la sublista de facturas, los' : 'factura (en la sublista de facturas, las' }} que dicen BONIF.).</p>
     </section>
 @endif
 

@@ -41,8 +41,12 @@ use Illuminate\Support\Collection;
  * (se dice cuántas). En Pendiente y Validado, que todavía no tienen factura,
  * salen de los pedidos de ese estado (dePedidos): el número es el del
  * pedido y la ruta, la que va a llevar al facturar (pedidosDe).
- * Los regalos de las promociones no se suman: van aparte (bonificaciones),
- * con cuántas facturas (o pedidos) los llevan. Se puede sacar de todo el
+ * Los regalos de las promociones se suman en la fila de su producto (y en
+ * los totales de bultos y unidades; el dinero no, van en L 0.00) y, aparte,
+ * la lista de bonificaciones dice cuáles llevan regalo y cuánto, con
+ * cuántas facturas (o pedidos) (2026-12-23, pedido del cliente: «que
+ * aparezca siempre sumado en ese producto; en bonificaciones, solo que diga
+ * que esos productos llevan bonificación»; antes iban aparte, sin sumar). Se puede sacar de todo el
  * manifiesto, de una ruta ("ruta:3"), de un vendedor ("vendedor:7") o de una
  * zona, el municipio del cliente ("zona:12", 2026-12-23); las
  * opciones del filtro son los que tienen algo en él. Al final de las dos,
@@ -633,9 +637,10 @@ final class Sublista
     }
 
     /**
-     * Lo que se cobra de cada producto y, aparte, los regalos, por
-     * descripción: las cajas de cada presentación ("CJ48") y las unidades
-     * sueltas (la base), con el total con ISV de lo que se cobra.
+     * Lo que sale de cada producto (lo que se cobra más lo regalado, que va
+     * en L 0.00) y, aparte, solo los regalos, por descripción: las cajas de
+     * cada presentación ("CJ48") y las unidades sueltas (la base), con el
+     * total con ISV de lo que se cobra.
      *
      * @param Collection<int, SublistaDocumento> $documentos
      *
@@ -656,29 +661,42 @@ final class Sublista
                 }
 
                 $id = $item->producto_id;
-                $fila = $item->bonificacion ? ($regalo[$id] ?? null) : ($cobra[$id] ?? null);
-                $fila ??= ['grupo' => self::grupoDe($item->producto), 'codigo' => (string) $item->producto->codigo, 'descripcion' => $item->producto->descripcion, 'cajas' => [], 'unidades' => 0, 'base' => 'UN', 'total' => 0.0, 'facturas' => []];
-                $presentacion = $item->presentacion;
-
-                if ($presentacion->es_base || $presentacion->contenido <= 1) {
-                    $fila['unidades'] += $cantidad;
-                    $fila['base'] = $presentacion->sigla();
-                } else {
-                    $fila['cajas'][$presentacion->sigla()] = ($fila['cajas'][$presentacion->sigla()] ?? 0) + $cantidad;
-                }
-
-                $fila['total'] = round($fila['total'] + $item->total, 2);
-                $fila['facturas'][$documento['id']] = true;
+                // El regalo también se suma en la fila de su producto (2026-12-23); su total es 0.
+                $cobra[$id] = self::sumarAFila($cobra[$id] ?? null, $item, $cantidad, $documento['id']);
 
                 if ($item->bonificacion) {
-                    $regalo[$id] = $fila;
-                } else {
-                    $cobra[$id] = $fila;
+                    $regalo[$id] = self::sumarAFila($regalo[$id] ?? null, $item, $cantidad, $documento['id']);
                 }
             }
         }
 
         return [self::renglones(self::completarCajas($cobra)), self::renglones(self::completarCajas($regalo))];
+    }
+
+    /**
+     * Suma la línea a la fila de su producto (o la empieza): sus cajas o sus
+     * unidades sueltas, su total y la factura (o el pedido) en que va.
+     *
+     * @param array{grupo: string, codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}|null $fila
+     *
+     * @return array{grupo: string, codigo: string, descripcion: string, cajas: array<string, int>, unidades: int, base: string, total: float, facturas: array<int, true>}
+     */
+    private static function sumarAFila(?array $fila, PedidoItem $item, int $cantidad, int $documento): array
+    {
+        $fila ??= ['grupo' => self::grupoDe($item->producto), 'codigo' => (string) $item->producto->codigo, 'descripcion' => $item->producto->descripcion, 'cajas' => [], 'unidades' => 0, 'base' => 'UN', 'total' => 0.0, 'facturas' => []];
+        $presentacion = $item->presentacion;
+
+        if ($presentacion->es_base || $presentacion->contenido <= 1) {
+            $fila['unidades'] += $cantidad;
+            $fila['base'] = $presentacion->sigla();
+        } else {
+            $fila['cajas'][$presentacion->sigla()] = ($fila['cajas'][$presentacion->sigla()] ?? 0) + $cantidad;
+        }
+
+        $fila['total'] = round($fila['total'] + $item->total, 2);
+        $fila['facturas'][$documento] = true;
+
+        return $fila;
     }
 
     /**
