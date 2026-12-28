@@ -8,10 +8,12 @@ use App\Domain\Cargas\Salidas;
 use App\Domain\Exceptions\ReglaNegocioException;
 use App\Enums\EstadoPedido;
 use App\Filament\Resources\Cargas\CargaResource;
+use App\Filament\Resources\Pedidos\Actions\ReimprimirAction;
 use App\Filament\Support\Acceso;
 use App\Filament\Support\HojasDeSalida;
 use App\Models\Bodega;
 use App\Models\Carga;
+use App\Models\Factura;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\ViewField;
@@ -27,9 +29,10 @@ use Illuminate\Support\Facades\Gate;
  * que van en el camión, por ruta, por vendedor o una por una, de uno o
  * varios manifiestos) y, por cada salida en ruta, una tarjeta
  * (resources/views/filament/pedidos/salidas.blade.php) con sus Hojas
- * (tabulado, sublista de facturas y hoja de cobro), Cambiar facturas (para
- * ir agregando durante el día o quitar la que no salió) y Liquidar (su
- * propio cuadre).
+ * (tabulado, sublista de facturas y hoja de cobro), Imprimir facturas
+ * (escoger cuáles de las suyas salen otra vez, con la vista previa;
+ * 2026-12-28), Cambiar facturas (para ir agregando durante el día o quitar
+ * la que no salió) y Liquidar (su propio cuadre).
  */
 trait ConSalidas
 {
@@ -129,6 +132,22 @@ trait ConSalidas
     }
 
     /**
+     * «Imprimir facturas» de una salida en ruta (argumento salida): el modal
+     * de reimprimir (ReimprimirAction) con solo las facturas que van en ella,
+     * para imprimir una, varias o todas, viendo cómo van a salir. Salen como
+     * copia (2026-12-28, pedido del cliente: «un botón que diga imprimir
+     * facturas de esta ruta, con vista previa, y que seleccione cuáles»).
+     */
+    public function imprimirSalidaAction(): Action
+    {
+        return ReimprimirAction::modal(Action::make('imprimirSalida'), fn (array $arguments): array => $this->pedidosDeLaSalida($arguments))
+            ->label('Imprimir facturas')
+            ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
+            ->modalHeading(fn (array $arguments): string => 'Imprimir facturas · '.($this->salida($arguments)?->nombre() ?? ''))
+            ->modalDescription(fn (array $arguments): string => 'Las que van en esta salida · '.self::facturasDeSalida(count($this->pedidosDeLaSalida($arguments))).'. Marque una, varias o todas.');
+    }
+
+    /**
      * Las hojas de una salida (argumento salida).
      */
     public function hojasSalidaAction(): Action
@@ -160,7 +179,7 @@ trait ConSalidas
      * Para resources/views/filament/pedidos/salidas.blade.php: las salidas en
      * ruta (en la pestaña Impreso).
      *
-     * @return array{salidas: list<array<string, mixed>>, cambia: bool, veTodo: bool}
+     * @return array{salidas: list<array<string, mixed>>, cambia: bool, imprime: bool, veTodo: bool}
      */
     protected function datosDeSalidas(): array
     {
@@ -188,8 +207,28 @@ trait ConSalidas
         return [
             'salidas' => $this->salidasEnRuta,
             'cambia'  => Gate::allows('create', Carga::class),
+            'imprime' => Acceso::puede('Validar:Pedido'),
             'veTodo'  => Acceso::veTodo(),
         ];
+    }
+
+    /**
+     * Los pedidos de las facturas vigentes que van en la salida (argumento
+     * salida), por número de factura; vacío si no la ve o no imprime.
+     *
+     * @param array<string, mixed> $arguments
+     *
+     * @return list<int>
+     */
+    private function pedidosDeLaSalida(array $arguments): array
+    {
+        $salida = $this->salida($arguments);
+
+        if ($salida === null || ! Acceso::puede('Validar:Pedido')) {
+            return [];
+        }
+
+        return array_values(array_map(intval(...), Factura::query()->whereIn('id', Salidas::idsDe($salida))->orderBy('numero')->pluck('pedido_id')->all()));
     }
 
     /**

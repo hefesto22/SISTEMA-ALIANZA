@@ -3,12 +3,13 @@
     (App\Filament\Resources\Pedidos\Pages\Concerns\ConSalidas; App\Domain\Cargas\Salidas):
     lo que va en el camión, una tarjeta por salida con de qué manifiestos son
     sus facturas, las rutas, cuántos vendedores, cuántas facturas y por cuánto.
-    Botones: Hojas (tabulado, sublista de facturas y hoja de cobro), Cambiar
+    Botones: Hojas (tabulado, sublista de facturas y hoja de cobro), Imprimir
+    facturas (escoger cuáles salen otra vez, con vista previa), Cambiar
     facturas (agregar durante el día o quitar la que no salió) y Liquidar
     (Seguir liquidando si ya se empezó).
     Datos: $salidas (list: id, nombre, bodega, salio, empezada, facturas,
     total, credito, manifiestos [codigo => cuántas], rutas, vendedores,
-    cambios), $cambia y $veTodo.
+    cambios), $cambia, $imprime y $veTodo.
 --}}
 @php
     /** @var list<array<string, mixed>> $salidas */
@@ -81,6 +82,11 @@
                 <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-document-text" wire:click="mountAction('hojasSalida', {{ $argumentos }})" title="Tabulado, sublista de facturas y hoja de cobro de lo que va en esta salida">
                     Hojas
                 </x-filament::button>
+                @if ($imprime ?? false)
+                    <x-filament::button size="sm" color="primary" outlined icon="heroicon-o-printer" wire:click="mountAction('imprimirSalida', {{ $argumentos }})" title="Escoger cuáles facturas de esta salida se imprimen (una, varias o todas), viendo cómo van a salir">
+                        Imprimir facturas
+                    </x-filament::button>
+                @endif
                 @if ($cambia)
                     <x-filament::button size="sm" color="primary" outlined icon="heroicon-o-pencil-square" wire:click="mountAction('cambiarSalida', {{ $argumentos }})" title="Agregar las que salen después o quitar la que no salió">
                         Cambiar facturas

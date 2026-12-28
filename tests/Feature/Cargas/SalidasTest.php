@@ -14,8 +14,10 @@ use App\Enums\EntregaFactura;
 use App\Enums\EstadoCarga;
 use App\Enums\EstadoFactura;
 use App\Enums\EstadoPedido;
+use App\Enums\FormatoFactura;
 use App\Enums\Rol;
 use App\Filament\Resources\Cargas\Pages\Liquidacion;
+use App\Filament\Resources\Pedidos\Actions\ReimprimirAction;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
 use App\Models\Bitacora;
 use App\Models\Bodega;
@@ -212,4 +214,34 @@ test('en Impreso: Nueva salida, la tarjeta en ruta, sus hojas (tabulado y sublis
     $this->actingAs($this->vendedor)
         ->get(route('salidas.vista-previa', ['facturas' => (string) $uno->id]))
         ->assertForbidden();
+});
+
+test('«Imprimir facturas» de una salida: solo sus facturas, con vista previa; salen como copia las marcadas', function (): void {
+    $va = impresoParaSalida($this, 2);
+    $noVa = impresoParaSalida($this, 1);
+    $salida = app(Salidas::class)->crear($this->encargado, $this->bodega->id, [$va->id]);
+    $impresiones = fn (Factura $factura): int => (int) Pedido::query()->whereKey($factura->pedido_id)->value('impresiones');
+    $antes = [$impresiones($va), $impresiones($noVa)];
+
+    $this->actingAs($this->encargado);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->assertSee('Imprimir facturas')
+        ->mountAction('imprimirSalida', ['salida' => $salida->id])
+        ->assertMountedActionModalSee(['Imprimir facturas · '.$salida->nombre(), '1 factura', $va->numero])
+        ->assertMountedActionModalDontSee($noVa->numero)
+        // La que no va en la salida no sale aunque llegue marcada.
+        ->setActionData([ReimprimirAction::MARCADOS => [$va->pedido_id, $noVa->pedido_id], ReimprimirAction::PAPEL => FormatoFactura::Carta->value])
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    expect([$impresiones($va), $impresiones($noVa)])->toBe([$antes[0] + 1, $antes[1]]);
+
+    // El vendedor no la ve.
+    $this->actingAs($this->vendedor);
+
+    Livewire::test(ListPedidos::class)
+        ->set('activeTab', EstadoPedido::Impreso->value)
+        ->assertActionHidden('imprimirSalida');
 });
