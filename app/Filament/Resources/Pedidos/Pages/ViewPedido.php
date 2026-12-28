@@ -9,6 +9,7 @@ use App\Filament\Resources\Pedidos\Actions\CondicionDePagoAction;
 use App\Filament\Resources\Pedidos\Actions\CorregirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\DevolucionAction;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
+use App\Filament\Resources\Pedidos\Actions\RegresarAPendienteAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarDespachoAction;
 use App\Filament\Resources\Pedidos\PedidoResource;
 use App\Filament\Support\Acceso;
@@ -39,6 +40,8 @@ class ViewPedido extends ViewRecord
             ValidarDespachoAction::make(),
             CorregirPedidoAction::make(),
             ImprimirPedidoAction::make(),
+            RegresarAPendienteAction::make()
+                ->outlined(),
             DevolucionAction::make(),
             ImprimirPedidoAction::copia(),
             CondicionDePagoAction::make(),

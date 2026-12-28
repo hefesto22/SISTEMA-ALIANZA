@@ -18,6 +18,7 @@ use App\Enums\FormatoFactura;
 use App\Enums\ModoImpresion;
 use App\Filament\Resources\Cargas\CargaResource;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
+use App\Filament\Resources\Pedidos\Actions\RegresarAPendienteAction;
 use App\Filament\Resources\Pedidos\Actions\ReimprimirAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
 use App\Filament\Resources\Pedidos\Pages\Concerns\ConSalidas;
@@ -417,6 +418,20 @@ class ListPedidos extends ListRecords
                     ImprimirPedidoAction::ejecutar($this, $this->porImprimirDelManifiesto($arguments), ModoImpresion::Originales, ImprimirPedidoAction::papel($data['papel'] ?? null));
                 }),
         );
+    }
+
+    /**
+     * "Regresar a pendiente" de un cuadro de Validado (2026-12-28, pedido
+     * del cliente): escoger cuáles de ese manifiesto regresan a Pendiente
+     * tal cual se validaron, para corregirlos ahí y volverlos a validar
+     * (RegresarAPendienteAction). Los que ya se habían impreso no salen.
+     */
+    public function regresarManifiestoAction(): Action
+    {
+        return RegresarAPendienteAction::modal(Action::make('regresarManifiesto'), fn (array $arguments): array => $this->porImprimirDelManifiesto($arguments))
+            ->visible(fn (): bool => Acceso::puede('Validar:Pedido'))
+            ->modalHeading(fn (array $arguments): string => 'Regresar a pendiente'.$this->delManifiesto($arguments))
+            ->modalDescription(fn (array $arguments): string => $this->subtituloDelManifiesto($arguments));
     }
 
     /**

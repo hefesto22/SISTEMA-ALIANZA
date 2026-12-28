@@ -456,7 +456,7 @@ test('corregir un pedido impreso: anula la factura, vuelve a por imprimir y al r
         ->and($facturas->last()?->total)->toBe(615.0);
 });
 
-test('solo se corrige lo validado, y solo bodega', function (): void {
+test('solo se corrige lo impreso (lo validado se regresa a pendiente), y solo bodega', function (): void {
     $pendiente = pedidoParaImprimir($this->bodega, $this->vendedor, $this->gravado, $this->exento);
     $validado = app(ValidarDespacho::class)->ejecutar(pedidoParaImprimir($this->bodega, $this->vendedor, $this->gravado, $this->exento), [], $this->encargado);
 
@@ -470,7 +470,10 @@ test('solo se corrige lo validado, y solo bodega', function (): void {
     expect($this->vendedor->can('view', $validado))->toBeFalse()
         ->and($this->vendedor->can('corregir', $validado))->toBeFalse()
         ->and($this->vendedor->can('imprimir', $validado))->toBeFalse()
-        ->and($this->encargado->can('corregir', $validado))->toBeTrue();
+        ->and($this->vendedor->can('regresarAPendiente', $validado))->toBeFalse()
+        // Validado y sin imprimir ya no se corrige: se regresa a pendiente (2026-12-28).
+        ->and($this->encargado->can('corregir', $validado))->toBeFalse()
+        ->and($this->encargado->can('regresarAPendiente', $validado))->toBeTrue();
 
     expect(fn () => app(CorregirPedido::class)->ejecutar($pendiente, [], $this->encargado))
         ->toThrow(ReglaNegocioException::class);

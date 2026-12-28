@@ -219,8 +219,10 @@ final class ValidarVariosAction
     /**
      * «La promoción se valida aparte» (2026-12-23): debajo de la tabla, un
      * renglón por pedido para marcar los que salen sin la promoción porque
-     * se factura aparte, a mano. De entrada, ninguno. Los que traen
-     * promoción lo dicen.
+     * se factura aparte, a mano. De entrada, ninguno, salvo los que ya la
+     * llevaban aparte (un validado que regresó a pendiente tal cual,
+     * 2026-12-28): esos vienen marcados y, si se desmarcan, salen con su
+     * promoción. Los que traen promoción lo dicen.
      *
      * @param list<int> $ids
      */
@@ -232,18 +234,32 @@ final class ValidarVariosAction
             ->with('cliente:id,nombre')
             ->orderBy('fecha')
             ->orderBy('id')
-            ->get(['id', 'numero', 'cliente_id']);
+            ->get(['id', 'numero', 'cliente_id', 'promocion_aparte']);
         $conPromocion = array_map(intval(...), PedidoItem::query()->whereIn('pedido_id', $pedidos->modelKeys())->whereNotNull('promocion_id')->distinct()->pluck('pedido_id')->all());
         $opciones = [];
+        $yaAparte = [];
 
         foreach ($pedidos as $pedido) {
-            $opciones[$pedido->id] = ($pedido->numero ?? '#'.$pedido->id).' · '.$pedido->cliente->nombre.(in_array($pedido->id, $conPromocion, true) ? ' · trae promoción' : '');
+            $opciones[$pedido->id] = ($pedido->numero ?? '#'.$pedido->id).' · '.$pedido->cliente->nombre.match (true) {
+                $pedido->promocion_aparte                  => ' · ya la llevaba aparte',
+                in_array($pedido->id, $conPromocion, true) => ' · trae promoción',
+                default                                    => '',
+            };
+
+            if ($pedido->promocion_aparte) {
+                $yaAparte[] = (string) $pedido->id;
+            }
         }
 
         return CheckboxList::make(self::PROMOCION_APARTE)
             ->label('La promoción se valida aparte')
             ->helperText('Marque los pedidos cuya promoción se factura aparte: salen sin la promoción (sin regalos ni descuento de promoción) y la promoción se registra a mano. Los que no marque salen como siempre.')
             ->options($opciones)
+            ->afterStateHydrated(function (CheckboxList $component, mixed $state) use ($yaAparte): void {
+                if ($yaAparte !== [] && ($state === null || $state === [])) {
+                    $component->state($yaAparte);
+                }
+            })
             ->columns(2)
             ->searchable(count($opciones) > 6)
             ->visible($opciones !== []);

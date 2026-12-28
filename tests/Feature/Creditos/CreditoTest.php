@@ -240,7 +240,7 @@ test('un pedido a crédito sin facturar no deja tomar otro a crédito (al contad
         ->toThrow(ReglaNegocioException::class, 'antes de imprimir');
 });
 
-test('en Validar y Corregir viene contado o crédito como lo marcó el vendedor y bodega lo cambia ahí; ya impreso no', function (): void {
+test('en Validar viene contado o crédito como lo marcó el vendedor y bodega lo cambia ahí; validado, con Pasar a contado; ya impreso no', function (): void {
     $pedido = pedidoDeCredito($this, $this->cliente, 2, aCredito: false);
 
     $this->actingAs($this->encargado);
@@ -253,9 +253,10 @@ test('en Validar y Corregir viene contado o crédito como lo marcó el vendedor 
     expect($pedido->fresh()->estado)->toBe(EstadoPedido::PorImprimir)
         ->and($pedido->fresh()->a_credito)->toBeTrue();
 
-    // En Corregir, si solo cambia eso no es corrección: sigue igual y sin corregido.
+    // Validado (ya no sale Corregir, 2026-12-28), con «Pasar a contado»: sigue igual y sin corregido.
     Livewire::test(ViewPedido::class, ['record' => $pedido->getRouteKey()])
-        ->callAction('corregir', data: ['a_credito' => 0])
+        ->assertActionHidden('corregir')
+        ->callAction('condicionDePago')
         ->assertHasNoActionErrors();
 
     expect($pedido->fresh()->a_credito)->toBeFalse()

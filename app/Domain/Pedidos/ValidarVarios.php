@@ -57,7 +57,7 @@ final class ValidarVarios
      * @param array<int, array<int, int>> $faltaron [bodega_id => [presentacion_id => cuántas no se encontraron]]
      * @param array<int, array<int, int>> $cambios [pedido_id => [id de línea => cuánto sale]]
      * @param array<int, list<array{presentacion_id: int, cantidad: int}>> $agregados [pedido_id => productos que no traía]
-     * @param list<int> $promocionAparte los pedidos que salen sin la promoción (se registra aparte, a mano)
+     * @param list<int> $promocionAparte los pedidos que salen sin la promoción (se registra aparte, a mano); los demás, con ella
      */
     public function ejecutar(array $ids, User $usuario, bool $conLoQueHay = true, array $faltaron = [], array $cambios = [], array $agregados = [], array $promocionAparte = []): PedidosValidados
     {
@@ -88,7 +88,8 @@ final class ValidarVarios
             $sale = isset($quedan[$bodega]) ? self::repartir($lineas, $quedan[$bodega]) : $pidio;
             $sale = self::conCambios($sale, $cambios[$pedido->id] ?? []);
             $nuevas = $agregados[$pedido->id] ?? [];
-            $aparte = in_array($pedido->id, $promocionAparte, true) ? true : null;
+            // Los que no vienen salen con su promoción (también uno que la llevaba aparte y regresó a pendiente).
+            $aparte = in_array($pedido->id, $promocionAparte, true);
 
             if (array_sum($sale) === 0 && $nuevas === []) {
                 $pendientes[$numero] = 'No se encontró nada de lo que pidió.';

@@ -186,7 +186,8 @@ test('el vendedor ve sus pedidos solo mientras están pendientes; ya validados s
         ->and($this->vendedor->can('update', $pendiente))->toBeTrue()
         ->and($this->vendedor->can('delete', $pendiente))->toBeTrue()
         ->and($this->encargado->can('view', $validado))->toBeTrue()
-        ->and($this->encargado->can('corregir', $validado))->toBeTrue();
+        ->and($this->encargado->can('regresarAPendiente', $validado))->toBeTrue()
+        ->and($this->vendedor->can('regresarAPendiente', $validado))->toBeFalse();
 
     $this->actingAs($this->vendedor);
 

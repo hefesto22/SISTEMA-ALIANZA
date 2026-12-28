@@ -9,6 +9,7 @@ use App\Filament\Resources\Clientes\ClienteResource;
 use App\Filament\Resources\Pedidos\Actions\AnularPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\CorregirPedidoAction;
 use App\Filament\Resources\Pedidos\Actions\ImprimirPedidoAction;
+use App\Filament\Resources\Pedidos\Actions\RegresarAPendienteAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarDespachoAction;
 use App\Filament\Resources\Pedidos\Actions\ValidarVariosAction;
 use App\Filament\Resources\Pedidos\Pages\ListPedidos;
@@ -60,10 +61,13 @@ use Livewire\LivewireManager;
  *
  * Botones según cómo va el pedido (para bodega y administración):
  *  - Pendiente: Ver · Validar
- *  - Validado: Corregir · Imprimir (o Reimprimir)
+ *  - Validado: Ver · Imprimir (o, si ya se había impreso y lo
+ *    corrigieron, Corregir · Reimprimir)
  *  - Impreso: Ver · Corregir
- * y el resto en "...". Al hacer clic en la fila se abre Validar o
- * Corregir; si no le toca, se abre el pedido.
+ * y el resto en "...", donde el validado trae «Regresar a pendiente»
+ * (2026-12-28: en vez de Corregir, regresa tal cual se validó y se edita
+ * en Pendiente). Al hacer clic en la fila se abre Validar o Corregir; si
+ * no le toca, se abre el pedido.
  *
  * El vendedor (solo ve sus pendientes) tiene Ver · Cambiar, los filtros en
  * el embudo junto al buscador y, si no tiene pedidos, qué es esta lista y
@@ -244,6 +248,7 @@ class PedidosTable
                 ActionGroup::make([
                     EditAction::make()
                         ->hidden($esVendedor),
+                    RegresarAPendienteAction::make(),
                     ImprimirPedidoAction::copia(),
                     ImprimirPedidoAction::noSalio(),
                     ImprimirPedidoAction::vistaPrevia(),
@@ -269,8 +274,9 @@ class PedidosTable
     }
 
     /**
-     * Clic en la tarjeta: Validar (pendiente) o Corregir (ya validado) a
-     * quien le toca; null = abrir el pedido.
+     * Clic en la tarjeta: Validar (pendiente) o Corregir (impreso hoy) a
+     * quien le toca; null = abrir el pedido (también el validado, que ya no
+     * se corrige: se regresa a pendiente).
      */
     private static function alHacerClic(Pedido $pedido): ?string
     {

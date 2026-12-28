@@ -13,8 +13,10 @@
         de productos, la de facturas y el resumen de esos pedidos;
         ListPedidos::hojasManifiestoAction) · Validar los N (todos de un solo,
         del más viejo al más nuevo; ListPedidos::validarManifiestoAction).
-      - Validado: Ver · Hojas (de esos pedidos) · Imprimir las N (modal con la
-        vista previa).
+      - Validado: Ver · Hojas (de esos pedidos) · Regresar a pendiente
+        (escoger cuáles regresan tal cual se validaron, para corregirlos en
+        Pendiente; ListPedidos::regresarManifiestoAction, 2026-12-28) ·
+        Imprimir las N (modal con la vista previa).
       - Impreso (los manifiestos con facturas por liquidar): Ver · Hojas (la
         sublista de productos, la de facturas y el resumen para cuadrar, de
         las facturas) · Reimprimir (escoger cuáles salen otra vez, como copia,
@@ -412,6 +414,11 @@
                                     {{ $d->cuantas === 1 ? 'Validar' : 'Validar los '.number_format($d->cuantas) }}
                                 </x-filament::button>
                             @elseif (! $impresos && ! $porValidar && $imprime)
+                                @if ($d->manifiestoId !== null)
+                                    <x-filament::button size="sm" color="warning" outlined icon="heroicon-o-arrow-uturn-left" wire:click="mountAction('regresarManifiesto', {{ $argumentos }})" title="Escoger cuáles regresan a Pendiente tal cual se validaron, para corregirlos ahí y volverlos a validar">
+                                        Regresar a pendiente
+                                    </x-filament::button>
+                                @endif
                                 <x-filament::button size="sm" icon="heroicon-o-printer" wire:click="mountAction('imprimirManifiesto', {{ $argumentos }})">
                                     {{ $d->cuantas === 1 ? 'Imprimir' : 'Imprimir las '.number_format($d->cuantas) }}
                                 </x-filament::button>

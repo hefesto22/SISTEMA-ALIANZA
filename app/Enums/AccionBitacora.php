@@ -34,33 +34,35 @@ enum AccionBitacora: string
     case Salio = 'salio';
     case QuitoDeSalida = 'quito_de_salida';
     case LiquidoSalida = 'liquido_salida';
+    case RegresoAPendiente = 'regreso_pendiente';
 
     public function getLabel(): string
     {
         return match ($this) {
-            self::Abrio            => 'Abrió el manifiesto',
-            self::Preventa         => 'Levantó la preventa',
-            self::Cambio           => 'Cambió la preventa',
-            self::Anulo            => 'Anuló el pedido',
-            self::Valido           => 'Validó',
-            self::Corrigio         => 'Corrigió',
-            self::Imprimio         => 'Imprimió la factura',
-            self::Copia            => 'Imprimió una copia',
-            self::NoSalio          => 'Volvió a imprimir (no salió)',
-            self::AnuloFactura     => 'Anuló la factura',
-            self::Devolucion       => 'Registró una devolución',
-            self::Orden            => 'Imprimió la orden de cambio',
-            self::CopiaOrden       => 'Reimprimió la orden de cambio',
-            self::PasoOrden        => 'No se entregó la orden de cambio',
-            self::LlegoOrden       => 'Le pasó una orden de cambio',
-            self::AbrioLiquidacion => 'Abrió la liquidación',
-            self::Liquido          => 'Liquidó el manifiesto',
-            self::SaleHoy          => 'Escogió que sale hoy',
-            self::PasoPedido       => 'Pasó el pedido a otro manifiesto',
-            self::LlegoPedido      => 'Le pasó un pedido',
-            self::Salio            => 'Salió en el camión',
-            self::QuitoDeSalida    => 'Lo quitó de la salida',
-            self::LiquidoSalida    => 'Liquidó la salida',
+            self::Abrio             => 'Abrió el manifiesto',
+            self::Preventa          => 'Levantó la preventa',
+            self::Cambio            => 'Cambió la preventa',
+            self::Anulo             => 'Anuló el pedido',
+            self::Valido            => 'Validó',
+            self::Corrigio          => 'Corrigió',
+            self::Imprimio          => 'Imprimió la factura',
+            self::Copia             => 'Imprimió una copia',
+            self::NoSalio           => 'Volvió a imprimir (no salió)',
+            self::AnuloFactura      => 'Anuló la factura',
+            self::Devolucion        => 'Registró una devolución',
+            self::Orden             => 'Imprimió la orden de cambio',
+            self::CopiaOrden        => 'Reimprimió la orden de cambio',
+            self::PasoOrden         => 'No se entregó la orden de cambio',
+            self::LlegoOrden        => 'Le pasó una orden de cambio',
+            self::AbrioLiquidacion  => 'Abrió la liquidación',
+            self::Liquido           => 'Liquidó el manifiesto',
+            self::SaleHoy           => 'Escogió que sale hoy',
+            self::PasoPedido        => 'Pasó el pedido a otro manifiesto',
+            self::LlegoPedido       => 'Le pasó un pedido',
+            self::Salio             => 'Salió en el camión',
+            self::QuitoDeSalida     => 'Lo quitó de la salida',
+            self::LiquidoSalida     => 'Liquidó la salida',
+            self::RegresoAPendiente => 'Regresó el pedido a pendiente',
         };
     }
 
