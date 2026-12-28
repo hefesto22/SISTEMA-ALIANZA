@@ -43,6 +43,10 @@ use Illuminate\Support\Facades\File;
  *  - Con "stock_infinito": false (arriba), sin stock infinito: entran con
  *    la compra, que les pone el costo y el precio con el % de su categoría
  *    (19/12/2026, data/hosana/ocotepeque-rosa-valle-2026-12-19.json).
+ *  - Con "bodega": "TODAS", se venden en todas las bodegas activas (y con
+ *    stock infinito en todas, si lo lleva); con "gravado": false, exento
+ *    (28/12/2026, data/alianza/raptor-torn-2026-12-28.json: la Raptor Torn
+ *    473, como sus hermanas de lata 473).
  *
  * Se puede volver a correr: el que ya existe (por código) no se repite.
  *
@@ -54,13 +58,15 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
 
     public function run(StockInfinitoEnBodega $stock): void
     {
-        /** @var array{bodega: string, historial: string, stock_infinito?: bool, productos: list<array{codigo: string, descripcion: string, proveedor: string, proveedor_codigo?: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string}>} $datos */
+        /** @var array{bodega: string, historial: string, stock_infinito?: bool, productos: list<array{codigo: string, descripcion: string, proveedor: string, proveedor_codigo?: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string, gravado?: bool}>} $datos */
         $datos = json_decode(File::get(database_path($this->archivo)), true, flags: JSON_THROW_ON_ERROR);
 
-        $bodega = Bodega::query()->where('codigo', $datos['bodega'])->first();
+        $bodegas = $datos['bodega'] === 'TODAS'
+            ? Bodega::query()->where('activa', true)->orderBy('id')->get()
+            : Bodega::query()->where('codigo', $datos['bodega'])->get();
         $usuario = User::query()->where('is_active', true)->orderBy('id')->get()->first(fn (User $u): bool => $u->veTodasLasBodegas());
 
-        if (! $bodega instanceof Bodega || ! $usuario instanceof User) {
+        if ($bodegas->isEmpty() || ! $usuario instanceof User) {
             $this->command?->error('Hace falta la bodega '.$datos['bodega'].' y un usuario activo de administración.');
 
             return;
@@ -81,7 +87,7 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
             return;
         }
 
-        DB::transaction(function () use ($datos, $bodega, $usuario, $stock): void {
+        DB::transaction(function () use ($datos, $bodegas, $usuario, $stock): void {
             $nuevos = [];
             $yaEstaban = 0;
 
@@ -98,20 +104,25 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
                 $nuevos[] = $this->crear($proveedor, $p, $datos['historial'])->id;
             }
 
-            PreciosDeBodega::copiarBase($bodega->id, $nuevos);
-            PreciosDeBodega::marcar($bodega->id, $nuevos, true);
+            $conStock = $datos['stock_infinito'] ?? true;
 
-            foreach (array_map(intval(...), Bodega::query()->whereKeyNot($bodega->id)->pluck('id')->all()) as $otra) {
+            foreach ($bodegas as $bodega) {
+                PreciosDeBodega::copiarBase($bodega->id, $nuevos);
+                PreciosDeBodega::marcar($bodega->id, $nuevos, true);
+
+                if ($conStock) {
+                    $stock->poner($bodega->id, $nuevos, $datos['historial'].': se vende con stock infinito', $usuario);
+                }
+            }
+
+            foreach (array_map(intval(...), Bodega::query()->whereKeyNot($bodegas->modelKeys())->pluck('id')->all()) as $otra) {
                 PreciosDeBodega::marcar($otra, $nuevos, false);
             }
 
-            $conStock = $datos['stock_infinito'] ?? true;
+            $nombres = $bodegas->map(fn (Bodega $b): string => $b->nombre)->implode(', ');
+            $donde = ($bodegas->count() === 1 ? 'Se venden solo en ' : 'Se venden en ').$nombres;
 
-            if ($conStock) {
-                $stock->poner($bodega->id, $nuevos, $datos['historial'].': se vende con stock infinito', $usuario);
-            }
-
-            $this->command?->info("✓ {$bodega->nombre}: ".count($nuevos).' productos nuevos, '.$yaEstaban.' que ya estaban. Se venden solo ahí, '
+            $this->command?->info('✓ '.count($nuevos).' productos nuevos, '.$yaEstaban.' que ya estaban. '.$donde.', '
                 .($conStock ? 'con stock infinito.' : 'sin stock infinito: entran con la compra.'));
         });
     }
@@ -121,7 +132,7 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
      * fijos, sin costo y con su historial (carga inicial). Sin precio, en 0,
      * sin "fijo" ni historial.
      *
-     * @param array{codigo: string, descripcion: string, proveedor: string, proveedor_codigo?: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string} $p
+     * @param array{codigo: string, descripcion: string, proveedor: string, proveedor_codigo?: string, categoria: string, unidad: string|null, contenido: int|null, precio: float|int|null, precio_un: float|int|null, tipo?: string, gravado?: bool} $p
      */
     private function crear(Proveedor $proveedor, array $p, string $nota): Producto
     {
@@ -136,7 +147,7 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
             'tipo_producto_id' => isset($p['tipo']) ? TipoProducto::llamado($p['tipo'])->id : null,
             'codigo'           => $p['codigo'],
             'descripcion'      => $p['descripcion'],
-            'gravado'          => true,
+            'gravado'          => $p['gravado'] ?? true,
             'activo'           => true,
         ]);
         $producto->forceFill(['precio_actualizado_at' => now()])->save();
@@ -147,14 +158,14 @@ class ProductosNuevosSantaBarbaraAlianzaSeeder extends Seeder
 
         // La UN nace con el producto.
         $presentaciones = [Presentacion::query()->where('producto_id', $producto->id)->where('es_base', true)->firstOrFail()];
-        $presentaciones[0]->forceFill(['precio' => ListaDeBodegaSeeder::sinIsv($unidad, true), 'precio_fijo' => ! $sinPrecio])->save();
+        $presentaciones[0]->forceFill(['precio' => ListaDeBodegaSeeder::sinIsv($unidad, $producto->gravado), 'precio_fijo' => ! $sinPrecio])->save();
 
         if ($caja !== null) {
             $presentaciones[] = Presentacion::query()->create([
                 'producto_id'      => $producto->id,
                 'unidad_medida_id' => (int) UnidadMedida::query()->where('codigo', $p['unidad'] ?? 'CJ')->valueOrFail('id'),
                 'contenido'        => $p['contenido'],
-                'precio'           => ListaDeBodegaSeeder::sinIsv($caja, true),
+                'precio'           => ListaDeBodegaSeeder::sinIsv($caja, $producto->gravado),
                 'precio_fijo'      => ! $sinPrecio,
             ]);
         }

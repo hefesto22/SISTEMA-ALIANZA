@@ -14,6 +14,7 @@ use App\Models\Producto;
 use App\Models\Proveedor;
 use App\Models\User;
 use Database\Seeders\BodegaSeeder;
+use Database\Seeders\ProductoRaptorTornAlianzaSeeder;
 use Database\Seeders\Productos4ASantaBarbaraAlianzaSeeder;
 use Database\Seeders\ProductosAlfaOmegaOcotepequeHosanaSeeder;
 use Database\Seeders\ProductosNuevosSantaBarbaraAlianzaSeeder;
@@ -161,4 +162,42 @@ test('los de Alfa y Omega para Ocotepeque (hosana): chícharos 230, Colgate trip
         ])
         ->and($nuevos->every(fn (Producto $p): bool => PreciosDeBodega::seVende($p->id, $oco) && ! PreciosDeBodega::seVende($p->id, $cop)))->toBeTrue()
         ->and(StockInfinitoEnBodega::de($oco, array_values(array_map(intval(...), $nuevos->pluck('id')->all()))))->toBe([]);
+});
+
+test('la Raptor Torn 473 (alianza) entra de EDT, en la categoría Raptor, exenta, CJ24, sin precio ni costo, y se vende en todas las bodegas con stock infinito', function (): void {
+    $this->seed(BodegaSeeder::class);
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+    $edt = Proveedor::factory()->create(['codigo' => '500016', 'nombre' => 'EDT HONDURAS']);
+    $raptor = Categoria::query()->create(['proveedor_id' => $edt->id, 'nombre' => 'RAPTOR', 'margen' => 0.18]);
+    $antes = Producto::query()->count();
+
+    $this->seed(ProductoRaptorTornAlianzaSeeder::class);
+    $this->seed(ProductoRaptorTornAlianzaSeeder::class);
+
+    $torn = Producto::query()->where('codigo', '28002958')->with(['presentaciones', 'tipo'])->sole();
+    $bodegas = array_values(array_map(intval(...), Bodega::query()->where('activa', true)->pluck('id')->all()));
+
+    expect(Producto::query()->count())->toBe($antes + 1)
+        ->and($torn->descripcion)->toBe('ENERGETICOS RAPTOR TORN 473')
+        ->and($torn->proveedor_id)->toBe($edt->id)
+        ->and($torn->categoria_id)->toBe($raptor->id)
+        ->and($torn->gravado)->toBeFalse()
+        ->and($torn->tipo?->nombre)->toBe('ENERGIZANTES E HIDRATANTES')
+        // La UN y la caja de 24, en 0 y sin fijo; sin historial de precio.
+        ->and($torn->presentaciones->pluck('contenido')->sort()->values()->all())->toBe([1, 24])
+        ->and($torn->presentaciones->every(fn (Presentacion $p): bool => (float) $p->precio === 0.0 && ! $p->precio_fijo))->toBeTrue()
+        ->and(CambioPrecio::query()->where('producto_id', $torn->id)->exists())->toBeFalse()
+        ->and(count($bodegas))->toBeGreaterThan(1)
+        ->and(collect($bodegas)->every(fn (int $b): bool => PreciosDeBodega::seVende($torn->id, $b) && StockInfinitoEnBodega::de($b, [$torn->id]) !== []))->toBeTrue();
+});
+
+test('la Raptor Torn no se crea si no está el proveedor EDT (500016): no es alianza', function (): void {
+    $this->seed(BodegaSeeder::class);
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+
+    $this->seed(ProductoRaptorTornAlianzaSeeder::class);
+
+    expect(Producto::query()->where('codigo', '28002958')->exists())->toBeFalse();
 });

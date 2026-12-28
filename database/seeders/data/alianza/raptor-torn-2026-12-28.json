@@ -1,0 +1,9 @@
+{
+  "nota": "ENERGETICOS RAPTOR TORN 473 (28002958), que estaba en el sistema viejo y no en alianza (28/12/2026, pedido del cliente: «con costo y precio 0, stock infinito»). De EDT HONDURAS (500016), como sus hermanas de lata 473 (28000714 TE VERDE y 28000902 ZERO): categoría Raptor, CJ24, exenta, tipo ENERGIZANTES E HIDRATANTES. Sin precio (la UN y la caja en 0, sin fijo) y sin costo; con stock infinito en todas las bodegas activas. No sale en la preventa hasta que le pongan el precio en Productos y precios.",
+  "bodega": "TODAS",
+  "historial": "Raptor Torn 473 (28/12/2026)",
+  "stock_infinito": true,
+  "productos": [
+    {"codigo": "28002958", "descripcion": "ENERGETICOS RAPTOR TORN 473", "proveedor": "EDT HONDURAS", "proveedor_codigo": "500016", "categoria": "Raptor", "unidad": "CJ", "contenido": 24, "precio": null, "precio_un": null, "tipo": "ENERGIZANTES E HIDRATANTES", "gravado": false}
+  ]
+}
