@@ -59,17 +59,17 @@ beforeEach(function (): void {
 });
 
 /**
- * Un pendiente de hoy del vendedor, de jabón.
+ * Un pendiente del vendedor, de jabón, de hoy (o de $fecha).
  *
  * @param list<array{0: int, 1: int}> $lineas [presentacion_id, cantidad]
  */
-function pedidoParaRegresar(object $prueba, array $lineas): Pedido
+function pedidoParaRegresar(object $prueba, array $lineas, ?string $fecha = null): Pedido
 {
     $pedido = Pedido::query()->create([
         'bodega_id'   => $prueba->bodega->id,
         'cliente_id'  => $prueba->cliente->id,
         'vendedor_id' => $prueba->vendedor->id,
-        'fecha'       => today()->toDateString(),
+        'fecha'       => $fecha ?? today()->toDateString(),
     ]);
 
     foreach ($lineas as [$presentacion, $cantidad]) {
@@ -105,8 +105,11 @@ function pedidoConPromoParaRegresar(object $prueba): Pedido
     return app(RecalcularPedido::class)->ejecutar($pedido);
 }
 
-test('regresa tal cual se validó: lo que salió pasa a ser lo pedido, vuelve a la bodega y se valida otra vez', function (): void {
-    $pedido = pedidoParaRegresar($this, [[$this->un->id, 4], [$this->cj12->id, 2]]);
+test('regresa tal cual se validó, en su manifiesto y con su fecha: lo que salió pasa a ser lo pedido, vuelve a la bodega y se valida otra vez', function (): void {
+    // Uno de ayer: no se mueve al manifiesto de hoy.
+    $ayer = today()->subDay()->toDateString();
+    $pedido = pedidoParaRegresar($this, [[$this->un->id, 4], [$this->cj12->id, 2]], $ayer);
+    $manifiesto = $pedido->manifiesto_id;
     [$un, $cj] = $pedido->items()->orderBy('id')->get()->all();
 
     // Bodega validó 3 UN y ninguna caja.
@@ -118,6 +121,7 @@ test('regresa tal cual se validó: lo que salió pasa a ser lo pedido, vuelve a 
 
     expect($regresado->estado)->toBe(EstadoPedido::Pendiente)
         ->and([$regresado->validado_por, $regresado->validado_at])->toBe([null, null])
+        ->and([$regresado->manifiesto_id, $regresado->fecha->toDateString()])->toBe([$manifiesto, $ayer])
         ->and($regresado->total)->toBe($validado->total)
         // La caja que no salió se quita; las 3 UN que salieron son lo pedido.
         ->and($regresado->items()->get()->map(fn (PedidoItem $item): array => [$item->presentacion_id, $item->cantidad, $item->cantidad_despachada])->all())->toBe([[$this->un->id, 3, null]])
@@ -131,6 +135,7 @@ test('regresa tal cual se validó: lo que salió pasa a ser lo pedido, vuelve a 
     $otraVez = app(ValidarDespacho::class)->ejecutar($regresado, [], $this->encargado);
 
     expect($otraVez->estado)->toBe(EstadoPedido::PorImprimir)
+        ->and([$otraVez->manifiesto_id, $otraVez->fecha->toDateString()])->toBe([$manifiesto, $ayer])
         ->and($otraVez->total)->toBe($validado->total)
         ->and(Existencia::de($this->bodega->id, $this->un->id))->toBe(9);
 });

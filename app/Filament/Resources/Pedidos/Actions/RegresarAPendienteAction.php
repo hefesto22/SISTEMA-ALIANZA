@@ -10,11 +10,14 @@ use App\Filament\Support\Acceso;
 use App\Models\Pedido;
 use Closure;
 use Filament\Actions\Action;
-use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 
 /**
  * «Regresar a pendiente» (2026-12-28, pedido del cliente: en bodega se
@@ -48,7 +51,10 @@ final class RegresarAPendienteAction
 
     /**
      * Los que se pueden escoger son los de $ids (lo que se ve en el cuadro)
-     * que nunca se han impreso. Si es uno solo, ya viene marcado.
+     * que nunca se han impreso. Si es uno solo, ya viene marcado. La lista
+     * la dibuja filament/pedidos/regresar-lista; el botón del modal dice
+     * cuántos regresan (Alpine.store('regresarPendientes')) y sin ninguno
+     * marcado no se puede.
      *
      * @param Closure(array<string, mixed>): list<int> $ids
      */
@@ -59,29 +65,22 @@ final class RegresarAPendienteAction
             ->icon(Heroicon::OutlinedArrowUturnLeft)
             ->color('warning')
             ->modalIcon(Heroicon::OutlinedArrowUturnLeft)
-            ->modalWidth(Width::ThreeExtraLarge)
+            ->modalIconColor('warning')
+            ->modalWidth(Width::FourExtraLarge)
             ->modalSubmitActionLabel('Regresar a pendiente')
+            ->modalSubmitAction(fn (Action $action): Action => $action
+                ->label(new HtmlString('<span x-data x-text="$store.regresarPendientes?.boton ?? \'Regresar a pendiente\'">Regresar a pendiente</span>'))
+                ->icon(Heroicon::OutlinedArrowUturnLeft)
+                ->color('warning')
+                ->extraAttributes(['x-bind:disabled' => "(typeof isProcessing !== 'undefined' && isProcessing) || (\$store.regresarPendientes?.vacio ?? true)"]))
             ->fillForm(function (array $arguments) use ($ids): array {
-                $opciones = self::opciones($ids($arguments));
+                $pedidos = self::pedidos($ids($arguments));
 
-                return [self::PEDIDOS => count($opciones) === 1 ? array_map(strval(...), array_keys($opciones)) : []];
+                return [self::PEDIDOS => count($pedidos) === 1 ? [$pedidos[0]['id']] : []];
             })
-            ->schema(function (array $arguments) use ($ids): array {
-                $opciones = self::opciones($ids($arguments));
-
-                return [
-                    CheckboxList::make(self::PEDIDOS)
-                        ->label('¿Cuáles regresan a pendiente?')
-                        ->helperText(self::explicacion())
-                        ->options($opciones)
-                        ->required()
-                        ->validationMessages(['required' => 'Marque al menos un pedido.'])
-                        ->bulkToggleable(count($opciones) > 1)
-                        ->searchable(count($opciones) > 8),
-                ];
-            })
+            ->schema(fn (array $arguments): array => [self::campoPedidos(self::pedidos($ids($arguments)))])
             ->action(function (array $data, array $arguments) use ($ids): void {
-                $sePueden = array_keys(self::opciones($ids($arguments)));
+                $sePueden = array_column(self::pedidos($ids($arguments)), 'id');
                 $escogidos = array_map(intval(...), array_filter((array) ($data[self::PEDIDOS] ?? []), is_numeric(...)));
 
                 self::ejecutar(array_values(array_intersect($sePueden, $escogidos)));
@@ -136,34 +135,64 @@ final class RegresarAPendienteAction
     }
 
     /**
-     * [id => "OCO-000335 · PULPERIA PINEDA MARY · L 1,093.67"], del más viejo
-     * al más nuevo; los que nunca se han impreso.
+     * Los que nunca se han impreso, del más viejo al más nuevo: número,
+     * cliente, vendedor, cuántos productos, total y sus marcas (promoción
+     * aparte, bonificación extra, a crédito).
      *
      * @param list<int> $ids
      *
-     * @return array<int, string>
+     * @return list<array{id: int, numero: string, cliente: string, vendedor: string, productos: int, total: float, aparte: bool, extra: bool, credito: bool, buscar: string}>
      */
-    public static function opciones(array $ids): array
+    public static function pedidos(array $ids): array
     {
         if ($ids === []) {
             return [];
         }
 
-        $opciones = [];
+        $lista = [];
 
         $pedidos = Pedido::query()
             ->whereKey($ids)
             ->whereDoesntHave('facturas')
-            ->with('cliente:id,nombre')
+            ->with(['cliente:id,nombre', 'vendedor:id,name,codigo'])
+            ->withCount(['items as productos' => fn (Builder $q): Builder => $q->where('bonificacion', false)])
             ->orderBy('fecha')
             ->orderBy('id')
-            ->get(['id', 'numero', 'cliente_id', 'total', 'promocion_aparte']);
+            ->get();
 
         foreach ($pedidos as $pedido) {
-            $opciones[$pedido->id] = ($pedido->numero ?? '#'.$pedido->id).' · '.$pedido->cliente->nombre.' · '.lempiras($pedido->total).($pedido->promocion_aparte ? ' · promoción aparte' : '');
+            $numero = $pedido->numero ?? '#'.$pedido->id;
+            $cliente = $pedido->cliente->nombre;
+            $vendedor = $pedido->vendedor->name;
+
+            $lista[] = [
+                'id'        => $pedido->id,
+                'numero'    => $numero,
+                'cliente'   => $cliente,
+                'vendedor'  => $vendedor,
+                'productos' => (int) $pedido->getAttribute('productos'),
+                'total'     => round((float) $pedido->total, 2),
+                'aparte'    => $pedido->promocion_aparte,
+                'extra'     => $pedido->bonificacion_extra,
+                'credito'   => $pedido->a_credito,
+                'buscar'    => Str::lower(Str::ascii("{$numero} {$cliente} {$vendedor}")),
+            ];
         }
 
-        return $opciones;
+        return $lista;
+    }
+
+    /**
+     * @param list<array{id: int, numero: string, cliente: string, vendedor: string, productos: int, total: float, aparte: bool, extra: bool, credito: bool, buscar: string}> $pedidos
+     */
+    private static function campoPedidos(array $pedidos): ViewField
+    {
+        return ViewField::make(self::PEDIDOS)
+            ->view('filament.pedidos.regresar-lista')
+            ->viewData(['pedidos' => $pedidos])
+            ->hiddenLabel()
+            ->required()
+            ->validationMessages(['required' => 'Marque al menos un pedido.']);
     }
 
     private static function explicacion(): string
