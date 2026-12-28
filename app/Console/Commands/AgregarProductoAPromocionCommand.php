@@ -22,7 +22,14 @@ use Illuminate\Database\Eloquent\Collection;
  *  - 2026-12-19: la Raptor 500 ml del sistema anterior es la 28001095 y
  *    aquí se vende la 28001247 (el mismo con otro código);
  *  - 2026-12-21: el 18+1 del néctar 330 ml FCA (manzana y melocotón, se
- *    mezclan) también vale para la pera 28000251.
+ *    mezclan) también vale para la pera 28000251;
+ *  - 2026-12-28: la del melocotón lata 320 ml también vale para manzana,
+ *    pera y piña lata 320, mezclados (--mezclar).
+ *
+ * Con --mezclar, las líneas que traen {tiene} quedan además con «Se pueden
+ * mezclar» (aunque ya trajeran {agregar}), y se ponen al día los pedidos de
+ * los dos productos. Las promociones vigentes que traen {tiene} y no son de
+ * un plan no se tocan: se dicen, para cambiarlas en Promociones.
  *
  * A cada línea de los planes vigentes que trae {tiene} se le agrega
  * {agregar}, con las reglas de la línea (si se mezclan, se junta con los
@@ -35,7 +42,7 @@ use Illuminate\Database\Eloquent\Collection;
  */
 class AgregarProductoAPromocionCommand extends Command
 {
-    protected $signature = 'promociones:agregar-producto {tiene : Código de un producto que ya trae la línea} {agregar : Código del producto que se le agrega}';
+    protected $signature = 'promociones:agregar-producto {tiene : Código de un producto que ya trae la línea} {agregar : Código del producto que se le agrega} {--mezclar : Que los productos de la línea se puedan mezclar para completar}';
 
     protected $description = 'Agrega un producto a las líneas de los planes vigentes que traen otro y les pone la bonificación a los pedidos que ya la cumplen.';
 
@@ -53,15 +60,24 @@ class AgregarProductoAPromocionCommand extends Command
             return self::FAILURE;
         }
 
+        $mezclar = (bool) $this->option('mezclar');
+
         $this->line("Ya está: {$tiene->codigo} {$tiene->descripcion} (caja de ".self::caja($tiene).').');
-        $this->line("Se agrega: {$agregar->codigo} {$agregar->descripcion} (caja de ".self::caja($agregar).').');
+        $this->line("Se agrega: {$agregar->codigo} {$agregar->descripcion} (caja de ".self::caja($agregar).').'.($mezclar ? ' Se pueden mezclar.' : ''));
+
+        // Las que no son de un plan no se tocan aquí: se dicen.
+        foreach (Promocion::query()->vigentes()->whereNull('plan_id')->whereHas('condiciones', fn (Builder $q): Builder => $q->where('producto_id', $tiene->id))->orderBy('id')->get() as $suelta) {
+            $this->warn("{$suelta->codigo} no es de un plan: cámbiela en Promociones ({$suelta->resumen()}).");
+        }
 
         /** @var Collection<int, Promocion> $lineas */
         $lineas = Promocion::query()
             ->vigentes()
             ->whereNotNull('plan_id')
             ->whereHas('condiciones', fn (Builder $q): Builder => $q->where('producto_id', $tiene->id))
-            ->whereDoesntHave('condiciones', fn (Builder $q): Builder => $q->where('producto_id', $agregar->id))
+            ->where(fn (Builder $q): Builder => $q
+                ->whereDoesntHave('condiciones', fn (Builder $c): Builder => $c->where('producto_id', $agregar->id))
+                ->when($mezclar, fn (Builder $o): Builder => $o->orWhere('se_mezclan', false)))
             ->orderBy('id')
             ->get();
 
@@ -72,7 +88,13 @@ class AgregarProductoAPromocionCommand extends Command
 
             foreach ($form['lineas'] as $i => $fila) {
                 if (in_array($fila['id'], $ids, true)) {
-                    $form['lineas'][$i]['productos'][] = $agregar->id;
+                    if (! in_array($agregar->id, $fila['productos'], true)) {
+                        $form['lineas'][$i]['productos'][] = $agregar->id;
+                    }
+
+                    if ($mezclar) {
+                        $form['lineas'][$i]['mezclar'] = true;
+                    }
                 }
             }
 
@@ -84,7 +106,11 @@ class AgregarProductoAPromocionCommand extends Command
                 return self::FAILURE;
             }
 
-            $this->info("{$plan->nombre}: {$agregar->codigo} entra a ".(count($ids) === 1 ? '1 línea' : count($ids).' líneas').' ('.implode(', ', $suyas->pluck('codigo')->all()).').');
+            $this->info("{$plan->nombre}: {$agregar->codigo} entra a ".(count($ids) === 1 ? '1 línea' : count($ids).' líneas').' ('.implode(', ', $suyas->pluck('codigo')->all()).')'.($mezclar ? ', se pueden mezclar' : '').'.');
+
+            foreach (Promocion::query()->whereKey($ids)->orderBy('id')->get() as $linea) {
+                $this->line("  {$linea->codigo}: {$linea->resumen()}");
+            }
         }
 
         // Las líneas que ya lo traen (las de ahora y las de una corrida anterior).
@@ -100,7 +126,8 @@ class AgregarProductoAPromocionCommand extends Command
             return self::SUCCESS;
         }
 
-        $resultado = $bonificacion->aplicar([$agregar->id], $usuario, "BONIFICACIÓN DE LA PROMOCIÓN: {$agregar->codigo} ENTRA CON {$tiene->codigo}");
+        // Al mezclar, también cambian los pedidos que solo traen el que ya estaba.
+        $resultado = $bonificacion->aplicar($mezclar ? [$agregar->id, $tiene->id] : [$agregar->id], $usuario, "BONIFICACIÓN DE LA PROMOCIÓN: {$agregar->codigo} ENTRA CON {$tiene->codigo}".($mezclar ? ' (SE MEZCLAN)' : ''));
 
         $this->info($resultado['validados'] === []
             ? 'Ningún pedido validado sin imprimir cambió.'

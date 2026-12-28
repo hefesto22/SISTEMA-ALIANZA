@@ -156,3 +156,56 @@ test('otro sabor entra a la línea que se mezcla: lo validado que con él junta 
         ->and($regalado($validado))->toBe(1)
         ->and($regalado($pendiente))->toBe(1);
 });
+
+test('con --mezclar los otros sabores entran a la línea del melocotón y se pueden mezclar: 12 de melocotón + 12 de pera llevan el regalo', function (): void {
+    $this->travelTo(Carbon::parse('2026-12-28 10:00'));
+
+    $oco = Bodega::factory()->create(['codigo' => 'OCO']);
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+    $vendedor = User::factory()->create(['bodega_id' => $oco->id]);
+    $vendedor->assignRole(Rol::Vendedor->value);
+    $edt = Proveedor::factory()->create(['codigo' => '500016']);
+    $melocoton = Producto::factory()->precio(9.0, 10.0)->conCaja(24)->create(['codigo' => '28001298', 'proveedor_id' => $edt->id]);
+    $pera = Producto::factory()->precio(9.0, 10.0)->conCaja(24)->create(['codigo' => '28001301', 'proveedor_id' => $edt->id]);
+
+    foreach ([$melocoton, $pera] as $producto) {
+        $producto->forceFill(['stock_infinito' => true])->save();
+    }
+
+    facturacionLista();
+
+    // 24 + 1 de melocotón, solo.
+    $linea = app(GuardarPlanPromocion::class)->ejecutar(null, [
+        'proveedor_id'  => $edt->id,
+        'nombre'        => 'EDT OCOTEPEQUE DICIEMBRE 2026',
+        'vigente_desde' => '2026-12-01',
+        'vigente_hasta' => '2026-12-31',
+        'lineas'        => [['id' => null, 'productos' => [$melocoton->id], 'compra' => 24, 'regala' => 1, 'mezclar' => false, 'regalo_id' => null, 'tope' => 100, 'topes' => [$oco->id => 100]]],
+    ], $admin)->promociones()->sole();
+
+    // 12 de melocotón + 12 de pera: sin mezclar no alcanza.
+    $pedido = Pedido::query()->create([
+        'bodega_id'   => $oco->id,
+        'cliente_id'  => Cliente::factory()->create(['bodega_id' => $oco->id])->id,
+        'vendedor_id' => $vendedor->id,
+        'fecha'       => now(),
+    ]);
+    $pedido->items()->create(['producto_id' => $melocoton->id, 'presentacion_id' => presentacion($melocoton)->id, 'cantidad' => 12]);
+    $pedido->items()->create(['producto_id' => $pera->id, 'presentacion_id' => presentacion($pera)->id, 'cantidad' => 12]);
+    app(RecalcularPedido::class)->ejecutar($pedido);
+
+    expect($pedido->items()->where('bonificacion', true)->count())->toBe(0);
+
+    $this->artisan('promociones:agregar-producto', ['tiene' => '28001298', 'agregar' => '28001301', '--mezclar' => true])->assertSuccessful();
+
+    expect($linea->fresh()?->se_mezclan)->toBeTrue()
+        ->and($linea->condiciones()->orderBy('producto_id')->pluck('producto_id')->all())->toBe([$melocoton->id, $pera->id])
+        ->and((int) $pedido->items()->where('bonificacion', true)->get()->sum(fn (PedidoItem $item): int => $item->cantidadFacturable()))->toBe(1);
+
+    // Otra vez: ya está, no repite nada.
+    $this->artisan('promociones:agregar-producto', ['tiene' => '28001298', 'agregar' => '28001301', '--mezclar' => true])->assertSuccessful();
+
+    expect($linea->condiciones()->count())->toBe(2)
+        ->and($pedido->items()->where('bonificacion', true)->count())->toBe(1);
+});
