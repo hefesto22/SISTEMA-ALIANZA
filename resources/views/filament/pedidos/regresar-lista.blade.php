@@ -3,8 +3,9 @@
     (App\Filament\Resources\Pedidos\Actions\RegresarAPendienteAction::modal,
     2026-12-28):
       - arriba, en un recuadro, qué pasa al regresarlos: quedan tal cual se
-        validaron, lo que salió vuelve a la bodega y siguen en su manifiesto
-        y con su fecha;
+        validaron, la existencia que el sistema descontó al validar se
+        devuelve (en la bodega no se mueve nada) y siguen en su manifiesto y
+        con su fecha;
       - la lista de los validados que nunca se imprimieron, del más viejo al
         más nuevo: la casilla, el número y sus marcas (promoción aparte,
         bonificación extra, a crédito), el cliente, el vendedor y cuántos
@@ -147,7 +148,7 @@
                 <p class="rp-aviso-titulo">Regresan a Pendiente tal cual se validaron</p>
                 <ul class="rp-pasos">
                     <li>{{ svg('heroicon-m-check-circle', 'fi-icon') }}<span>Lo que salió de cada producto pasa a ser lo pedido, con <strong>los mismos precios</strong> y la promoción aparte si la llevaba.</span></li>
-                    <li>{{ svg('heroicon-m-check-circle', 'fi-icon') }}<span>Lo que salió <strong>vuelve a la bodega</strong>.</span></li>
+                    <li>{{ svg('heroicon-m-check-circle', 'fi-icon') }}<span>La existencia que el sistema descontó al validar <strong>se devuelve</strong> (solo en el sistema: en la bodega no se mueve nada).</span></li>
                     <li>{{ svg('heroicon-m-check-circle', 'fi-icon') }}<span>Siguen en <strong>su manifiesto y con su fecha</strong>: se corrigen en Pendiente y se vuelven a validar.</span></li>
                 </ul>
             </div>

@@ -18,8 +18,10 @@ use Illuminate\Support\Facades\DB;
  * seguido al validar, por ejemplo con «La promoción se valida aparte»).
  * Lo que sale de cada línea pasa a ser lo pedido: las que bodega bajó a 0
  * se quitan y las que agregó se quedan, con los mismos precios y la misma
- * marca de promoción aparte. Lo que salió regresa a la bodega. Así se
- * sigue editando y se vuelve a validar.
+ * marca de promoción aparte. La existencia que se descontó al validar
+ * (ValidarDespacho la descuenta, aunque físicamente todavía no ha salido
+ * nada) se devuelve. No cambia la fecha del pedido ni su manifiesto. Así
+ * se sigue editando y se vuelve a validar.
  *
  * Solo Por imprimir y que nunca se haya impreso: lo impreso no se toca
  * (para eso está Corregir, o anular la factura). Queda en la bitácora del
@@ -45,7 +47,7 @@ final class RegresarAPendiente
                 throw new ReglaNegocioException("El pedido {$pedido->numero} ya se había impreso: lo impreso no regresa a pendiente. Córrijalo.");
             }
 
-            // Lo que salió regresa a la bodega.
+            // La existencia que se descontó al validar se devuelve (en la bodega no se movió nada).
             $this->borrar->devolverExistencias([$pedido->id]);
 
             // Tal cual se validó: lo que sale es lo que pide.

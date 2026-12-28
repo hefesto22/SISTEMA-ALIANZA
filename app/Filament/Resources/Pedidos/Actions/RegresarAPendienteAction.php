@@ -197,6 +197,6 @@ final class RegresarAPendienteAction
 
     private static function explicacion(): string
     {
-        return 'Regresa tal cual se validó: lo que sale de cada producto pasa a ser lo pedido, con los mismos precios (y la promoción aparte, si la llevaba), y lo que salió vuelve a la bodega. Después se edita en Pendiente y se vuelve a validar. Lo impreso no se regresa.';
+        return 'Regresa tal cual se validó: lo que sale de cada producto pasa a ser lo pedido, con los mismos precios (y la promoción aparte, si la llevaba). La existencia que el sistema descontó al validar se devuelve (en la bodega no se mueve nada). Sigue en su manifiesto y con su fecha: se edita en Pendiente y se vuelve a validar. Lo impreso no se regresa.';
     }
 }
