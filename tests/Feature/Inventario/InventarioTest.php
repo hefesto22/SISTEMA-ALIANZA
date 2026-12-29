@@ -838,6 +838,124 @@ test('el total de la línea se queda al editar la compra, y con el total de la f
     expect([$sin->total_factura, $sin->cuadraConFactura(), $sin->textoDelCuadre()])->toBe([null, null, null]);
 });
 
+test('si la factura trae los precios sin ISV, el sistema se lo suma a los gravados y con eso cuadra', function (): void {
+    $this->actingAs($this->encargado);
+    $exento = Producto::factory()->precio(50.0, 60.0)->create(['gravado' => false, 'proveedor_id' => $this->proveedor->id]);
+
+    // La factura: 5 CJ12 en L 4,800 y 10 UN exentas a L 50; abajo suma L 720 de ISV: L 6,020.
+    Livewire::test(CreateCompra::class)
+        ->fillForm([
+            'proveedor_id' => $this->proveedor->id,
+            'fecha'        => now()->toDateString(),
+            'lineas'       => [
+                ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 5, 'costo' => 960, 'total' => 4800],
+                ['producto_id' => $exento->id, 'presentacion_id' => presentacion($exento)->id, 'cantidad' => 10, 'costo' => 50],
+            ],
+            'sin_isv'       => true,
+            'total_factura' => 6020,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $compra = Compra::query()->sole();
+
+    expect([$compra->subtotal, $compra->isv, $compra->total, $compra->facturado])->toBe([5300.0, 720.0, 6020.0, 6020.0])
+        ->and($compra->cuadraConFactura())->toBeTrue()
+        ->and($compra->noLlego())->toBe(0.0);
+
+    // Al editarla sale como se copió de la factura.
+    [$lineas, , $sinIsv] = RegistrarCompra::delBorrador($compra);
+
+    expect($lineas[0])->toMatchArray(['costo' => 960.0, 'total' => 4800.0])
+        ->and($sinIsv)->toBeTrue();
+    Livewire::test(EditCompra::class, ['record' => $compra->getRouteKey()])->assertSet('data.sin_isv', true);
+    Livewire::test(ViewCompra::class, ['record' => $compra->getRouteKey()])->assertSee(lempiras(1104.0));
+
+    validarCompra($this->encargado);
+    $items = $compra->items()->orderBy('producto_id')->get()->keyBy('producto_id');
+
+    $gravada = $items->get($this->producto->id);
+    $exenta = $items->get($exento->id);
+
+    expect([$gravada?->costo_ingresado, $gravada?->subtotal, $gravada?->total])->toBe([1104.0, 4800.0, 5520.0])
+        ->and([$exenta?->costo_ingresado, $exenta?->isv, $exenta?->total])->toBe([50.0, 0.0, 500.0])
+        ->and(enBodega($this->caja, $this->bodega)->costo)->toBe(960.0);
+
+    // La próxima compra a ese proveedor ya sale marcada así; a los demás, no.
+    $ultima = fn (int $proveedor): mixed => Livewire::test(CreateCompra::class)->instance()->callSchemaComponentMethod('form.lineas', 'ultimaSinIsv', ['proveedor' => $proveedor]);
+
+    expect($ultima($this->proveedor->id))->toBeTrue()
+        ->and($ultima(Proveedor::factory()->create()->id))->toBeNull();
+
+    // L 1,391.30 sin ISV son L 1,600.00: el medio centavo sube.
+    $redondeo = app(RegistrarCompra::class)->guardar($this->bodega, $this->proveedor, [
+        ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 5, 'costo' => 0.0, 'total' => 1391.3],
+    ], $this->encargado, sinIsv: true);
+
+    expect([$redondeo->subtotal, $redondeo->isv, $redondeo->total])->toBe([1391.3, 208.7, 1600.0]);
+
+    // El aviso de un costo que cambia mucho compara ya con el ISV: 1,440 son 1,656 (justo 50 %).
+    $sinConfirmar = fn (float $costo): array => LineasCompra::sinConfirmar([['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 1, 'costo' => $costo]], $this->bodega->id, true);
+
+    expect($sinConfirmar(1440.0))->toBe([])
+        ->and($sinConfirmar(1441.0))->toBe([$this->producto->descripcion]);
+});
+
+test('lo que no llegó de la factura no entra a la bodega ni mueve el costo, y queda anotado para reclamarlo', function (): void {
+    $exento = Producto::factory()->precio(50.0, 60.0)->create(['gravado' => false, 'proveedor_id' => $this->proveedor->id]);
+    app(StockInfinitoEnBodega::class)->poner($this->bodega->id, [$exento->id], null, $this->admin);
+    $this->actingAs($this->encargado);
+
+    // La factura: 5 CJ12 en L 6,000 (llegaron 4) y 10 UN a L 50 (no llegó ninguna: tampoco pide cuánto había).
+    Livewire::test(CreateCompra::class)
+        ->fillForm([
+            'proveedor_id' => $this->proveedor->id,
+            'fecha'        => now()->toDateString(),
+            'lineas'       => [
+                ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 5, 'costo' => 1200, 'total' => 6000, 'llegaron' => 4],
+                ['producto_id' => $exento->id, 'presentacion_id' => presentacion($exento)->id, 'cantidad' => 10, 'costo' => 50, 'llegaron' => 0],
+            ],
+            'total_factura' => 6500,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $compra = Compra::query()->sole();
+
+    // Cuadra con lo facturado aunque no haya llegado todo.
+    expect([$compra->total, $compra->facturado, $compra->noLlego()])->toBe([4800.0, 6500.0, 1700.0])
+        ->and($compra->cuadraConFactura())->toBeTrue();
+
+    $noLlego = 'No llegó '.lempiras(1700.0);
+    Livewire::test(ListCompras::class)->assertSee($noLlego);
+    Livewire::test(ViewCompra::class, ['record' => $compra->getRouteKey()])
+        ->assertSee('1 CJ12 · '.$this->producto->descripcion.' · '.lempiras(1200.0))
+        ->assertSee('4 CJ12 (de 5 facturadas)')
+        ->mountAction('validar')
+        ->assertMountedActionModalSee($noLlego)
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    $item = $compra->items()->sole();
+    $compra = $compra->fresh() ?? $compra;
+
+    // Entran 4 a lo que costó cada una según lo facturado: L 1,200.
+    expect([$item->producto_id, $item->cantidad, $item->costo_ingresado, $item->total])->toBe([$this->producto->id, 4, 1200.0, 4800.0])
+        ->and(Existencia::de($this->bodega->id, $this->caja->id))->toBe(4)
+        ->and([$compra->total, $compra->noLlego()])->toBe([4800.0, 1700.0])
+        ->and(StockInfinitoEnBodega::de($this->bodega->id, [$exento->id]))->toBe([$exento->id])
+        ->and(enBodega(presentacion($exento), $this->bodega)->costo)->toBe(50.0);
+
+    // No pueden llegar más de las que trae la factura, ni registrarse una de la que no llegó nada.
+    $guardar = fn (int $llegaron): Compra => app(RegistrarCompra::class)->guardar($this->bodega, $this->proveedor, [
+        ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 5, 'costo' => 1200.0, 'llegaron' => $llegaron],
+    ], $this->encargado);
+
+    expect(fn () => $guardar(6))->toThrow(ReglaNegocioException::class, 'no pueden llegar más')
+        ->and(fn () => $guardar(0))->toThrow(ReglaNegocioException::class, 'No llegó ningún producto')
+        ->and($guardar(5)->noLlego())->toBe(0.0);
+});
+
 test('un costo que cambia más de 50 % no se registra hasta confirmar que está bien', function (): void {
     $this->actingAs($this->encargado);
 
@@ -879,7 +997,7 @@ test('en la vista de las líneas de la compra no hay comillas dobles dentro de x
     // Los comentarios de Blade no llegan a la página.
     $vista = (string) preg_replace('/\{\{--.*?--\}\}/s', '', (string) file_get_contents(resource_path('views/filament/compras/lineas-compra.blade.php')));
     $desde = (int) strpos($vista, 'x-data="{') + strlen('x-data="');
-    $hasta = (int) strpos($vista, '<div class="lc-buscador"', $desde);
+    $hasta = (int) strpos($vista, '<div class="lc-impuesto"', $desde);
 
     // Solo la que lo cierra.
     expect(substr_count(substr($vista, $desde, $hasta - $desde), '"'))->toBe(1);

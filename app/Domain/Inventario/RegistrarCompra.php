@@ -46,7 +46,12 @@ use Illuminate\Support\Facades\DB;
  *    trae el TOTAL de la factura (2026-12-29, pedido del cliente: es más
  *    fácil copiar los L 1,600 de las 5 cajas), ese manda: el costo de cada
  *    una es total ÷ cantidad (alDia()) y la línea suma ese total exacto, sin
- *    los centavos que se irían al redondear el costo.
+ *    los centavos que se irían al redondear el costo. Hay facturas que traen
+ *    los precios SIN el ISV y lo suman hasta abajo ($sinIsv, 2026-12-29):
+ *    ahí a lo gravado se le suma primero (lineasConIsv()). Y si algo de la
+ *    factura no llegó (llegaron), entra lo que llegó, a lo que costó cada
+ *    una según lo facturado; lo que no llegó queda anotado en la compra
+ *    (compras.facturado menos total) para reclamarlo.
  * 2. El costo es uno por unidad del producto (ActualizarPrecioProducto) y
  *    el nuevo sale según Configuración:
  *      - promedio: (las unidades que hay del producto en ESA bodega, en
@@ -83,7 +88,8 @@ use Illuminate\Support\Facades\DB;
  * el 2026-12-19 igual: pasa a ser de cada bodega donde se vende (en las
  * demás se sigue vendiendo sin límite) y en la de la compra se quita así.
  *
- * @phpstan-type LineaDeCompra array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total?: float|null, confirmado?: bool, precio_venta?: string|null}
+ * @phpstan-type LineaDeCompra array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total?: float|null, confirmado?: bool, precio_venta?: string|null, llegaron?: int|null}
+ * @phpstan-type LineaAlDia array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null, llegaron: int|null}
  */
 final class RegistrarCompra
 {
@@ -96,7 +102,7 @@ final class RegistrarCompra
     /**
      * Registra y valida de una vez.
      *
-     * @param list<LineaDeCompra> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado; total = el de la línea en la factura, si se escribió ese (manda sobre el costo)
+     * @param list<LineaDeCompra> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado; total = el de la línea en la factura, si se escribió ese (manda sobre el costo); cantidad = la de la factura y llegaron = las que de verdad llegaron, si fueron menos
      * @param array<int, array<int, int>> $habia [producto_id => [presentacion_id => lo que había antes de la compra]] de los que tienen stock infinito en la bodega
      */
     public function ejecutar(
@@ -119,9 +125,10 @@ final class RegistrarCompra
      * La registra por validar o, con $compra, la cambia (solo si todavía no
      * está validada). No toca la bodega.
      *
-     * @param list<LineaDeCompra> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado; total = el de la línea en la factura, si se escribió ese (manda sobre el costo)
+     * @param list<LineaDeCompra> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado; total = el de la línea en la factura, si se escribió ese (manda sobre el costo); cantidad = la de la factura y llegaron = las que de verdad llegaron, si fueron menos
      * @param array<int, array<int, int>> $habia [producto_id => [presentacion_id => lo que había antes de la compra]] de los que tienen stock infinito en la bodega
      * @param float|null $totalFactura el que viene impreso en la factura, para ver si cuadra (Compra::diferenciaConFactura); null si no se escribió
+     * @param bool $sinIsv si la factura trae los precios sin ISV (lo suma hasta abajo): a lo gravado se le suma
      *
      * @throws ReglaNegocioException
      */
@@ -136,21 +143,25 @@ final class RegistrarCompra
         array $habia = [],
         ?Compra $compra = null,
         ?float $totalFactura = null,
+        bool $sinIsv = false,
     ): Compra {
         $lineas = array_map(self::alDia(...), $lineas);
-        [$subtotal, $isv] = $this->revisar($bodega, $lineas, $habia);
+        $conIsv = self::lineasConIsv($lineas, $sinIsv);
+        [$subtotal, $isv] = $this->revisar($bodega, $conIsv, $habia);
+        $facturado = array_sum(array_map(self::facturadoDe(...), $conIsv));
 
-        return DB::transaction(function () use ($bodega, $proveedor, $lineas, $usuario, $facturaProveedor, $fecha, $notas, $habia, $compra, $totalFactura, $subtotal, $isv): Compra {
+        return DB::transaction(function () use ($bodega, $proveedor, $lineas, $usuario, $facturaProveedor, $fecha, $notas, $habia, $compra, $totalFactura, $sinIsv, $subtotal, $isv, $facturado): Compra {
             $datos = [
                 'bodega_id'         => $bodega->id,
                 'proveedor_id'      => $proveedor->id,
                 'factura_proveedor' => filled($facturaProveedor) ? trim((string) $facturaProveedor) : null,
                 'fecha'             => ($fecha ?? now())->toDateString(),
                 'notas'             => filled($notas) ? trim((string) $notas) : null,
-                'borrador'          => ['lineas' => $lineas, 'habia' => $habia],
+                'borrador'          => ['lineas' => $lineas, 'habia' => $habia, 'sin_isv' => $sinIsv],
                 'subtotal'          => round($subtotal, 2),
                 'isv'               => round($isv, 2),
                 'total'             => round($subtotal + $isv, 2),
+                'facturado'         => round($facturado, 2),
                 'total_factura'     => $totalFactura !== null && $totalFactura > 0 ? round($totalFactura, 2) : null,
             ];
 
@@ -193,10 +204,17 @@ final class RegistrarCompra
                 throw new ReglaNegocioException("La compra {$compra->numero} ya está validada.");
             }
 
-            [$lineas, $habia] = self::delBorrador($compra);
+            [$escritas, $habia, $sinIsv] = self::delBorrador($compra);
+
+            if ($escritas === []) {
+                throw new ReglaNegocioException("La compra {$compra->numero} no trae productos: edítela y agréguelos.");
+            }
+
+            // Con ISV y solo lo que llegó: lo demás no entra ni mueve nada.
+            $lineas = array_values(array_filter(self::lineasConIsv($escritas, $sinIsv), fn (array $linea): bool => self::entran($linea) > 0));
 
             if ($lineas === []) {
-                throw new ReglaNegocioException("La compra {$compra->numero} no trae productos: edítela y agréguelos.");
+                throw new ReglaNegocioException("De la compra {$compra->numero} no llegó ningún producto: edítela o anúlela.");
             }
 
             $bodega = Bodega::query()->findOrFail($compra->bodega_id);
@@ -236,7 +254,7 @@ final class RegistrarCompra
     /**
      * Lo que trae la compra por validar, como lo recibe validar().
      *
-     * @return array{0: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null}>, 1: array<int, array<int, int>>}
+     * @return array{0: list<LineaAlDia>, 1: array<int, array<int, int>>, 2: bool} las líneas como se escribieron, cuánto había de los de stock infinito y si los precios vienen sin ISV
      */
     public static function delBorrador(Compra $compra): array
     {
@@ -257,6 +275,7 @@ final class RegistrarCompra
                 'total'           => is_numeric($linea['total'] ?? null) ? (float) $linea['total'] : null,
                 'confirmado'      => ($linea['confirmado'] ?? false) === true,
                 'precio_venta'    => is_string($linea['precio_venta'] ?? null) ? $linea['precio_venta'] : null,
+                'llegaron'        => is_numeric($linea['llegaron'] ?? null) ? (int) $linea['llegaron'] : null,
             ];
         }
 
@@ -268,16 +287,17 @@ final class RegistrarCompra
             }
         }
 
-        return [$lineas, $habia];
+        return [$lineas, $habia, ($borrador['sin_isv'] ?? false) === true];
     }
 
     /**
      * La línea con su costo al día: si trae el total de la factura, cada una
-     * cuesta total ÷ cantidad; si no, el costo que se escribió.
+     * cuesta total ÷ cantidad (la facturada, aunque no hayan llegado todas);
+     * si no, el costo que se escribió. Si llegaron todas, llegaron es null.
      *
      * @param LineaDeCompra $linea
      *
-     * @return array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null}
+     * @return LineaAlDia
      */
     public static function alDia(array $linea): array
     {
@@ -291,16 +311,70 @@ final class RegistrarCompra
             'total'           => $total > 0 ? $total : null,
             'confirmado'      => $linea['confirmado'] ?? false,
             'precio_venta'    => $linea['precio_venta'] ?? null,
+            'llegaron'        => ($linea['llegaron'] ?? null) === $linea['cantidad'] ? null : $linea['llegaron'] ?? null,
         ];
     }
 
     /**
-     * Lo que suma la línea, con ISV si es gravado: el total de la factura si
-     * se escribió; si no, costo × cantidad.
+     * Las líneas con sus montos CON ISV, como los usa todo lo demás. Si la
+     * factura los trae sin él, se le suma a los productos gravados (los
+     * exentos quedan igual).
+     *
+     * @param list<LineaDeCompra> $lineas
+     *
+     * @return list<LineaAlDia>
+     */
+    public static function lineasConIsv(array $lineas, bool $sinIsv): array
+    {
+        $lineas = array_map(self::alDia(...), $lineas);
+
+        if (! $sinIsv || $lineas === []) {
+            return $lineas;
+        }
+
+        $gravados = array_flip(array_map(intval(...), Producto::query()->whereKey(array_values(array_unique(array_column($lineas, 'producto_id'))))->where('gravado', true)->pluck('id')->all()));
+        $factor = 1 + CalculadoraPrecio::tasaIsv();
+
+        // La millonésima es para que el medio centavo suba siempre (1,391.30 × 1.15 = 1,599.995 → 1,600.00), igual que en la pantalla.
+        return array_map(fn (array $linea): array => isset($gravados[$linea['producto_id']])
+            ? self::alDia([
+                ...$linea,
+                'costo' => round($linea['costo'] * $factor + 0.000000001, 4),
+                'total' => $linea['total'] === null ? null : round($linea['total'] * $factor + 0.000001, 2),
+            ])
+            : $linea, $lineas);
+    }
+
+    /**
+     * Cuántas entran a la bodega: las que llegaron, o todas las facturadas.
+     *
+     * @param LineaDeCompra $linea
+     */
+    public static function entran(array $linea): int
+    {
+        return $linea['llegaron'] ?? $linea['cantidad'];
+    }
+
+    /**
+     * Lo que suma lo que entra de la línea: todo lo facturado o, si no
+     * llegaron todas, las que llegaron a lo que costó cada una.
      *
      * @param LineaDeCompra $linea
      */
     public static function totalDe(array $linea): float
+    {
+        $entran = self::entran($linea);
+
+        return $entran === $linea['cantidad'] ? self::facturadoDe($linea) : round(round($linea['costo'], 4) * $entran, 2);
+    }
+
+    /**
+     * Lo que suma la línea en la factura: el total si se escribió; si no,
+     * costo × cantidad.
+     *
+     * @param LineaDeCompra $linea
+     */
+    public static function facturadoDe(array $linea): float
     {
         $total = round($linea['total'] ?? 0.0, 2);
 
@@ -311,10 +385,10 @@ final class RegistrarCompra
      * Lo que se revisa al registrarla (y otra vez al validarla, en linea()):
      * al menos un producto, cada uno en una presentación suya activa, con
      * cantidad y costo, y de los que tienen stock infinito en la bodega (o
-     * en todas) cuánto había de cada presentación. Devuelve el subtotal y el
-     * ISV como quedarán.
+     * en todas) cuánto había de cada presentación. Lo que no llegó no cuenta.
+     * Devuelve el subtotal y el ISV como quedarán.
      *
-     * @param list<LineaDeCompra> $lineas
+     * @param list<LineaAlDia> $lineas con sus montos con ISV (lineasConIsv())
      * @param array<int, array<int, int>> $habia
      *
      * @return array{0: float, 1: float}
@@ -353,15 +427,26 @@ final class RegistrarCompra
                 throw new ReglaNegocioException("El costo de {$producto->etiqueta()} debe ser mayor que cero.");
             }
 
+            if ($linea['llegaron'] !== null && ($linea['llegaron'] < 0 || $linea['llegaron'] > $linea['cantidad'])) {
+                throw new ReglaNegocioException("De {$producto->etiqueta()} no pueden llegar más de las que trae la factura ({$linea['cantidad']}).");
+            }
+
             $total = self::totalDe($linea);
             $sinIsv = $producto->gravado ? round($total / (1 + CalculadoraPrecio::tasaIsv()), 2) : $total;
             $subtotal += $sinIsv;
             $isv += round($total - $sinIsv, 2);
         }
 
+        // De lo que entra; al que no llegó no se le toca el stock infinito.
+        $entran = array_values(array_unique(array_column(array_filter($lineas, fn (array $linea): bool => self::entran($linea) > 0), 'producto_id')));
+
+        if ($entran === []) {
+            throw new ReglaNegocioException('No llegó ningún producto de la compra: no hay nada que registrar.');
+        }
+
         $conStock = array_values(array_unique([
-            ...StockInfinitoEnBodega::de($bodega->id, $ids),
-            ...array_map(intval(...), $productos->where('stock_infinito', true)->keys()->all()),
+            ...StockInfinitoEnBodega::de($bodega->id, $entran),
+            ...array_map(intval(...), $productos->only($entran)->where('stock_infinito', true)->modelKeys()),
         ]));
         sort($conStock);
 
@@ -513,7 +598,7 @@ final class RegistrarCompra
             throw new ReglaNegocioException("Escoja en qué presentación viene {$producto->etiqueta()}.");
         }
 
-        $cantidad = $linea['cantidad'];
+        $cantidad = self::entran($linea);
         $costoIngresado = round($linea['costo'], 4);
 
         if ($cantidad < 1) {

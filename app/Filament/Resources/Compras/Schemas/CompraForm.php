@@ -35,8 +35,11 @@ use Filament\Support\Icons\Heroicon;
  * confirmarlo.
  * "Registrar compra" va en la barra del total.
  *
- * El total impreso en la factura (total_factura, opcional) se escribe
- * abajo de los productos y dice si cuadra con lo que suman.
+ * Si la factura trae los precios sin ISV se dice arriba de los productos
+ * (sin_isv) y el sistema se lo suma; si algo no llegó, se escribe igual y se
+ * pone cuántas llegaron (2026-12-29). El total impreso en la factura
+ * (total_factura, opcional) se escribe abajo: dice si cuadra y, si no,
+ * si es porque los precios vienen sin ISV.
  *
  * Compacta: los datos de la factura en un renglón en la computadora y las
  * secciones con menos relleno, para que una compra de muchos productos no
@@ -100,7 +103,7 @@ final class CompraForm
                             ->required(),
                     ]),
                 Section::make('Productos')
-                    ->description('Busque el producto y tóquelo. Escriba el total de la línea o el costo de cada una, como viene en la factura (con ISV si es gravado): el otro sale solo.')
+                    ->description('Busque el producto y tóquelo. Escriba el total de la línea o el costo de cada una, como viene en la factura: el otro sale solo.')
                     ->icon(Heroicon::OutlinedArchiveBox)
                     ->compact()
                     ->extraAttributes(['class' => 'pv'])
@@ -113,6 +116,9 @@ final class CompraForm
                             ->default([]),
                         // El total impreso en la factura, para ver si cuadra (lo llena LineasCompra).
                         Hidden::make('total_factura'),
+                        // Si la factura trae los precios sin ISV y lo suma hasta abajo (lo llena LineasCompra).
+                        Hidden::make('sin_isv')
+                            ->default(false),
                     ]),
                 Section::make('Notas')
                     ->icon(Heroicon::OutlinedChatBubbleBottomCenterText)
@@ -121,7 +127,7 @@ final class CompraForm
                     ->schema([
                         Textarea::make('notas')
                             ->hiddenLabel()
-                            ->placeholder('Ej. Faltó una caja, el proveedor la manda el lunes…')
+                            ->placeholder('Ej. La caja que faltó la mandan el lunes…')
                             ->rows(2)
                             ->autosize()
                             ->maxLength(1000),
@@ -136,7 +142,7 @@ final class CompraForm
      *
      * @param array<string, mixed> $data
      *
-     * @return list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null}>
+     * @return list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null, llegaron: int|null}>
      */
     public static function lineas(array $data): array
     {
@@ -155,10 +161,21 @@ final class CompraForm
                 'total'           => is_numeric($fila['total'] ?? null) ? (float) $fila['total'] : null,
                 'confirmado'      => (bool) ($fila['confirmado'] ?? false),
                 'precio_venta'    => PrecioEnCompra::tryFrom(is_string($fila['precio_venta'] ?? null) ? $fila['precio_venta'] : '')?->value,
+                'llegaron'        => is_numeric($fila['llegaron'] ?? null) ? (int) $fila['llegaron'] : null,
             ];
         }
 
         return $lineas;
+    }
+
+    /**
+     * Si la factura trae los precios sin ISV.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function sinIsv(array $data): bool
+    {
+        return (bool) ($data['sin_isv'] ?? false);
     }
 
     /**

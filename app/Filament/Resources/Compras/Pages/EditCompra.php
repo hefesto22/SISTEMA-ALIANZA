@@ -42,7 +42,7 @@ class EditCompra extends EditRecord
             return $data;
         }
 
-        [$lineas, $habia] = RegistrarCompra::delBorrador($compra);
+        [$lineas, $habia, $sinIsv] = RegistrarCompra::delBorrador($compra);
         $conteos = [];
 
         foreach ($habia as $producto => $presentaciones) {
@@ -56,6 +56,7 @@ class EditCompra extends EditRecord
             'fecha'   => $compra->fecha->toDateString(),
             'lineas'  => $lineas,
             'conteos' => $conteos,
+            'sin_isv' => $sinIsv,
         ];
     }
 
@@ -91,6 +92,7 @@ class EditCompra extends EditRecord
                 CompraForm::conteos($data),
                 $record,
                 CompraForm::totalFactura($data),
+                CompraForm::sinIsv($data),
             );
         } catch (ReglaNegocioException $e) {
             Notification::make()->title($e->getMessage())->danger()->send();

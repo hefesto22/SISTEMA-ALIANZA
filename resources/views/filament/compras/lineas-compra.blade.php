@@ -19,6 +19,17 @@
     factura: "5 CJ24 · L 320.00 cada caja con ISV · L 278.26 sin ISV · L
     13.33 cada unidad". Lo escrito con comas ("1,600.00") se lee bien.
 
+    Arriba del buscador se dice cómo vienen los precios de la factura: «Ya
+    traen el ISV» o «Vienen sin ISV» (sinIsv, campo hermano «sin_isv»;
+    2026-12-29, pedido del cliente: hay facturas que lo suman hasta abajo).
+    Se copian como vienen y a los gravados se les suma (costoReal(),
+    facturada(), como RegistrarCompra::lineasConIsv). De entrada, como vino
+    la última de ese proveedor (LineasCompra::ultimaSinIsv).
+
+    «No llegó completo»: la cantidad es la de la factura y se pone cuántas
+    llegaron (linea.llegaron; null = todas). Entran esas, a lo que costó
+    cada una según lo facturado, y abajo dice cuánto no llegó.
+
     «Cómo queda» (debajo de la última fila de cada producto): la caja y la
     unidad juntas, con el costo de hoy, el de esta compra, en cuánto queda y
     su precio con la utilidad que deja, con la misma cuenta que
@@ -37,8 +48,10 @@
 
     Abajo de la lista, el total impreso en la factura (campo hermano
     «total_factura», opcional): dice si cuadra con lo que suman los
-    productos o cuánto falta o sobra (Compra::textoDelCuadre). No detiene
-    el registro.
+    productos como los trae la factura, también lo que no llegó, o cuánto
+    falta o sobra (Compra::textoDelCuadre). Si no cuadra pero cuadraría con
+    el ISV sumado (o sin sumarlo), lo dice y ofrece cambiarlo. No detiene el
+    registro.
 
     En la computadora el buscador y la barra del total se quedan a la vista
     al bajar, y con el teclado: Enter en el buscador agrega y pasa a la
@@ -63,8 +76,9 @@
     lo mismo (desde el 2026-12-19): en esta se le quita y en las demás se
     sigue vendiendo sin límite.
 
-    Costo y total se escriben como vienen en la factura: los de un producto
-    gravado, con ISV (en el campo dice «con ISV»); los del exento, tal cual.
+    Costo y total se escriben como vienen en la factura: en los de un
+    producto gravado el campo dice «con ISV» o «sin ISV»; los del exento, tal
+    cual.
 --}}
 @php
     use App\Domain\Precios\CalculadoraPrecio;
@@ -82,6 +96,7 @@
         'proveedor' => $field->resolveRelativeStatePath('proveedor_id'),
         'conteos'   => $field->resolveRelativeStatePath('conteos'),
         'factura'   => $field->resolveRelativeStatePath('total_factura'),
+        'sinIsv'    => $field->resolveRelativeStatePath('sin_isv'),
         'avisa'     => LineasCompra::CAMBIO_QUE_AVISA,
         'confirma'  => LineasCompra::CAMBIO_QUE_SE_CONFIRMA,
         'cuadra'    => Compra::CUADRA_HASTA,
@@ -113,6 +128,11 @@
             .lc-nota { padding: 0.75rem 0.875rem; font-size: 0.8rem; color: var(--lc-tenue); }
             .lc-aviso-proveedor { padding: 0.6rem 0.75rem; border-radius: 0.5rem; font-size: 0.8rem; font-weight: 600; color: var(--warning-700); background: color-mix(in oklab, var(--warning-500) 12%, transparent); }
             .dark .lc-aviso-proveedor { color: var(--warning-300); }
+
+            /* ── ¿Los precios de la factura traen el ISV? ── */
+            .lc-impuesto { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; font-size: 0.8rem; }
+            .lc-impuesto-titulo { font-weight: 600; }
+            .lc-impuesto-nota { flex: 1 1 16rem; min-width: 0; font-size: 0.75rem; line-height: 1.4; color: var(--lc-tenue); }
 
             /* ── Lista ── */
             .lc-tabla { container: lc / inline-size; }
@@ -146,8 +166,20 @@
             .lc-pista { color: var(--danger-600); font-weight: 600; }
             .dark .lc-pista { color: var(--danger-400); }
 
+            /* No llegó completo: cuántas llegaron de las que trae la factura. */
+            .lc-llego { order: 6; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.25rem 0 0.1rem; padding: 0.55rem 0.8rem; border-radius: 0.65rem; border: 1px solid color-mix(in oklab, var(--warning-500) 45%, transparent); background: color-mix(in oklab, var(--warning-500) 9%, transparent); font-size: 0.8rem; line-height: 1.45; }
+            .lc-llego .lc-stepper { background: #fff; }
+            .dark .lc-llego .lc-stepper { background: rgb(255 255 255 / 0.04); }
+            .lc-llego-texto { flex: 1 1 14rem; min-width: 0; color: var(--gray-700); font-variant-numeric: tabular-nums; }
+            .dark .lc-llego-texto { color: var(--gray-200); }
+            .lc-llego b { font-weight: 700; color: var(--gray-950); }
+            .dark .lc-llego b { color: #fff; }
+            .lc-enlace { font-weight: 600; color: var(--primary-600); }
+            .dark .lc-enlace { color: var(--primary-400); }
+            .lc-enlace:hover { text-decoration: underline; }
+
             /* Costo muy distinto al de hoy: hay que confirmarlo. */
-            .lc-alto { order: 6; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0.25rem 0 0.1rem; padding: 0.6rem 0.8rem; border-radius: 0.65rem; border: 1px solid color-mix(in oklab, var(--danger-500) 45%, transparent); background: color-mix(in oklab, var(--danger-500) 9%, transparent); font-size: 0.8rem; line-height: 1.45; }
+            .lc-alto { order: 7; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0.25rem 0 0.1rem; padding: 0.6rem 0.8rem; border-radius: 0.65rem; border: 1px solid color-mix(in oklab, var(--danger-500) 45%, transparent); background: color-mix(in oklab, var(--danger-500) 9%, transparent); font-size: 0.8rem; line-height: 1.45; }
             .lc-alto.lc-listo { border-color: color-mix(in oklab, var(--success-500) 40%, transparent); background: color-mix(in oklab, var(--success-500) 7%, transparent); }
             .lc-alto.lc-buscado { outline: 2px solid var(--danger-500); }
             .lc-alto-texto { flex: 1 1 18rem; min-width: 0; color: var(--gray-700); font-variant-numeric: tabular-nums; }
@@ -159,7 +191,7 @@
             .lc-alto-bien { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 600; cursor: pointer; }
 
             /* Cómo queda: la caja y la unidad juntas. */
-            .lc-queda { order: 7; grid-column: 1 / -1; margin: 0.25rem 0 0.15rem; padding: 0.35rem 0.75rem 0.45rem; border-radius: 0.65rem; background: var(--gray-50); overflow-x: auto; }
+            .lc-queda { order: 8; grid-column: 1 / -1; margin: 0.25rem 0 0.15rem; padding: 0.35rem 0.75rem 0.45rem; border-radius: 0.65rem; background: var(--gray-50); overflow-x: auto; }
             .dark .lc-queda { background: rgb(255 255 255 / 0.03); }
             .lc-queda table { width: 100%; border-collapse: collapse; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
             .lc-queda th { padding: 0.15rem 0.6rem; font-size: 0.66rem; font-weight: 600; text-align: end; white-space: nowrap; color: var(--lc-tenue); }
@@ -186,13 +218,14 @@
             .dark .lc-venta-bajo { color: var(--danger-400); }
             .lc-queda-nota { display: none; margin-top: 0.2rem; font-size: 0.7rem; color: var(--lc-tenue); }
             .lc-queda-nota::first-letter { text-transform: uppercase; }
-            .lc-otra { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 0.25rem; font-weight: 600; color: var(--primary-600); }
+            .lc-acciones { margin-inline-start: auto; display: inline-flex; flex-wrap: wrap; gap: 0.1rem 1rem; }
+            .lc-otra { display: inline-flex; align-items: center; gap: 0.25rem; font-weight: 600; color: var(--primary-600); }
             .dark .lc-otra { color: var(--primary-400); }
             .lc-otra svg { width: 0.85rem; height: 0.85rem; }
             .lc-otra:hover { text-decoration: underline; }
 
             /* Stock infinito en esta bodega: cuánto había antes de la compra. */
-            .lc-infinito { order: 8; grid-column: 1 / -1; display: grid; gap: 0.6rem; margin: 0.3rem 0 0.2rem; padding: 0.7rem 0.85rem; border-radius: 0.75rem; border: 1px solid color-mix(in oklab, var(--primary-500) 35%, transparent); background: color-mix(in oklab, var(--primary-500) 7%, transparent); }
+            .lc-infinito { order: 9; grid-column: 1 / -1; display: grid; gap: 0.6rem; margin: 0.3rem 0 0.2rem; padding: 0.7rem 0.85rem; border-radius: 0.75rem; border: 1px solid color-mix(in oklab, var(--primary-500) 35%, transparent); background: color-mix(in oklab, var(--primary-500) 7%, transparent); }
             .lc-infinito-texto { display: flex; gap: 0.55rem; align-items: flex-start; font-size: 0.8rem; line-height: 1.45; color: var(--gray-700); }
             .dark .lc-infinito-texto { color: var(--gray-300); }
             .lc-infinito-texto b { font-weight: 600; color: var(--gray-950); }
@@ -267,12 +300,13 @@
                 .lc-costo .lc-isv { display: inline; }
                 .lc-quitar { grid-column: 6; grid-row: 1; order: 0; }
                 .lc-sub { grid-column: 1 / -1; grid-row: 2; }
-                .lc-alto { grid-column: 1 / -1; grid-row: 3; }
-                .lc-queda { grid-column: 1 / -1; grid-row: 4; }
+                .lc-llego { grid-column: 1 / -1; grid-row: 3; }
+                .lc-alto { grid-column: 1 / -1; grid-row: 4; }
+                .lc-queda { grid-column: 1 / -1; grid-row: 5; }
                 /* Las columnas en el mismo lugar en todos los productos. */
                 .lc-queda table { table-layout: fixed; }
                 .lc-queda th:first-child { width: 36%; white-space: normal; }
-                .lc-infinito { grid-column: 1 / -1; grid-row: 5; }
+                .lc-infinito { grid-column: 1 / -1; grid-row: 6; }
             }
 
             /* Angosto: el costo de hoy y el precio de hoy no caben. */
@@ -304,6 +338,9 @@
             .lc-mal { color: var(--danger-600); }
             .dark .lc-mal { color: var(--danger-400); }
 
+            .lc-cuadre-pista { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; padding-top: 0.7rem; border-top: 1px solid var(--lc-linea); font-size: 0.8rem; line-height: 1.45; }
+            .lc-cuadre-pista span { flex: 1 1 16rem; min-width: 0; }
+
             /* ── Barra del total ── */
             .lc-barra { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.25rem; border-radius: 0.75rem; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); outline: 1px solid rgb(3 7 18 / 0.05); }
             .dark .lc-barra { background: var(--gray-900); outline-color: rgb(255 255 255 / 0.1); }
@@ -314,6 +351,8 @@
             .lc-barra-detalle b { font-weight: 700; }
             .lc-barra-detalle.lc-bien { color: var(--success-600); }
             .lc-barra-detalle.lc-mal { color: var(--danger-600); }
+            .lc-barra-detalle.lc-aviso-costo { color: var(--warning-600); }
+            .dark .lc-barra-detalle.lc-aviso-costo { color: var(--warning-400); }
             .dark .lc-barra-detalle.lc-bien { color: var(--success-400); }
             .dark .lc-barra-detalle.lc-mal { color: var(--danger-400); }
             .lc-barra .fi-btn { flex-shrink: 0; }
@@ -351,6 +390,11 @@
             habia: $wire.$entangle(@js($config['conteos'])),
             {{-- El total impreso en la factura (opcional), para ver si cuadra. --}}
             factura: $wire.$entangle(@js($config['factura'])),
+            {{-- Si la factura trae los precios sin ISV y lo suma hasta abajo. --}}
+            sinIsv: $wire.$entangle(@js($config['sinIsv'])),
+            {{-- Lo escogieron a mano: ya no se cambia solo con el proveedor. --}}
+            isvEscogido: false,
+            isvDeLaUltima: false,
             productos: @js($config['productos']),
             proveedor: $wire.get(@js($config['proveedor'])),
             buscar: '',
@@ -424,6 +468,63 @@
 
                 const quitados = antes - this.lineas.length
                 this.avisoProveedor = quitados === 0 ? '' : (quitados === 1 ? 'Se quitó 1 producto: no lo vende' : 'Se quitaron ' + quitados + ' productos: no los vende') + ' este proveedor.'
+                this.isvDelProveedor(id)
+            },
+
+            {{-- ── ¿Los precios de la factura traen el ISV? ── --}}
+            {{-- Como vino la última de ese proveedor, si no lo escogieron ya a mano. --}}
+            async isvDelProveedor(id) {
+                this.isvDeLaUltima = false
+
+                if (! id || this.isvEscogido) {
+                    return
+                }
+
+                let ultima = null
+
+                try {
+                    ultima = await this.llamar('ultimaSinIsv', { proveedor: Number(id) })
+                } catch (e) {}
+
+                if (Number(this.proveedor) !== Number(id) || this.isvEscogido) {
+                    return
+                }
+
+                this.fijarSinIsv(ultima === true)
+                this.isvDeLaUltima = typeof ultima === 'boolean'
+            },
+
+            {{-- El costo de los gravados cambia: lo que se había confirmado se vuelve a ver. --}}
+            fijarSinIsv(valor) {
+                if (Boolean(this.sinIsv) === valor) {
+                    return
+                }
+
+                this.sinIsv = valor
+                this.lineas.filter((linea) => this.productos[linea.producto_id]?.gravado).forEach((linea) => { linea.confirmado = false })
+            },
+
+            escogerSinIsv(valor) {
+                this.isvEscogido = true
+                this.isvDeLaUltima = false
+                this.fijarSinIsv(valor)
+            },
+
+            notaDeIsv() {
+                const como = this.sinIsv
+                    ? 'Cópielos como vienen: el sistema les suma el ' + this.porciento(@js($config['tasa'])) + ' a los gravados.'
+                    : 'Si la factura suma el ISV hasta abajo, marque «Vienen sin ISV».'
+
+                return (this.isvDeLaUltima ? 'Como en la última compra a este proveedor. ' : '') + como
+            },
+
+            {{-- «con ISV», «sin ISV» o nada si es exento: lo que dice el campo. --}}
+            rotuloIsv(linea) {
+                return this.productos[linea.producto_id]?.gravado ? (this.sinIsv ? 'sin ISV' : 'con ISV') : ''
+            },
+
+            leFaltaIsv(linea, sinIsv) {
+                return Boolean(sinIsv) && Boolean(this.productos[linea.producto_id]?.gravado)
             },
 
             {{-- ── Buscador ── --}}
@@ -533,7 +634,7 @@
                 } else {
                     const ultima = this.lineas.findLastIndex((linea) => Number(linea.producto_id) === Number(p.id))
                     i = ultima >= 0 ? ultima + 1 : this.lineas.length
-                    this.lineas.splice(i, 0, { producto_id: Number(p.id), presentacion_id: Number(pr.id), cantidad: 1, costo: '', total: null, confirmado: false, precio_venta: this.decision(p.id) })
+                    this.lineas.splice(i, 0, { producto_id: Number(p.id), presentacion_id: Number(pr.id), cantidad: 1, costo: '', total: null, confirmado: false, precio_venta: this.decision(p.id), llegaron: null })
                 }
 
                 this.avisoProveedor = ''
@@ -598,7 +699,7 @@
                     return
                 }
 
-                this.lineas.splice(i + 1, 0, { producto_id: Number(linea.producto_id), presentacion_id: Number(pr.id), cantidad: 1, costo: '', total: null, confirmado: false, precio_venta: this.decision(linea.producto_id) })
+                this.lineas.splice(i + 1, 0, { producto_id: Number(linea.producto_id), presentacion_id: Number(pr.id), cantidad: 1, costo: '', total: null, confirmado: false, precio_venta: this.decision(linea.producto_id), llegaron: null })
                 this.resaltar(i + 1)
             },
 
@@ -628,7 +729,39 @@
             {{-- Con el total de la factura escrito, otra cantidad cambia el costo de cada una; si no, cambia el total. --}}
             fijarCantidad(linea, valor) {
                 linea.cantidad = Math.min(Math.max(this.n(valor), 1), @js($config['maximo']))
+
+                if (this.entran(linea) >= linea.cantidad) {
+                    linea.llegaron = null
+                }
+
                 this.repartirTotal(linea)
+            },
+
+            {{-- ── No llegó completo ── --}}
+            {{-- Cuántas entran a la bodega: las que llegaron o, si no se dijo, todas las de la factura. --}}
+            entran(linea) {
+                return linea.llegaron === null || linea.llegaron === undefined ? this.n(linea.cantidad) : this.n(linea.llegaron)
+            },
+
+            incompleta(linea) {
+                return this.entran(linea) < this.n(linea.cantidad)
+            },
+
+            fijarLlegaron(linea, valor) {
+                const llegaron = Math.max(this.n(valor), 0)
+                linea.llegaron = llegaron >= this.n(linea.cantidad) ? null : llegaron
+            },
+
+            {{-- Si entra algo del producto; del que no llegó nada no se pide cuánto había. --}}
+            entraAlgo(productoId) {
+                return this.lineas.some((linea) => Number(linea.producto_id) === Number(productoId) && this.entran(linea) > 0)
+            },
+
+            textoNoLlego(linea) {
+                const faltan = this.n(linea.cantidad) - this.entran(linea)
+                const vale = this.redondear(this.facturada(linea) - this.totalLinea(linea))
+
+                return (faltan === 1 ? 'Falta 1 ' : 'Faltan ' + faltan.toLocaleString('en-US') + ' ') + (this.presentacion(linea)?.sigla ?? '') + (vale > 0 ? ': ' + this.dinero(vale) + ' para reclamarle al proveedor' : '') + '.'
             },
 
             mover(linea, paso) {
@@ -688,13 +821,51 @@
                 return Number(costo).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
             },
 
-            {{-- El de la factura si se escribió; si no, costo × cantidad (RegistrarCompra::totalDe). --}}
-            totalLinea(linea) {
+            {{-- El total de la línea como está en la factura: el escrito o, si no, costo × cantidad. --}}
+            escrito(linea) {
                 return this.conTotal(linea) ? Number(linea.total) : this.redondear(this.n(linea.cantidad) * this.decimal(linea.costo))
+            },
+
+            {{-- Lo facturado de la línea, ya con ISV (RegistrarCompra::lineasConIsv y facturadoDe). --}}
+            facturada(linea, sinIsv = this.sinIsv) {
+                if (! this.leFaltaIsv(linea, sinIsv)) {
+                    return this.escrito(linea)
+                }
+
+                const factor = 1 + @js($config['tasa'])
+
+                return this.conTotal(linea)
+                    ? Math.round((Number(linea.total) * factor + 0.000001) * 100) / 100
+                    : this.redondear(this.n(linea.cantidad) * this.costoReal(linea, sinIsv))
+            },
+
+            {{-- Lo que cuesta cada una, ya con ISV: con lo que se compara y lo que entra a la bodega. --}}
+            costoReal(linea, sinIsv = this.sinIsv) {
+                if (! this.leFaltaIsv(linea, sinIsv)) {
+                    return this.decimal(linea.costo)
+                }
+
+                return this.conTotal(linea)
+                    ? this.r4(this.facturada(linea, sinIsv) / Math.max(1, this.n(linea.cantidad)))
+                    : this.r4(this.decimal(linea.costo) * (1 + @js($config['tasa'])) + 0.000000001)
+            },
+
+            {{-- Lo que suma lo que entra de la línea, con ISV (RegistrarCompra::totalDe). --}}
+            totalLinea(linea) {
+                return this.incompleta(linea) ? this.redondear(this.entran(linea) * this.costoReal(linea)) : this.facturada(linea)
             },
 
             total() {
                 return this.redondear(this.lineas.reduce((suma, linea) => suma + this.totalLinea(linea), 0))
+            },
+
+            {{-- Lo que suman los productos como los trae la factura, también lo que no llegó: esto se compara con el total impreso. --}}
+            facturado(sinIsv = this.sinIsv) {
+                return this.redondear(this.lineas.reduce((suma, linea) => suma + this.facturada(linea, sinIsv), 0))
+            },
+
+            noLlego() {
+                return this.redondear(this.facturado() - this.total())
             },
 
             {{-- El ISV que trae la factura: sale del total de lo gravado. --}}
@@ -714,9 +885,9 @@
                 return this.r4(gravado ? monto * (1 + @js($config['tasa'])) : monto)
             },
 
-            {{-- Las líneas de ese producto que ya tienen cantidad y costo. --}}
+            {{-- Las líneas de ese producto que entran y ya tienen costo. --}}
             conCosto(productoId) {
-                return this.lineas.filter((linea) => Number(linea.producto_id) === Number(productoId) && this.presentacion(linea) && this.n(linea.cantidad) >= 1 && this.decimal(linea.costo) > 0)
+                return this.lineas.filter((linea) => Number(linea.producto_id) === Number(productoId) && this.presentacion(linea) && this.entran(linea) >= 1 && this.decimal(linea.costo) > 0)
             },
 
             trae(pr) {
@@ -752,8 +923,8 @@
 
                 for (const linea of lineas) {
                     const trae = this.trae(this.presentacion(linea))
-                    const entran = this.n(linea.cantidad) * trae
-                    const deCompra = this.decimal(linea.costo) / (p.gravado ? 1 + @js($config['tasa']) : 1) / trae
+                    const entran = this.entran(linea) * trae
+                    const deCompra = this.costoReal(linea) / (p.gravado ? 1 + @js($config['tasa']) : 1) / trae
 
                     porUnidad = @js($config['metodo']) === 'ultimo' || unidades <= 0 || porUnidad <= 0
                         ? deCompra
@@ -841,7 +1012,7 @@
                 }
 
                 const lineas = this.conCosto(productoId)
-                const compradas = lineas.reduce((suma, linea) => suma + this.n(linea.cantidad) * this.trae(this.presentacion(linea)), 0)
+                const compradas = lineas.reduce((suma, linea) => suma + this.entran(linea) * this.trae(this.presentacion(linea)), 0)
                 const pagado = lineas.reduce((suma, linea) => suma + this.totalLinea(linea), 0)
 
                 return (p.presentaciones ?? []).map((pr) => {
@@ -857,7 +1028,7 @@
                         id: pr.id,
                         sigla: pr.sigla,
                         costoHoy: Number(pr.costoHoy) || 0,
-                        compra: this.redondear(suya ? this.decimal(suya.costo) : pagado / compradas * this.trae(pr)),
+                        compra: this.redondear(suya ? this.costoReal(suya) : pagado / compradas * this.trae(pr)),
                         costo,
                         precioHoy: Number(pr.precioHoy) || 0,
                         precio,
@@ -899,7 +1070,7 @@
             cuenta(linea) {
                 const p = this.productos[linea.producto_id]
                 const pr = this.presentacion(linea)
-                const costo = this.decimal(linea.costo)
+                const costo = this.costoReal(linea)
 
                 if (! p || ! pr || costo <= 0) {
                     return ''
@@ -942,13 +1113,13 @@
             {{-- Cuánto cambia el costo escrito contra el de hoy: 0.25 = 25 % más caro. --}}
             cambio(linea) {
                 const hoy = this.hoy(linea)
-                const costo = this.decimal(linea.costo)
+                const costo = this.costoReal(linea)
 
                 return hoy > 0 && costo > 0 ? (costo - hoy) / hoy : 0
             },
 
             pideConfirmar(linea) {
-                return Math.abs(this.cambio(linea)) > @js($config['confirma'])
+                return this.entran(linea) > 0 && Math.abs(this.cambio(linea)) > @js($config['confirma'])
             },
 
             porConfirmar() {
@@ -971,7 +1142,7 @@
                 const hoy = this.hoy(linea)
 
                 return ! this.conTotal(linea) && cuantas > 1 && this.cambio(linea) > @js($config['confirma'])
-                    && Math.abs(this.decimal(linea.costo) / cuantas - hoy) / hoy <= @js($config['confirma'])
+                    && Math.abs(this.costoReal(linea) / cuantas - hoy) / hoy <= @js($config['confirma'])
             },
 
             {{-- Registrar con un costo sin confirmar: no se manda y lleva al primero. --}}
@@ -999,18 +1170,25 @@
                     return null
                 }
 
-                const diferencia = this.redondear(this.total() - Number(this.factura))
+                const diferencia = this.redondear(this.facturado() - Number(this.factura))
 
                 if (Math.abs(diferencia) <= @js($config['cuadra'])) {
                     return { bien: true, texto: 'Cuadra con la factura' }
                 }
 
-                return { bien: false, texto: diferencia < 0 ? 'Faltan ' + this.dinero(-diferencia) : 'Sobran ' + this.dinero(diferencia) }
+                return { bien: false, falta: diferencia < 0, texto: diferencia < 0 ? 'Faltan ' + this.dinero(-diferencia) : 'Sobran ' + this.dinero(diferencia) }
+            },
+
+            {{-- No cuadra, pero al revés sí: lo que pasa es el ISV. --}}
+            esPorElIsv() {
+                const cuadre = this.cuadre()
+
+                return cuadre !== null && ! cuadre.bien && Math.abs(this.redondear(this.facturado(! this.sinIsv) - Number(this.factura))) <= @js($config['cuadra'])
             },
 
             {{-- ── Stock infinito en esta bodega: al registrar se le quita y se escribe cuánto había antes de la compra. ── --}}
             conInfinito(linea) {
-                return ['aqui', 'todas'].includes(this.productos[linea.producto_id]?.infinito)
+                return ['aqui', 'todas'].includes(this.productos[linea.producto_id]?.infinito) && this.entraAlgo(linea.producto_id)
             },
 
             ultimaDelProducto(i) {
@@ -1048,7 +1226,7 @@
                     const habia = this.habiaDe(productoId, pr.id)
                     const entra = this.lineas
                         .filter((linea) => Number(linea.producto_id) === Number(productoId) && Number(linea.presentacion_id) === Number(pr.id))
-                        .reduce((suma, linea) => suma + this.n(linea.cantidad), 0)
+                        .reduce((suma, linea) => suma + this.entran(linea), 0)
                     const queda = (habia === '' ? this.n(pr.existencia) : this.n(habia)) + entra
 
                     return queda === 0 ? '' : queda.toLocaleString('en-US') + ' ' + pr.sigla
@@ -1076,6 +1254,16 @@
             },
         }"
     >
+        {{-- ¿Los precios de la factura traen el ISV o lo suma hasta abajo? --}}
+        <div class="lc-impuesto" x-show="proveedor" x-cloak>
+            <span class="lc-impuesto-titulo">Los precios de la factura</span>
+            <div class="lc-segmento" role="radiogroup" aria-label="Si los precios de la factura traen el ISV">
+                <button type="button" role="radio" x-bind:class="{ 'lc-activo': ! sinIsv }" x-bind:aria-checked="! sinIsv" x-on:click="escogerSinIsv(false)">Ya traen el ISV</button>
+                <button type="button" role="radio" x-bind:class="{ 'lc-activo': sinIsv }" x-bind:aria-checked="Boolean(sinIsv)" x-on:click="escogerSinIsv(true)">Vienen sin ISV</button>
+            </div>
+            <span class="lc-impuesto-nota" x-text="notaDeIsv()"></span>
+        </div>
+
         {{-- Buscador --}}
         <div class="lc-buscador" x-on:click.outside="abierto = false">
             <div class="fi-input-wrp" x-bind:class="{ 'fi-disabled': ! proveedor }">
@@ -1182,7 +1370,7 @@
                         {{-- Costo de cada una y total de la línea: se escribe uno y el otro sale solo --}}
                         <div class="lc-monto">
                             <label class="lc-precio">
-                                <span class="lc-rotulo" x-text="'Costo c/u' + (productos[linea.producto_id]?.gravado ? ' (con ISV)' : '')"></span>
+                                <span class="lc-rotulo" x-text="'Costo c/u' + (rotuloIsv(linea) === '' ? '' : ' (' + rotuloIsv(linea) + ')')"></span>
                                 <span class="lc-costo" x-bind:class="{ 'lc-falta': linea.costo === '', 'lc-sale-solo': conTotal(linea) }" x-bind:title="conTotal(linea) ? 'Sale del total de la línea ÷ la cantidad' : ''">
                                     <span>{{ $config['simbolo'] }}</span>
                                     <input
@@ -1190,19 +1378,19 @@
                                         inputmode="decimal"
                                         enterkeyhint="done"
                                         placeholder="0.00"
-                                        x-bind:aria-label="'Costo de cada ' + (presentacion(linea)?.medida ?? 'una') + ' como viene en la factura' + (productos[linea.producto_id]?.gravado ? ', con ISV' : ', exento')"
+                                        x-bind:aria-label="'Costo de cada ' + (presentacion(linea)?.medida ?? 'una') + ' como viene en la factura' + ', ' + (rotuloIsv(linea) || 'exento')"
                                         x-bind:value="mostrarCosto(linea.costo)"
                                         x-on:focus="$event.target.select()"
                                         x-on:change="fijarCosto(linea, $event.target.value); $event.target.value = mostrarCosto(linea.costo)"
                                         x-on:keydown.enter.prevent="alCostoEnter($event)"
                                     >
-                                    {{-- Gravado: el de la factura va con ISV; exento, tal cual. --}}
-                                    <em class="lc-isv" x-show="productos[linea.producto_id]?.gravado" aria-hidden="true">con ISV</em>
+                                    {{-- Gravado: con ISV o sin él, como venga la factura; exento, tal cual. --}}
+                                    <em class="lc-isv" x-show="rotuloIsv(linea) !== ''" aria-hidden="true" x-text="rotuloIsv(linea)"></em>
                                 </span>
                             </label>
 
                             <label class="lc-del-total">
-                                <span class="lc-rotulo" x-text="'Total de la línea' + (productos[linea.producto_id]?.gravado ? ' (con ISV)' : '')"></span>
+                                <span class="lc-rotulo" x-text="'Total de la línea' + (rotuloIsv(linea) === '' ? '' : ' (' + rotuloIsv(linea) + ')')"></span>
                                 <span class="lc-costo" x-bind:class="{ 'lc-falta': linea.costo === '', 'lc-sale-solo': linea.costo !== '' && ! conTotal(linea) }" x-bind:title="linea.costo !== '' && ! conTotal(linea) ? 'Sale del costo de cada una × la cantidad' : ''">
                                     <span>{{ $config['simbolo'] }}</span>
                                     <input
@@ -1210,13 +1398,13 @@
                                         inputmode="decimal"
                                         enterkeyhint="done"
                                         placeholder="0.00"
-                                        x-bind:aria-label="'Total de la línea como viene en la factura' + (productos[linea.producto_id]?.gravado ? ', con ISV' : ', exento')"
-                                        x-bind:value="mostrarCosto(totalLinea(linea))"
+                                        x-bind:aria-label="'Total de la línea como viene en la factura' + ', ' + (rotuloIsv(linea) || 'exento')"
+                                        x-bind:value="mostrarCosto(escrito(linea))"
                                         x-on:focus="$event.target.select()"
-                                        x-on:change="fijarTotal(linea, $event.target.value); $event.target.value = mostrarCosto(totalLinea(linea))"
+                                        x-on:change="fijarTotal(linea, $event.target.value); $event.target.value = mostrarCosto(escrito(linea))"
                                         x-on:keydown.enter.prevent="alCostoEnter($event)"
                                     >
-                                    <em class="lc-isv" x-show="productos[linea.producto_id]?.gravado" aria-hidden="true">con ISV</em>
+                                    <em class="lc-isv" x-show="rotuloIsv(linea) !== ''" aria-hidden="true" x-text="rotuloIsv(linea)"></em>
                                 </span>
                             </label>
                         </div>
@@ -1228,16 +1416,42 @@
                             <span x-show="deHoy(linea) !== ''" x-text="deHoy(linea)"></span>
                             <span class="lc-pista" x-show="linea.costo === ''">Escriba el total de la línea o el costo de cada una</span>
                             <span class="lc-aviso-costo" x-show="avisoCosto(linea) !== ''" x-text="avisoCosto(linea)"></span>
-                            <button type="button" class="lc-otra" tabindex="-1" x-show="sinFila(linea).length > 0 && ultimaDelProducto(i)" x-on:click="otraPresentacion(i)">
-                                {{ svg('heroicon-m-plus') }}
-                                <span x-text="'Otra presentación (' + sinFila(linea).map((pr) => pr.sigla).join(', ') + ')'"></span>
-                            </button>
+                            <span class="lc-acciones">
+                                <button type="button" class="lc-enlace" tabindex="-1" x-show="! incompleta(linea)" x-on:click="fijarLlegaron(linea, n(linea.cantidad) - 1)" title="La factura lo trae pero no llegó, o llegaron menos">No llegó completo</button>
+                                <button type="button" class="lc-otra" tabindex="-1" x-show="sinFila(linea).length > 0 && ultimaDelProducto(i)" x-on:click="otraPresentacion(i)">
+                                    {{ svg('heroicon-m-plus') }}
+                                    <span x-text="'Otra presentación (' + sinFila(linea).map((pr) => pr.sigla).join(', ') + ')'"></span>
+                                </button>
+                            </span>
+                        </div>
+
+                        {{-- No llegó completo: entra lo que llegó, a lo que costó cada una según la factura --}}
+                        <div class="lc-llego" x-show="incompleta(linea)" x-cloak>
+                            <span>La factura trae <b x-text="n(linea.cantidad).toLocaleString('en-US') + ' ' + (presentacion(linea)?.sigla ?? '')"></b>. Llegaron</span>
+                            <div class="lc-stepper">
+                                <button type="button" class="lc-paso" tabindex="-1" x-on:click="fijarLlegaron(linea, entran(linea) - 1)" x-bind:disabled="entran(linea) <= 0" aria-label="Llegó una menos">{{ svg('heroicon-m-minus') }}</button>
+                                <input
+                                    type="number"
+                                    inputmode="numeric"
+                                    min="0"
+                                    x-bind:max="n(linea.cantidad)"
+                                    x-bind:aria-label="'Cuántas llegaron de las ' + n(linea.cantidad) + ' de la factura'"
+                                    x-bind:value="entran(linea)"
+                                    x-on:focus="$event.target.select()"
+                                    x-on:change="fijarLlegaron(linea, $event.target.value); $event.target.value = entran(linea)"
+                                    x-on:keydown.enter.prevent="$event.target.blur()"
+                                >
+                                <button type="button" class="lc-paso" tabindex="-1" x-on:click="fijarLlegaron(linea, entran(linea) + 1)" aria-label="Llegó una más">{{ svg('heroicon-m-plus') }}</button>
+                            </div>
+                            <span class="lc-llego-texto"><b x-text="textoNoLlego(linea)"></b> <span x-text="entran(linea) === 0 ? 'No entra nada a la bodega ni cambia el costo.' : 'Entra solo lo que llegó y el costo de cada una no cambia.'"></span></span>
+                            <button type="button" class="lc-enlace" x-show="entran(linea) > 0" x-on:click="fijarLlegaron(linea, 0)">No llegó nada</button>
+                            <button type="button" class="lc-enlace" x-on:click="fijarLlegaron(linea, linea.cantidad)">Sí llegó completo</button>
                         </div>
 
                         {{-- Costo muy distinto al de hoy: no se registra hasta confirmarlo --}}
                         <div class="lc-alto" x-show="pideConfirmar(linea)" x-cloak x-bind:class="{ 'lc-listo': linea.confirmado, 'lc-buscado': faltaConfirmar && ! linea.confirmado }">
                             <span class="lc-alto-texto">
-                                Cada <span x-text="presentacion(linea)?.medida"></span> sale a <b x-text="dinero(decimal(linea.costo))"></b>: <b x-text="textoCambio(linea)"></b> (<span x-text="dinero(hoy(linea))"></span>). <span x-show="! linea.confirmado">Revise la cantidad y el total.</span>
+                                Cada <span x-text="presentacion(linea)?.medida"></span> sale a <b x-text="dinero(costoReal(linea))"></b>: <b x-text="textoCambio(linea)"></b> (<span x-text="dinero(hoy(linea))"></span>). <span x-show="! linea.confirmado">Revise la cantidad y el total.</span>
                             </span>
                             <button type="button" class="lc-alto-total" x-show="pareceTotal(linea)" x-on:click="fijarTotal(linea, linea.costo)" x-text="dinero(decimal(linea.costo)) + ' es el total de ' + (n(linea.cantidad) === 1 ? 'la línea' : 'las ' + n(linea.cantidad))"></button>
                             <label class="lc-alto-bien">
@@ -1330,7 +1544,7 @@
         <div class="lc-cuadre" x-show="lineas.length > 0" x-cloak>
             <div class="lc-cuadre-texto">
                 <label for="{{ $getId() }}-factura">Total impreso en la factura</label>
-                <span>Opcional: para revisar que no falte ni sobre nada antes de registrar.</span>
+                <span>Opcional. Escríbalo como viene, aunque algo no haya llegado: dice si falta un producto o si los precios venían sin ISV.</span>
             </div>
 
             <span class="lc-cuadre-estado" x-show="cuadre() !== null" x-bind:class="cuadre()?.bien ? 'lc-bien' : 'lc-mal'">
@@ -1353,15 +1567,25 @@
                     x-on:keydown.enter.prevent="$event.target.blur()"
                 >
             </span>
+
+            {{-- Por qué no cuadra: el ISV o un producto que no se agregó --}}
+            <div class="lc-cuadre-pista" x-show="esPorElIsv()" x-cloak>
+                <span x-text="sinIsv ? 'Es el ISV: los precios de esta factura ya lo traen y el sistema se los está sumando otra vez.' : 'Es el ISV: los precios de esta factura vienen sin él y se suma hasta abajo.'"></span>
+                <button type="button" class="lc-alto-total" x-on:click="escogerSinIsv(! sinIsv)" x-text="sinIsv ? 'Ya traen el ISV' : 'Sumarles el ISV'"></button>
+            </div>
+            <div class="lc-cuadre-pista" x-show="cuadre()?.falta && ! esPorElIsv()" x-cloak>
+                <span>¿Algo de la factura no vino? Agréguelo igual y toque «No llegó completo»: no entra a la bodega y queda anotado para reclamarlo.</span>
+            </div>
         </div>
 
         {{-- Total y Registrar: en el teléfono queda fija abajo --}}
         <div class="lc-barra">
             <div class="lc-barra-total">
-                <span class="lc-barra-etiqueta">Total de la compra</span>
+                <span class="lc-barra-etiqueta" x-text="noLlego() > 0 ? 'Total de lo que llegó' : 'Total de la compra'">Total de la compra</span>
                 <span class="lc-barra-monto" x-text="dinero(total())">{{ lempiras(0) }}</span>
                 <span class="lc-barra-detalle lc-mal" x-show="porConfirmar() > 0" x-cloak><b x-text="porConfirmar() === 1 ? 'Confirme 1 costo' : 'Confirme ' + porConfirmar() + ' costos'"></b></span>
-                <span class="lc-barra-detalle" x-show="porConfirmar() === 0 && cuadre() !== null" x-cloak x-bind:class="cuadre()?.bien ? 'lc-bien' : 'lc-mal'"><b x-text="cuadre()?.bien ? 'Cuadra con la factura' : 'No cuadra con la factura: ' + (cuadre()?.texto ?? '').toLowerCase().replace('l.', 'L.')"></b></span>
+                <span class="lc-barra-detalle" x-show="porConfirmar() === 0 && cuadre() !== null" x-cloak x-bind:class="cuadre()?.bien ? 'lc-bien' : 'lc-mal'"><b x-text="cuadre()?.bien ? 'Cuadra con la factura' : 'No cuadra: ' + (cuadre()?.texto ?? '').toLowerCase().replace('l.', 'L.')"></b></span>
+                <span class="lc-barra-detalle lc-aviso-costo" x-show="noLlego() > 0" x-cloak x-text="'No llegó ' + dinero(noLlego())"></span>
                 <span class="lc-barra-detalle" x-text="textoCuantos() + (isv() > 0 ? ' · ISV ' + dinero(isv()) : '') + (cuantosInfinitos() > 0 ? ' · ' + cuantosInfinitos() + ' le quita el stock infinito' : '')"></span>
             </div>
 

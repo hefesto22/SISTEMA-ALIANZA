@@ -28,10 +28,11 @@ use Illuminate\Support\Carbon;
  * @property Carbon $fecha
  * @property float $subtotal
  * @property float $isv
- * @property float $total
+ * @property float $total lo que entra a la bodega (con ISV)
+ * @property float|null $facturado lo que suman los productos como los trae la factura, aunque algo no haya llegado (null en las de antes: igual al total)
  * @property float|null $total_factura el que viene impreso en la factura (opcional), para ver si cuadra
  * @property string|null $notas
- * @property array<string, mixed>|null $borrador lo que trae mientras está por validar: lineas y habia, como los recibe RegistrarCompra
+ * @property array<string, mixed>|null $borrador lo que trae mientras está por validar: lineas, habia y sin_isv, como los recibe RegistrarCompra
  * @property Carbon|null $validada_at
  * @property int|null $validada_por
  * @property Carbon|null $anulada_at
@@ -65,6 +66,7 @@ class Compra extends Model
         'subtotal',
         'isv',
         'total',
+        'facturado',
         'total_factura',
         'notas',
         'borrador',
@@ -81,6 +83,7 @@ class Compra extends Model
             'subtotal'      => 'float',
             'isv'           => 'float',
             'total'         => 'float',
+            'facturado'     => 'float',
             'total_factura' => 'float',
             'borrador'      => 'array',
             'validada_at'   => 'datetime',
@@ -167,12 +170,21 @@ class Compra extends Model
     }
 
     /**
-     * Lo que suman los productos menos lo que dice la factura: positivo si
-     * sobra, negativo si falta. Null si no se escribió el de la factura.
+     * Lo que suman los productos como los trae la factura (también lo que no
+     * llegó) menos el total impreso: positivo si sobra, negativo si falta.
+     * Null si no se escribió el impreso.
      */
     public function diferenciaConFactura(): ?float
     {
-        return $this->total_factura === null ? null : round($this->total - $this->total_factura, 2);
+        return $this->total_factura === null ? null : round(($this->facturado ?? $this->total) - $this->total_factura, 2);
+    }
+
+    /**
+     * Cuánto vale lo facturado que no llegó, para reclamarlo (0 si llegó todo).
+     */
+    public function noLlego(): float
+    {
+        return max(0.0, round(($this->facturado ?? $this->total) - $this->total, 2));
     }
 
     /**

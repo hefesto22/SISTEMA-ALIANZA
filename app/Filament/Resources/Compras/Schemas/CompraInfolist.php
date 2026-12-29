@@ -79,6 +79,14 @@ final class CompraInfolist
                                 default => null,
                             })
                             ->helperText(fn (Compra $record): ?string => $record->textoDelCuadre()),
+                        TextEntry::make('no_llego')
+                            ->label('No llegó, para reclamarlo al proveedor')
+                            ->state(fn (Compra $record): array => self::noLlego($record))
+                            ->visible(fn (Compra $record): bool => $record->noLlego() > 0)
+                            ->listWithLineBreaks()
+                            ->color('danger')
+                            ->helperText(fn (Compra $record): string => 'Facturado '.lempiras($record->facturado ?? $record->total).'; no llegó '.lempiras($record->noLlego()).'.')
+                            ->columnSpanFull(),
                         TextEntry::make('notas')
                             ->placeholder('—')
                             ->columnSpanFull(),
@@ -156,13 +164,15 @@ final class CompraInfolist
     /**
      * Lo que trae la compra por validar, para verlo: producto, cuánto entra,
      * costo de la factura, total, qué pasa con el precio de venta y, de los
-     * de stock infinito, cuánto había.
+     * de stock infinito, cuánto había. Los montos con ISV, aunque la factura
+     * los traiga sin él.
      *
      * @return list<array<string, string>>
      */
     private static function porValidar(Compra $compra): array
     {
-        [$lineas, $habia] = RegistrarCompra::delBorrador($compra);
+        [$escritas, $habia, $sinIsv] = RegistrarCompra::delBorrador($compra);
+        $lineas = RegistrarCompra::lineasConIsv($escritas, $sinIsv);
         $ids = array_column($lineas, 'presentacion_id');
 
         foreach ($habia as $deProducto) {
@@ -190,7 +200,7 @@ final class CompraInfolist
             $filas[] = [
                 'producto' => $presentacion->producto->descripcion,
                 'codigo'   => $presentacion->producto->codigo,
-                'entra'    => $linea['cantidad'].' '.$presentacion->sigla(),
+                'entra'    => RegistrarCompra::entran($linea).' '.$presentacion->sigla().($linea['llegaron'] === null ? '' : " (de {$linea['cantidad']} facturadas)"),
                 'costo'    => lempiras($linea['costo']),
                 'total'    => lempiras(RegistrarCompra::totalDe($linea)),
                 'precio'   => self::precioDeVenta($presentacion, PrecioEnCompra::tryFrom($linea['precio_venta'] ?? '')),
@@ -199,6 +209,29 @@ final class CompraInfolist
         }
 
         return $filas;
+    }
+
+    /**
+     * Lo facturado que no llegó: «1 CJ24 · FAST CHICHAROS 230 GR · L. 320.00».
+     *
+     * @return list<string>
+     */
+    private static function noLlego(Compra $compra): array
+    {
+        [$escritas, , $sinIsv] = RegistrarCompra::delBorrador($compra);
+        $lineas = array_filter(RegistrarCompra::lineasConIsv($escritas, $sinIsv), fn (array $linea): bool => RegistrarCompra::entran($linea) < $linea['cantidad']);
+        $presentaciones = Presentacion::query()->with(['producto', 'unidadMedida'])->whereKey(array_column($lineas, 'presentacion_id'))->get()->keyBy('id');
+        $textos = [];
+
+        foreach ($lineas as $linea) {
+            $presentacion = $presentaciones->get($linea['presentacion_id']);
+
+            if ($presentacion instanceof Presentacion) {
+                $textos[] = ($linea['cantidad'] - RegistrarCompra::entran($linea)).' '.$presentacion->sigla().' · '.$presentacion->producto->descripcion.' · '.lempiras(RegistrarCompra::facturadoDe($linea) - RegistrarCompra::totalDe($linea));
+            }
+        }
+
+        return $textos;
     }
 
     /**

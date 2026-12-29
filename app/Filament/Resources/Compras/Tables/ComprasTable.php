@@ -39,7 +39,7 @@ final class ComprasTable
                     ->visible(fn (): bool => Acceso::veTodo()),
                 TextColumn::make('total')
                     ->formatStateUsing(fn (float $state): string => lempiras($state))
-                    ->description(fn (Compra $record): ?string => ! $record->estaAnulada() && $record->cuadraConFactura() === false ? $record->textoDelCuadre() : null)
+                    ->description(fn (Compra $record): ?string => self::avisos($record))
                     ->alignEnd()
                     ->weight('bold')
                     ->sortable(),
@@ -72,5 +72,23 @@ final class ComprasTable
                 ViewAction::make(),
                 CompraResource::accionAnular(),
             ]);
+    }
+
+    /**
+     * Debajo del total: si no cuadra con la factura y lo facturado que no
+     * llegó. Null si no hay nada que decir o está anulada.
+     */
+    private static function avisos(Compra $compra): ?string
+    {
+        if ($compra->estaAnulada()) {
+            return null;
+        }
+
+        $avisos = array_filter([
+            $compra->cuadraConFactura() === false ? $compra->textoDelCuadre() : null,
+            $compra->noLlego() > 0 ? 'No llegó '.lempiras($compra->noLlego()) : null,
+        ]);
+
+        return $avisos === [] ? null : implode(' · ', $avisos);
     }
 }

@@ -9,6 +9,7 @@ use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\PrecioEnCompra;
 use App\Filament\Support\Acceso;
+use App\Models\Compra;
 use App\Models\Configuracion;
 use App\Models\Existencia;
 use App\Models\Presentacion;
@@ -46,16 +47,25 @@ use Livewire\Attributes\Renderless;
  * (PrecioEnCompra; 2026-12-29); sin escoger, el fijo se queda y el que va
  * con % sale del costo.
  *
+ * Arriba del buscador se dice si los precios de la factura ya traen el ISV o
+ * vienen sin él (campo hermano «sin_isv», 2026-12-29: hay facturas que lo
+ * suman hasta abajo); de entrada, como vino la última de ese proveedor
+ * (ultimaSinIsv()). Si algo no llegó, la cantidad es la de la factura y
+ * «No llegó completo» pide cuántas llegaron: entran esas, a lo que costó
+ * cada una según lo facturado.
+ *
  * Si el costo cambia más de 25 % avisa y con más de 50 % (error de dedo)
  * hay que marcar «Sí, el costo está bien» para registrar (sinConfirmar()).
  * Abajo de la lista, el total impreso en la factura (campo hermano
- * «total_factura», opcional) y si cuadra; y la barra con el total y
+ * «total_factura», opcional) y si cuadra; si no cuadra pero cuadraría con el
+ * ISV sumado (o sin sumarlo), lo ofrece. Y la barra con el total y
  * "Registrar compra".
  *
- * Estado: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null}>,
+ * Estado: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null, llegaron: int|null}>,
  * igual que lo lee CompraForm::lineas() y lo recibe RegistrarCompra; total
  * solo si se escribió el de la línea; precio_venta solo si se escogió (el
- * mismo en todas las líneas del producto).
+ * mismo en todas las líneas del producto); llegaron solo si no llegaron
+ * todas.
  *
  * Si un producto tiene stock infinito en la bodega de la compra (o en todas),
  * debajo de su última fila pide cuánto había de cada presentación antes de la compra
@@ -101,7 +111,7 @@ class LineasCompra extends Field
             }
         });
         $this->rule(fn (LineasCompra $component): Closure => function (string $attribute, mixed $value, Closure $fail) use ($component): void {
-            $sinConfirmar = self::sinConfirmar($value, $component->bodegaDeLaCompra());
+            $sinConfirmar = self::sinConfirmar($value, $component->bodegaDeLaCompra(), (bool) $component->makeGetUtility()('sin_isv'));
 
             if ($sinConfirmar !== []) {
                 $fail('El costo de '.implode(', ', $sinConfirmar).' cambió más de '.(int) round(self::CAMBIO_QUE_SE_CONFIRMA * 100).' %. Revise la cantidad y el total; si está bien, marque «Sí, el costo está bien».');
@@ -125,6 +135,7 @@ class LineasCompra extends Field
         $rules["{$statePath}.*.total"] = ['nullable', 'numeric', 'min:0.01'];
         $rules["{$statePath}.*.confirmado"] = ['nullable', 'boolean'];
         $rules["{$statePath}.*.precio_venta"] = ['nullable', Rule::enum(PrecioEnCompra::class)];
+        $rules["{$statePath}.*.llegaron"] = ['nullable', 'integer', 'min:0', 'max:'.self::MAXIMO_CANTIDAD];
     }
 
     /**
@@ -174,6 +185,27 @@ class LineasCompra extends Field
         return array_values($todos
             ->map(fn (Producto $producto): array => [...self::datosDe($producto, $existencias), 'deOtro' => isset($otros[$producto->id])])
             ->all());
+    }
+
+    /**
+     * Si la última compra de ese proveedor (que no se anuló) traía los
+     * precios sin ISV: las facturas de un proveedor vienen siempre igual.
+     * Null si no hay o es de antes de que se guardara.
+     */
+    #[ExposedLivewireMethod]
+    #[Renderless]
+    public function ultimaSinIsv(int $proveedor): ?bool
+    {
+        $this->getLivewire()->skipRender();
+
+        $borrador = Compra::query()
+            ->where('proveedor_id', $proveedor)
+            ->whereNull('anulada_at')
+            ->whereNotNull('borrador')
+            ->latest('id')
+            ->first()?->borrador;
+
+        return is_array($borrador) && is_bool($borrador['sin_isv'] ?? null) ? $borrador['sin_isv'] : null;
     }
 
     /**
@@ -254,11 +286,12 @@ class LineasCompra extends Field
     /**
      * Nombres de los productos con un costo que cambia más de 50 % contra el
      * de hoy en esa bodega y que no se confirmó («Sí, el costo está bien»).
-     * El que todavía no tiene costo no tiene contra qué compararse.
+     * El que todavía no tiene costo no tiene contra qué compararse y el que
+     * no llegó no mueve el costo. Con $sinIsv, lo escrito viene sin él.
      *
      * @return list<string>
      */
-    public static function sinConfirmar(mixed $lineas, ?int $bodegaId): array
+    public static function sinConfirmar(mixed $lineas, ?int $bodegaId, bool $sinIsv = false): array
     {
         $revisar = [];
 
@@ -267,18 +300,17 @@ class LineasCompra extends Field
                 continue;
             }
 
-            $alDia = RegistrarCompra::alDia([
+            $revisar[] = [
                 'producto_id'     => (int) $linea['producto_id'],
                 'presentacion_id' => (int) $linea['presentacion_id'],
                 'cantidad'        => is_numeric($linea['cantidad'] ?? null) ? (int) $linea['cantidad'] : 0,
                 'costo'           => is_numeric($linea['costo'] ?? null) ? (float) $linea['costo'] : 0.0,
                 'total'           => is_numeric($linea['total'] ?? null) ? (float) $linea['total'] : null,
-            ]);
-
-            if ($alDia['costo'] > 0) {
-                $revisar[] = $alDia;
-            }
+                'llegaron'        => is_numeric($linea['llegaron'] ?? null) ? (int) $linea['llegaron'] : null,
+            ];
         }
+
+        $revisar = array_filter(RegistrarCompra::lineasConIsv($revisar, $sinIsv), fn (array $linea): bool => $linea['costo'] > 0 && RegistrarCompra::entran($linea) > 0);
 
         if ($revisar === []) {
             return [];

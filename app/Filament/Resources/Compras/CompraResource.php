@@ -103,7 +103,7 @@ class CompraResource extends Resource
             ->visible(fn (Compra $record): bool => Acceso::usuario()?->can('update', $record) ?? false)
             ->requiresConfirmation()
             ->modalHeading(fn (Compra $record): string => "Validar la compra {$record->numero}")
-            ->modalDescription(fn (Compra $record): string => ($record->cuadraConFactura() === false ? "OJO, no cuadra: {$record->textoDelCuadre()}. Revísela antes de validar. " : '')."Entra a {$record->bodega->nombre}: sube la existencia, se actualizan los costos, y los precios de venta se dejan o se ajustan como se escogió en cada producto; a los de stock infinito se les quita con lo que había. Después ya no se puede editar.")
+            ->modalDescription(fn (Compra $record): string => ($record->cuadraConFactura() === false ? "OJO, no cuadra: {$record->textoDelCuadre()}. Revísela antes de validar. " : '').($record->noLlego() > 0 ? 'No llegó '.lempiras($record->noLlego()).' de lo facturado: eso no entra. ' : '')."Entra a {$record->bodega->nombre}: sube la existencia, se actualizan los costos, y los precios de venta se dejan o se ajustan como se escogió en cada producto; a los de stock infinito se les quita con lo que había. Después ya no se puede editar.")
             ->modalSubmitActionLabel('Sí, validar')
             ->action(function (Compra $record): void {
                 $usuario = Acceso::usuario() ?? abort(403);

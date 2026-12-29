@@ -62,6 +62,7 @@ class CreateCompra extends CreateRecord
                 is_string($data['notas'] ?? null) ? $data['notas'] : null,
                 CompraForm::conteos($data),
                 totalFactura: CompraForm::totalFactura($data),
+                sinIsv: CompraForm::sinIsv($data),
             );
         } catch (ReglaNegocioException $e) {
             Notification::make()->title($e->getMessage())->danger()->send();
