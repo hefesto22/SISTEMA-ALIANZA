@@ -377,6 +377,8 @@
                 .dark .lc-buscador { background: var(--gray-900); box-shadow: 0 0 0 0.5rem var(--gray-900); }
                 .lc-barra { position: sticky; bottom: 0.75rem; z-index: 11; padding: 0.75rem 1rem 0.75rem 1.25rem; outline-color: rgb(3 7 18 / 0.1); box-shadow: 0 6px 20px rgb(0 0 0 / 0.1); }
                 .dark .lc-barra { outline-color: rgb(255 255 255 / 0.12); box-shadow: 0 6px 20px rgb(0 0 0 / 0.4); }
+                /* Al pasar de campo con el teclado, que no quede debajo del buscador ni de la barra. */
+                .lc-linea input, .lc-cuadre input { scroll-margin-block: 9rem 8.5rem; }
             }
         </style>
     @endonce
@@ -613,8 +615,11 @@
                 return window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches
             },
 
+            {{-- La raíz se busca antes: al tocar un resultado, su botón ya no está cuando toca enfocar y desde él no se encuentra. --}}
             enfocar(i, campo) {
-                this.$nextTick(() => this.$root.querySelectorAll('.lc-linea')[i]?.querySelector(campo)?.focus())
+                const raiz = this.$root
+
+                this.$nextTick(() => raiz.querySelectorAll('.lc-linea')[i]?.querySelector(campo)?.focus())
             },
 
             {{-- Tocar un producto: entra en su presentación más grande con el costo vacío (se escribe el de la factura), debajo de las otras filas de ese producto. Si ya estaba en esa presentación, le suma 1. --}}
