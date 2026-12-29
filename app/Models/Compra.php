@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property float $subtotal
  * @property float $isv
  * @property float $total
+ * @property float|null $total_factura el que viene impreso en la factura (opcional), para ver si cuadra
  * @property string|null $notas
  * @property array<string, mixed>|null $borrador lo que trae mientras está por validar: lineas y habia, como los recibe RegistrarCompra
  * @property Carbon|null $validada_at
@@ -49,6 +50,9 @@ class Compra extends Model
 {
     use GuardaEnMayusculas;
 
+    /** Lo que puede bailar por redondeo y todavía cuadra (en lempiras). */
+    public const CUADRA_HASTA = 1.0;
+
     protected $table = 'compras';
 
     /** @var list<string> */
@@ -61,6 +65,7 @@ class Compra extends Model
         'subtotal',
         'isv',
         'total',
+        'total_factura',
         'notas',
         'borrador',
         'user_id',
@@ -72,13 +77,14 @@ class Compra extends Model
     protected function casts(): array
     {
         return [
-            'fecha'       => 'date',
-            'subtotal'    => 'float',
-            'isv'         => 'float',
-            'total'       => 'float',
-            'borrador'    => 'array',
-            'validada_at' => 'datetime',
-            'anulada_at'  => 'datetime',
+            'fecha'         => 'date',
+            'subtotal'      => 'float',
+            'isv'           => 'float',
+            'total'         => 'float',
+            'total_factura' => 'float',
+            'borrador'      => 'array',
+            'validada_at'   => 'datetime',
+            'anulada_at'    => 'datetime',
         ];
     }
 
@@ -158,6 +164,41 @@ class Compra extends Model
     public function colorDelEstado(): string
     {
         return $this->estaAnulada() ? 'danger' : ($this->estaValidada() ? 'success' : 'warning');
+    }
+
+    /**
+     * Lo que suman los productos menos lo que dice la factura: positivo si
+     * sobra, negativo si falta. Null si no se escribió el de la factura.
+     */
+    public function diferenciaConFactura(): ?float
+    {
+        return $this->total_factura === null ? null : round($this->total - $this->total_factura, 2);
+    }
+
+    /**
+     * Null si no se escribió el total de la factura.
+     */
+    public function cuadraConFactura(): ?bool
+    {
+        $diferencia = $this->diferenciaConFactura();
+
+        return $diferencia === null ? null : abs($diferencia) <= self::CUADRA_HASTA;
+    }
+
+    /**
+     * «Cuadra con la factura», «Faltan L. 120.00 para llegar a la factura» o
+     * «Sobran L. 120.00: pasa de la factura».
+     */
+    public function textoDelCuadre(): ?string
+    {
+        $diferencia = $this->diferenciaConFactura();
+
+        return match (true) {
+            $diferencia === null      => null,
+            $this->cuadraConFactura() => 'Cuadra con la factura',
+            $diferencia < 0           => 'Faltan '.lempiras(abs($diferencia)).' para llegar a la factura',
+            default                   => 'Sobran '.lempiras($diferencia).': pasa de la factura',
+        };
     }
 
     /**

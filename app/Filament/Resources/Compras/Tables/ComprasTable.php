@@ -39,6 +39,7 @@ final class ComprasTable
                     ->visible(fn (): bool => Acceso::veTodo()),
                 TextColumn::make('total')
                     ->formatStateUsing(fn (float $state): string => lempiras($state))
+                    ->description(fn (Compra $record): ?string => ! $record->estaAnulada() && $record->cuadraConFactura() === false ? $record->textoDelCuadre() : null)
                     ->alignEnd()
                     ->weight('bold')
                     ->sortable(),

@@ -41,7 +41,11 @@ use Illuminate\Support\Facades\DB;
  * producto puede venir en varias en la misma compra. Por cada línea:
  *
  * 1. El costo de la factura (de la presentación completa, con ISV si el
- *    producto es gravado) se pasa a sin ISV, como se guarda.
+ *    producto es gravado) se pasa a sin ISV, como se guarda. Si la línea
+ *    trae el TOTAL de la factura (2026-12-29, pedido del cliente: es más
+ *    fácil copiar los L 1,600 de las 5 cajas), ese manda: el costo de cada
+ *    una es total ÷ cantidad (alDia()) y la línea suma ese total exacto, sin
+ *    los centavos que se irían al redondear el costo.
  * 2. El costo es uno por unidad del producto (ActualizarPrecioProducto) y
  *    el nuevo sale según Configuración:
  *      - promedio: (las unidades que hay del producto en ESA bodega, en
@@ -76,6 +80,8 @@ use Illuminate\Support\Facades\DB;
  * lo que hay contado. El de todas las bodegas (Productos y precios), desde
  * el 2026-12-19 igual: pasa a ser de cada bodega donde se vende (en las
  * demás se sigue vendiendo sin límite) y en la de la compra se quita así.
+ *
+ * @phpstan-type LineaDeCompra array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total?: float|null, confirmado?: bool}
  */
 final class RegistrarCompra
 {
@@ -88,7 +94,7 @@ final class RegistrarCompra
     /**
      * Registra y valida de una vez.
      *
-     * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado
+     * @param list<LineaDeCompra> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado; total = el de la línea en la factura, si se escribió ese (manda sobre el costo)
      * @param array<int, array<int, int>> $habia [producto_id => [presentacion_id => lo que había antes de la compra]] de los que tienen stock infinito en la bodega
      */
     public function ejecutar(
@@ -111,8 +117,9 @@ final class RegistrarCompra
      * La registra por validar o, con $compra, la cambia (solo si todavía no
      * está validada). No toca la bodega.
      *
-     * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado
+     * @param list<LineaDeCompra> $lineas costo = lo que dice la factura por la presentación completa, con ISV si es gravado; total = el de la línea en la factura, si se escribió ese (manda sobre el costo)
      * @param array<int, array<int, int>> $habia [producto_id => [presentacion_id => lo que había antes de la compra]] de los que tienen stock infinito en la bodega
+     * @param float|null $totalFactura el que viene impreso en la factura, para ver si cuadra (Compra::diferenciaConFactura); null si no se escribió
      *
      * @throws ReglaNegocioException
      */
@@ -126,10 +133,12 @@ final class RegistrarCompra
         ?string $notas = null,
         array $habia = [],
         ?Compra $compra = null,
+        ?float $totalFactura = null,
     ): Compra {
+        $lineas = array_map(self::alDia(...), $lineas);
         [$subtotal, $isv] = $this->revisar($bodega, $lineas, $habia);
 
-        return DB::transaction(function () use ($bodega, $proveedor, $lineas, $usuario, $facturaProveedor, $fecha, $notas, $habia, $compra, $subtotal, $isv): Compra {
+        return DB::transaction(function () use ($bodega, $proveedor, $lineas, $usuario, $facturaProveedor, $fecha, $notas, $habia, $compra, $totalFactura, $subtotal, $isv): Compra {
             $datos = [
                 'bodega_id'         => $bodega->id,
                 'proveedor_id'      => $proveedor->id,
@@ -140,6 +149,7 @@ final class RegistrarCompra
                 'subtotal'          => round($subtotal, 2),
                 'isv'               => round($isv, 2),
                 'total'             => round($subtotal + $isv, 2),
+                'total_factura'     => $totalFactura !== null && $totalFactura > 0 ? round($totalFactura, 2) : null,
             ];
 
             if ($compra === null) {
@@ -221,7 +231,7 @@ final class RegistrarCompra
     /**
      * Lo que trae la compra por validar, como lo recibe validar().
      *
-     * @return array{0: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}>, 1: array<int, array<int, int>>}
+     * @return array{0: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool}>, 1: array<int, array<int, int>>}
      */
     public static function delBorrador(Compra $compra): array
     {
@@ -239,6 +249,8 @@ final class RegistrarCompra
                 'presentacion_id' => is_numeric($linea['presentacion_id'] ?? null) ? (int) $linea['presentacion_id'] : 0,
                 'cantidad'        => is_numeric($linea['cantidad'] ?? null) ? (int) $linea['cantidad'] : 0,
                 'costo'           => is_numeric($linea['costo'] ?? null) ? (float) $linea['costo'] : 0.0,
+                'total'           => is_numeric($linea['total'] ?? null) ? (float) $linea['total'] : null,
+                'confirmado'      => ($linea['confirmado'] ?? false) === true,
             ];
         }
 
@@ -254,13 +266,48 @@ final class RegistrarCompra
     }
 
     /**
+     * La línea con su costo al día: si trae el total de la factura, cada una
+     * cuesta total ÷ cantidad; si no, el costo que se escribió.
+     *
+     * @param LineaDeCompra $linea
+     *
+     * @return array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool}
+     */
+    public static function alDia(array $linea): array
+    {
+        $total = round($linea['total'] ?? 0.0, 2);
+
+        return [
+            'producto_id'     => $linea['producto_id'],
+            'presentacion_id' => $linea['presentacion_id'],
+            'cantidad'        => $linea['cantidad'],
+            'costo'           => $total > 0 && $linea['cantidad'] > 0 ? round($total / $linea['cantidad'], 4) : $linea['costo'],
+            'total'           => $total > 0 ? $total : null,
+            'confirmado'      => $linea['confirmado'] ?? false,
+        ];
+    }
+
+    /**
+     * Lo que suma la línea, con ISV si es gravado: el total de la factura si
+     * se escribió; si no, costo × cantidad.
+     *
+     * @param LineaDeCompra $linea
+     */
+    public static function totalDe(array $linea): float
+    {
+        $total = round($linea['total'] ?? 0.0, 2);
+
+        return $total > 0 ? $total : round(round($linea['costo'], 4) * $linea['cantidad'], 2);
+    }
+
+    /**
      * Lo que se revisa al registrarla (y otra vez al validarla, en linea()):
      * al menos un producto, cada uno en una presentación suya activa, con
      * cantidad y costo, y de los que tienen stock infinito en la bodega (o
      * en todas) cuánto había de cada presentación. Devuelve el subtotal y el
      * ISV como quedarán.
      *
-     * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas
+     * @param list<LineaDeCompra> $lineas
      * @param array<int, array<int, int>> $habia
      *
      * @return array{0: float, 1: float}
@@ -299,7 +346,7 @@ final class RegistrarCompra
                 throw new ReglaNegocioException("El costo de {$producto->etiqueta()} debe ser mayor que cero.");
             }
 
-            $total = round(round($linea['costo'], 4) * $linea['cantidad'], 2);
+            $total = self::totalDe($linea);
             $sinIsv = $producto->gravado ? round($total / (1 + CalculadoraPrecio::tasaIsv()), 2) : $total;
             $subtotal += $sinIsv;
             $isv += round($total - $sinIsv, 2);
@@ -335,7 +382,7 @@ final class RegistrarCompra
      * vende queda en lo que había antes de la compra (conteo interno). Si
      * falta alguna, no se registra.
      *
-     * @param list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}> $lineas
+     * @param list<LineaDeCompra> $lineas
      * @param array<int, array<int, int>> $habia
      *
      * @throws ReglaNegocioException
@@ -413,7 +460,7 @@ final class RegistrarCompra
     }
 
     /**
-     * @param array{producto_id: int, presentacion_id: int, cantidad: int, costo: float} $linea
+     * @param LineaDeCompra $linea
      */
     private function linea(Compra $compra, Bodega $bodega, Proveedor $proveedor, array $linea, MetodoCosto $metodo, User $usuario): CompraItem
     {
@@ -469,7 +516,7 @@ final class RegistrarCompra
         $this->mover->ejecutar($bodega->id, $presentacion, $cantidad, TipoMovimiento::Compra, $usuario, compraId: $compra->id, costo: $costoCompra, nota: "COMPRA {$compra->numero}");
 
         // El total de la línea es el de la factura; el ISV sale de ahí.
-        $total = round($costoIngresado * $cantidad, 2);
+        $total = self::totalDe($linea);
         $subtotal = $producto->gravado ? round($total / (1 + CalculadoraPrecio::tasaIsv()), 2) : $total;
 
         return CompraItem::query()->create([

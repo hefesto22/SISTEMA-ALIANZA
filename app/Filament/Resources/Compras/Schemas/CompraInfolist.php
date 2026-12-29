@@ -67,6 +67,16 @@ final class CompraInfolist
                         TextEntry::make('total')
                             ->formatStateUsing(fn (float $state): string => lempiras($state))
                             ->weight('bold'),
+                        TextEntry::make('total_factura')
+                            ->label('Total impreso en la factura')
+                            ->placeholder('No se escribió')
+                            ->formatStateUsing(fn (float $state): string => lempiras($state))
+                            ->color(fn (Compra $record): ?string => match ($record->cuadraConFactura()) {
+                                true    => 'success',
+                                false   => 'danger',
+                                default => null,
+                            })
+                            ->helperText(fn (Compra $record): ?string => $record->textoDelCuadre()),
                         TextEntry::make('notas')
                             ->placeholder('—')
                             ->columnSpanFull(),
@@ -84,7 +94,7 @@ final class CompraInfolist
                                 TableColumn::make('Producto'),
                                 TableColumn::make('Código'),
                                 TableColumn::make('Entra'),
-                                TableColumn::make('Costo factura'),
+                                TableColumn::make('Costo c/u'),
                                 TableColumn::make('Total'),
                                 TableColumn::make('Había (stock infinito)'),
                             ])
@@ -109,7 +119,7 @@ final class CompraInfolist
                             ->table([
                                 TableColumn::make('Producto'),
                                 TableColumn::make('Entró'),
-                                TableColumn::make('Costo factura'),
+                                TableColumn::make('Costo c/u'),
                                 TableColumn::make('Total'),
                                 TableColumn::make('Costo unidad'),
                                 TableColumn::make('Precio de venta'),
@@ -176,7 +186,7 @@ final class CompraInfolist
                 'codigo'   => $presentacion->producto->codigo,
                 'entra'    => $linea['cantidad'].' '.$presentacion->sigla(),
                 'costo'    => lempiras($linea['costo']),
-                'total'    => lempiras(round($linea['costo'] * $linea['cantidad'], 2)),
+                'total'    => lempiras(RegistrarCompra::totalDe($linea)),
                 'habia'    => $habiaTexto === [] ? '—' : implode(' + ', $habiaTexto),
             ];
         }

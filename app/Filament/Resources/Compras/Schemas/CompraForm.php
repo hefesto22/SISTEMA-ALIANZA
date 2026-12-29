@@ -25,11 +25,15 @@ use Filament\Support\Icons\Heroicon;
  * Registrar una compra como viene en la factura del proveedor. Arriba el
  * proveedor y la factura; abajo los productos como lista tipo carrito
  * (LineasCompra): solo salen los de ese proveedor, se toca uno y entra en
- * su presentación más grande (CJ de 12, CJ de 8, UN…), cuántas y el costo
- * de cada una CON ISV (si el producto es gravado), que se escribe como
- * viene en la factura; abajo dice a cuánto está y a cuánto quedará el
- * costo y el precio de venta. Si el costo se aleja mucho del de hoy, avisa
- * antes de guardar. "Registrar compra" va en la barra del total.
+ * su presentación más grande (CJ de 12, CJ de 8, UN…), cuántas y, como
+ * viene en la factura CON ISV (si el producto es gravado), el total de la
+ * línea o el costo de cada una: se escribe el que sea más fácil y el otro
+ * sale solo (2026-12-29). Abajo dice cómo quedan el costo y el precio de la
+ * caja y de la unidad. Si el costo cambia más de 50 % pide confirmarlo.
+ * "Registrar compra" va en la barra del total.
+ *
+ * El total impreso en la factura (total_factura, opcional) se escribe
+ * abajo de los productos y dice si cuadra con lo que suman.
  *
  * Compacta: los datos de la factura en un renglón en la computadora y las
  * secciones con menos relleno, para que una compra de muchos productos no
@@ -93,7 +97,7 @@ final class CompraForm
                             ->required(),
                     ]),
                 Section::make('Productos')
-                    ->description('Busque el producto y tóquelo. Costo como viene en la factura (con ISV si es gravado).')
+                    ->description('Busque el producto y tóquelo. Escriba el total de la línea o el costo de cada una, como viene en la factura (con ISV si es gravado): el otro sale solo.')
                     ->icon(Heroicon::OutlinedArchiveBox)
                     ->compact()
                     ->extraAttributes(['class' => 'pv'])
@@ -104,6 +108,8 @@ final class CompraForm
                         // Lo que había antes de la compra de los que tienen stock infinito (lo llena LineasCompra).
                         Hidden::make('conteos')
                             ->default([]),
+                        // El total impreso en la factura, para ver si cuadra (lo llena LineasCompra).
+                        Hidden::make('total_factura'),
                     ]),
                 Section::make('Notas')
                     ->icon(Heroicon::OutlinedChatBubbleBottomCenterText)
@@ -121,11 +127,12 @@ final class CompraForm
     }
 
     /**
-     * Las líneas del formulario como las recibe RegistrarCompra.
+     * Las líneas del formulario como las recibe RegistrarCompra: con el
+     * total de la línea si se escribió ese (el costo sale de él).
      *
      * @param array<string, mixed> $data
      *
-     * @return list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}>
+     * @return list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool}>
      */
     public static function lineas(array $data): array
     {
@@ -141,10 +148,24 @@ final class CompraForm
                 'presentacion_id' => (int) self::numero($fila['presentacion_id'] ?? 0),
                 'cantidad'        => (int) self::numero($fila['cantidad'] ?? 0),
                 'costo'           => self::numero($fila['costo'] ?? 0),
+                'total'           => is_numeric($fila['total'] ?? null) ? (float) $fila['total'] : null,
+                'confirmado'      => (bool) ($fila['confirmado'] ?? false),
             ];
         }
 
         return $lineas;
+    }
+
+    /**
+     * El total impreso en la factura; null si no se escribió.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function totalFactura(array $data): ?float
+    {
+        $total = self::numero($data['total_factura'] ?? null);
+
+        return $total > 0 ? $total : null;
     }
 
     /**

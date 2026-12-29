@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Schemas\Components;
 
+use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Precios\PreciosDeBodega;
 use App\Filament\Support\Acceso;
@@ -24,20 +25,32 @@ use Livewire\Attributes\Renderless;
  * Productos de una compra como lista tipo carrito, como en la preventa:
  * arriba un buscador con los productos del proveedor escogido; se toca uno
  * y entra a la lista en su presentación más grande. Cada fila: en qué
- * presentación viene (CJ de 48, CJ de 32, UN…), cantidad con − y +, el
- * costo con ISV como viene en la factura (vacío: se escribe el de la
- * factura) y el total de la línea. Si de un producto vienen varias
+ * presentación viene (CJ de 48, CJ de 32, UN…), cantidad con − y +, y dos
+ * campos enlazados, con ISV como viene en la factura: el costo de cada una
+ * y el total de la línea (2026-12-29, pedido del cliente: compran 5 cajas y
+ * es más fácil copiar los L 1,600 de las 5). Se escribe uno y el otro sale
+ * solo; si se escribió el total, ese manda: al cambiar la cantidad se queda
+ * y cambia el costo de cada una. Si de un producto vienen varias
  * presentaciones (10 CJ48, 10 CJ32 y 5 UN), "+ Otra presentación" agrega
- * otra fila del mismo producto. Abajo de cada una, cómo queda esa
- * presentación con la compra: "Costo CJ48: está a L X → quedará a L Y" y
- * lo mismo del precio de venta (el fijo se queda), con la misma cuenta que
- * RegistrarCompra: el costo es uno por unidad del producto, así que todas
- * sus líneas de la compra lo mueven (promedio o último, según
- * Configuración). Si el costo se aleja mucho del de hoy, avisa (error de
- * dedo). Abajo, la barra con el total y "Registrar compra".
+ * otra fila del mismo producto.
  *
- * Estado: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float}>,
- * igual que lo lee CompraForm::lineas() y lo recibe RegistrarCompra.
+ * Abajo, la cuenta para revisarla contra la factura ("5 CJ24 · L 320.00
+ * cada caja con ISV · L 278.26 sin ISV · L 13.33 cada unidad") y «Cómo
+ * queda»: la caja y la unidad juntas, con el costo de hoy, el de esta
+ * compra, en cuánto queda (promedio con lo que había o último, según
+ * Configuración) y su precio con su %, con la misma cuenta que
+ * RegistrarCompra: el costo es uno por unidad del producto, así que todas
+ * sus líneas de la compra lo mueven.
+ *
+ * Si el costo cambia más de 25 % avisa y con más de 50 % (error de dedo)
+ * hay que marcar «Sí, el costo está bien» para registrar (sinConfirmar()).
+ * Abajo de la lista, el total impreso en la factura (campo hermano
+ * «total_factura», opcional) y si cuadra; y la barra con el total y
+ * "Registrar compra".
+ *
+ * Estado: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool}>,
+ * igual que lo lee CompraForm::lineas() y lo recibe RegistrarCompra; total
+ * solo si se escribió el de la línea.
  *
  * Si un producto tiene stock infinito en la bodega de la compra (o en todas),
  * debajo de su última fila pide cuánto había de cada presentación antes de la compra
@@ -52,6 +65,12 @@ class LineasCompra extends Field
     public const MAXIMO_LINEAS = 300;
 
     public const MAXIMO_CANTIDAD = 99999;
+
+    /** Desde aquí avisa que el costo cambió mucho contra el de hoy (0.25 = 25 %). */
+    public const CAMBIO_QUE_AVISA = 0.25;
+
+    /** Si cambia más que esto hay que confirmar que está bien (0.5 = 50 %). */
+    public const CAMBIO_QUE_SE_CONFIRMA = 0.5;
 
     /** @var view-string */
     protected string $view = 'filament.compras.lineas-compra';
@@ -76,6 +95,13 @@ class LineasCompra extends Field
                 $fail('Falta el costo de '.implode(', ', $sinCosto).'.');
             }
         });
+        $this->rule(fn (LineasCompra $component): Closure => function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            $sinConfirmar = self::sinConfirmar($value, $component->bodegaDeLaCompra());
+
+            if ($sinConfirmar !== []) {
+                $fail('El costo de '.implode(', ', $sinConfirmar).' cambió más de '.(int) round(self::CAMBIO_QUE_SE_CONFIRMA * 100).' %. Revise la cantidad y el total; si está bien, marque «Sí, el costo está bien».');
+            }
+        });
     }
 
     /**
@@ -91,6 +117,8 @@ class LineasCompra extends Field
         $rules["{$statePath}.*.presentacion_id"] = ['required', 'integer', Rule::exists('presentaciones', 'id')];
         $rules["{$statePath}.*.cantidad"] = ['required', 'integer', 'min:1', 'max:'.self::MAXIMO_CANTIDAD];
         $rules["{$statePath}.*.costo"] = ['required', 'numeric', 'min:0.01'];
+        $rules["{$statePath}.*.total"] = ['nullable', 'numeric', 'min:0.01'];
+        $rules["{$statePath}.*.confirmado"] = ['nullable', 'boolean'];
     }
 
     /**
@@ -218,6 +246,64 @@ class LineasCompra extends Field
     }
 
     /**
+     * Nombres de los productos con un costo que cambia más de 50 % contra el
+     * de hoy en esa bodega y que no se confirmó («Sí, el costo está bien»).
+     * El que todavía no tiene costo no tiene contra qué compararse.
+     *
+     * @return list<string>
+     */
+    public static function sinConfirmar(mixed $lineas, ?int $bodegaId): array
+    {
+        $revisar = [];
+
+        foreach (is_array($lineas) ? $lineas : [] as $linea) {
+            if (! is_array($linea) || ! is_numeric($linea['producto_id'] ?? null) || ! is_numeric($linea['presentacion_id'] ?? null) || (bool) ($linea['confirmado'] ?? false)) {
+                continue;
+            }
+
+            $alDia = RegistrarCompra::alDia([
+                'producto_id'     => (int) $linea['producto_id'],
+                'presentacion_id' => (int) $linea['presentacion_id'],
+                'cantidad'        => is_numeric($linea['cantidad'] ?? null) ? (int) $linea['cantidad'] : 0,
+                'costo'           => is_numeric($linea['costo'] ?? null) ? (float) $linea['costo'] : 0.0,
+                'total'           => is_numeric($linea['total'] ?? null) ? (float) $linea['total'] : null,
+            ]);
+
+            if ($alDia['costo'] > 0) {
+                $revisar[] = $alDia;
+            }
+        }
+
+        if ($revisar === []) {
+            return [];
+        }
+
+        $productos = Producto::query()
+            ->whereKey(array_values(array_unique(array_column($revisar, 'producto_id'))))
+            ->with(['categoria', 'presentaciones.unidadMedida'])
+            ->get();
+        PreciosDeBodega::aProductos($productos, $bodegaId);
+        $nombres = [];
+
+        foreach ($revisar as $linea) {
+            $producto = $productos->firstWhere('id', $linea['producto_id']);
+            $presentacion = $producto?->presentaciones->firstWhere('id', $linea['presentacion_id']);
+
+            if (! $producto instanceof Producto || ! $presentacion instanceof Presentacion || $presentacion->costo <= 0) {
+                continue;
+            }
+
+            $hoy = CalculadoraPrecio::aPantalla($presentacion->costo, $producto->gravado);
+
+            if ($hoy > 0 && abs($linea['costo'] - $hoy) / $hoy > self::CAMBIO_QUE_SE_CONFIRMA) {
+                $nombres[] = $producto->descripcion;
+            }
+        }
+
+        return array_values(array_unique($nombres));
+    }
+
+    /**
      * Lo que el teléfono necesita de un producto: nombre, si es gravado, sus
      * presentaciones que se compran (la más grande primero) con su costo y
      * precio de hoy CON ISV (si es gravado), y lo necesario para sacar cómo
@@ -278,10 +364,12 @@ class LineasCompra extends Field
     private static function presentacionDe(Presentacion $presentacion, Producto $producto, int $existencia): array
     {
         return [
-            'id'         => $presentacion->id,
-            'sigla'      => $presentacion->sigla(),
-            'nombre'     => $presentacion->nombre(),
-            'plural'     => $presentacion->palabra(2),
+            'id'     => $presentacion->id,
+            'sigla'  => $presentacion->sigla(),
+            'nombre' => $presentacion->nombre(),
+            'plural' => $presentacion->palabra(2),
+            // "cada caja", "cada unidad".
+            'medida'     => mb_strtolower($presentacion->unidadMedida->nombre),
             'contenido'  => $presentacion->contenido,
             'fijo'       => $presentacion->precio_fijo,
             'margen'     => $presentacion->margen ?? $producto->margenAplicado(),

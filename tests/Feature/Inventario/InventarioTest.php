@@ -762,6 +762,129 @@ test('la compra pide al menos un producto y el costo de cada uno', function (): 
         ->and(LineasCompra::sinCosto([['producto_id' => $this->producto->id, 'costo' => 1380]]))->toBe([]);
 });
 
+test('se escribe el total de la línea de la factura: el costo de cada una sale de él y la compra suma ese total exacto', function (): void {
+    // Como la factura: 5 cajas por L 1,600 con ISV = L 320 cada una (278.2609 sin ISV).
+    $compra = app(RegistrarCompra::class)->ejecutar($this->bodega, $this->proveedor, [
+        ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 5, 'costo' => 0.0, 'total' => 1600.0],
+    ], $this->admin);
+    $item = $compra->items()->sole();
+
+    // La caja y la unidad quedan juntas: 278.2609 y 278.2609 ÷ 12, cada una con su 20 %.
+    expect([$item->costo_ingresado, $item->total, $item->subtotal, $item->isv])->toBe([320.0, 1600.0, 1391.3, 208.7])
+        ->and([$compra->total, $compra->subtotal, $compra->isv])->toBe([1600.0, 1391.3, 208.7])
+        ->and([enBodega($this->caja, $this->bodega)->costo, enBodega($this->caja, $this->bodega)->precio])->toBe([278.2609, 347.8261])
+        ->and([enBodega($this->base, $this->bodega)->costo, enBodega($this->base, $this->bodega)->precio])->toBe([23.1884, 28.9855]);
+
+    // 3,000 unidades por L 1,000: 0.3333 cada una, pero la línea suma los 1,000 (no 999.90).
+    $sueltas = app(RegistrarCompra::class)->ejecutar($this->otra, $this->proveedor, [
+        ['producto_id' => $this->producto->id, 'presentacion_id' => $this->base->id, 'cantidad' => 3000, 'costo' => 0.0, 'total' => 1000.0],
+    ], $this->admin);
+
+    expect($sueltas->total)->toBe(1000.0)
+        ->and($sueltas->items()->sole()->costo_ingresado)->toBe(0.3333);
+});
+
+test('el total de la línea se queda al editar la compra, y con el total de la factura dice si cuadra', function (): void {
+    $this->actingAs($this->encargado);
+    $linea = ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 3, 'costo' => 1166.6667, 'total' => 3500.0, 'confirmado' => false];
+
+    Livewire::test(CreateCompra::class)
+        ->fillForm([
+            'proveedor_id'  => $this->proveedor->id,
+            'fecha'         => now()->toDateString(),
+            'lineas'        => [$linea],
+            'total_factura' => 3500.4,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $compra = Compra::query()->sole();
+
+    // Por centavos de redondeo todavía cuadra.
+    expect([$compra->total, $compra->total_factura])->toBe([3500.0, 3500.4])
+        ->and($compra->cuadraConFactura())->toBeTrue()
+        ->and($compra->textoDelCuadre())->toBe('Cuadra con la factura')
+        ->and(RegistrarCompra::delBorrador($compra)[0][0])->toMatchArray(['cantidad' => 3, 'costo' => 1166.6667, 'total' => 3500.0]);
+
+    // Eran 4 cajas por el mismo total: el costo de cada una sale otra vez (aunque el teléfono mande el viejo). Y la factura dice L 4,000.
+    Livewire::test(EditCompra::class, ['record' => $compra->getRouteKey()])
+        ->fillForm(['lineas' => [[...$linea, 'cantidad' => 4]], 'total_factura' => 4000])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    $compra = $compra->fresh() ?? $compra;
+    $faltan = 'Faltan '.lempiras(500.0).' para llegar a la factura';
+
+    expect(RegistrarCompra::delBorrador($compra)[0][0])->toMatchArray(['cantidad' => 4, 'costo' => 875.0, 'total' => 3500.0])
+        ->and($compra->total)->toBe(3500.0)
+        ->and($compra->cuadraConFactura())->toBeFalse()
+        ->and($compra->textoDelCuadre())->toBe($faltan);
+
+    // Lo dice en la lista, en la compra y al validarla; no la detiene.
+    Livewire::test(ListCompras::class)->assertSee($faltan);
+    Livewire::test(ViewCompra::class, ['record' => $compra->getRouteKey()])
+        ->assertSee($faltan)
+        ->mountAction('validar')
+        ->assertMountedActionModalSee('OJO, no cuadra')
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    expect($compra->fresh()?->estaValidada())->toBeTrue()
+        ->and($compra->items()->sole()->total)->toBe(3500.0);
+
+    // Sin el total de la factura no hay contra qué cuadrar.
+    $sin = app(RegistrarCompra::class)->guardar($this->bodega, $this->proveedor, [['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 1, 'costo' => 1380.0]], $this->encargado);
+
+    expect([$sin->total_factura, $sin->cuadraConFactura(), $sin->textoDelCuadre()])->toBe([null, null, null]);
+});
+
+test('un costo que cambia más de 50 % no se registra hasta confirmar que está bien', function (): void {
+    $this->actingAs($this->encargado);
+
+    // La CJ12 está a L 1,104 con ISV; en el costo escribieron el total de las 5 (L 5,520).
+    $registrar = fn (array $linea) => Livewire::test(CreateCompra::class)
+        ->fillForm([
+            'proveedor_id' => $this->proveedor->id,
+            'fecha'        => now()->toDateString(),
+            'lineas'       => [['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 5, ...$linea]],
+        ])
+        ->call('create');
+
+    $registrar(['costo' => 5520, 'total' => null, 'confirmado' => false])->assertHasFormErrors(['lineas']);
+
+    expect(Compra::query()->count())->toBe(0);
+
+    // Como total de la línea son L 1,104 cada una: entra.
+    $registrar(['costo' => 1104, 'total' => 5520, 'confirmado' => false])->assertHasNoFormErrors();
+    // Y si de verdad subió, se confirma.
+    $registrar(['costo' => 5520, 'total' => null, 'confirmado' => true])->assertHasNoFormErrors();
+
+    expect(Compra::query()->orderBy('id')->pluck('total')->all())->toBe([5520.0, 27600.0]);
+
+    $sinConfirmar = fn (float $costo): array => LineasCompra::sinConfirmar([['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 1, 'costo' => $costo]], $this->bodega->id);
+
+    // Justo 50 % todavía pasa; también hacia abajo.
+    expect($sinConfirmar(1656.0))->toBe([])
+        ->and($sinConfirmar(1657.0))->toBe([$this->producto->descripcion])
+        ->and($sinConfirmar(552.0))->toBe([])
+        ->and($sinConfirmar(551.0))->toBe([$this->producto->descripcion]);
+
+    // El que todavía no tiene costo no tiene contra qué compararse.
+    $this->caja->forceFill(['costo' => 0])->save();
+
+    expect($sinConfirmar(9999.0))->toBe([]);
+});
+
+test('en la vista de las líneas de la compra no hay comillas dobles dentro de x-data: cierran el atributo y la lista sale como texto', function (): void {
+    // Los comentarios de Blade no llegan a la página.
+    $vista = (string) preg_replace('/\{\{--.*?--\}\}/s', '', (string) file_get_contents(resource_path('views/filament/compras/lineas-compra.blade.php')));
+    $desde = (int) strpos($vista, 'x-data="{') + strlen('x-data="');
+    $hasta = (int) strpos($vista, '<div class="lc-buscador"', $desde);
+
+    // Solo la que lo cierra.
+    expect(substr_count(substr($vista, $desde, $hasta - $desde), '"'))->toBe(1);
+});
+
 test('cada bodega ve sus compras; el vendedor no entra a compras', function (): void {
     $deOtra = app(RegistrarCompra::class)->ejecutar($this->otra, $this->proveedor, [
         ['producto_id' => $this->producto->id, 'presentacion_id' => presentacion($this->producto, 12)->id, 'cantidad' => 1, 'costo' => 1380.0],

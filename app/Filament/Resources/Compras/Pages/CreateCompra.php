@@ -61,6 +61,7 @@ class CreateCompra extends CreateRecord
                 filled($data['fecha'] ?? null) ? Carbon::parse((string) $data['fecha']) : null,
                 is_string($data['notas'] ?? null) ? $data['notas'] : null,
                 CompraForm::conteos($data),
+                totalFactura: CompraForm::totalFactura($data),
             );
         } catch (ReglaNegocioException $e) {
             Notification::make()->title($e->getMessage())->danger()->send();
