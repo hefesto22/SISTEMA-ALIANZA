@@ -1,0 +1,18 @@
+{
+  "nota": "Los 10 productos de Unilever (proveedor 1) que mandó el cliente en una foto con código y descripción (29/12/2026) para ver si estaban en hosana y crear los que no: «con stock infinito, precio y costo 0, ya que ellas los corregirán». Se venden solo en Ocotepeque («en las otras no se vende aún»). En hosana solo estaba el 68667244 HELLMANNS SANDWICH SPREAD (del catálogo de Unilever, con su precio): va en la lista, y como ya está no se toca. Los otros nueve no estaban ni por código ni por nombre, tampoco inactivos. Con la categoría GENERAL y el tipo de sus hermanos, gravados, y la caja de la descripción (12X… trae 12, 8X6X90G trae 8 y 16X6X90G trae 16, como DOVE JAB ORIGINAL 8X6X90G y 16X3X90G). Ojo: el código 675757783 viene de 9 dígitos y los de Unilever son de 8; va como lo mandaron, y si está mal escrito se corrige en Productos y precios.",
+  "bodega": "OCO",
+  "historial": "Productos de Unilever para Ocotepeque (29/12/2026)",
+  "stock_infinito": true,
+  "productos": [
+    {"codigo": "64403747", "descripcion": "EGO GL ATTRAC 12X450ML", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "CUIDADO DEL CABELLO"},
+    {"codigo": "68667244", "descripcion": "HELLMANNS SANDWICH SPREAD DP 12X190G", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "SALSAS Y ADEREZOS"},
+    {"codigo": "64838696", "descripcion": "REXONA CLIN EXP DEO STI CLASSIC 12X46G", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "DESODORANTES"},
+    {"codigo": "64838698", "descripcion": "REXONA CLIN EXP DEO STI CLEAN 12X46G", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "DESODORANTES"},
+    {"codigo": "64844952", "descripcion": "REXONA FW STI ANTIBAC INVIS 12X45G", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "DESODORANTES"},
+    {"codigo": "64913244", "descripcion": "REXONA W AOB DEO AERO WILDROSE 12X150ML", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "DESODORANTES"},
+    {"codigo": "64913248", "descripcion": "REXONA W AOB DEO AERO FRESHCITR 12X150ML", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "DESODORANTES"},
+    {"codigo": "64913256", "descripcion": "REXONA W AOB DEO AERO OCEANRUSH 12X150ML", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 12, "precio": null, "precio_un": null, "tipo": "DESODORANTES"},
+    {"codigo": "675757783", "descripcion": "DOVE JAB LECHE DE COCO 8X6X90G", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 8, "precio": null, "precio_un": null, "tipo": "JABONES DE TOCADOR"},
+    {"codigo": "69639436", "descripcion": "DOVE JAB PRO LECHE DE COCO 16X6X90G", "proveedor": "UNILEVER HONDURAS", "proveedor_codigo": "1", "categoria": "GENERAL", "unidad": "CJ", "contenido": 16, "precio": null, "precio_un": null, "tipo": "JABONES DE TOCADOR"}
+  ]
+}

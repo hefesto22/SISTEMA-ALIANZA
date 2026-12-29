@@ -6,6 +6,7 @@ use App\Domain\Inventario\StockInfinitoEnBodega;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\Rol;
+use App\Filament\Schemas\Components\LineasPedido;
 use App\Models\Bodega;
 use App\Models\CambioPrecio;
 use App\Models\Categoria;
@@ -19,6 +20,7 @@ use Database\Seeders\Productos4ASantaBarbaraAlianzaSeeder;
 use Database\Seeders\ProductosAlfaOmegaOcotepequeHosanaSeeder;
 use Database\Seeders\ProductosNuevosSantaBarbaraAlianzaSeeder;
 use Database\Seeders\ProductosRosaValleOcotepequeHosanaSeeder;
+use Database\Seeders\ProductosUnileverOcotepequeHosanaSeeder;
 
 /**
  * El precio con ISV de la presentación que trae $contenido, a centavos.
@@ -200,4 +202,51 @@ test('la Raptor Torn no se crea si no está el proveedor EDT (500016): no es ali
     $this->seed(ProductoRaptorTornAlianzaSeeder::class);
 
     expect(Producto::query()->where('codigo', '28002958')->exists())->toBeFalse();
+});
+
+test('los de Unilever para Ocotepeque (hosana): nueve nuevos sin precio ni costo, con stock infinito, solo para OCO y sin poderse vender hasta tener precio; el que ya estaba no se toca', function (): void {
+    $this->seed(BodegaSeeder::class);
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+    $unilever = Proveedor::factory()->create(['codigo' => '1', 'nombre' => 'UNILEVER HONDURAS']);
+    $general = Categoria::query()->create(['proveedor_id' => $unilever->id, 'nombre' => 'GENERAL', 'margen' => 0.16]);
+    $hellmanns = Producto::factory()->create(['codigo' => '68667244', 'descripcion' => 'HELLMANNS SANDWICH SPREAD DP 12X190G', 'proveedor_id' => $unilever->id, 'categoria_id' => $general->id]);
+    Presentacion::query()->where('producto_id', $hellmanns->id)->where('es_base', true)->sole()->forceFill(['precio' => 29.3452, 'precio_fijo' => true])->save();
+    $antes = Producto::query()->count();
+
+    $this->seed(ProductosUnileverOcotepequeHosanaSeeder::class);
+    $this->seed(ProductosUnileverOcotepequeHosanaSeeder::class);
+
+    $oco = (int) Bodega::query()->where('codigo', 'OCO')->value('id');
+    $otras = array_values(array_map(intval(...), Bodega::query()->where('codigo', '!=', 'OCO')->pluck('id')->all()));
+    $cajas = [
+        '64403747'  => ['CUIDADO DEL CABELLO', 12],
+        '64838696'  => ['DESODORANTES', 12],
+        '64838698'  => ['DESODORANTES', 12],
+        '64844952'  => ['DESODORANTES', 12],
+        '64913244'  => ['DESODORANTES', 12],
+        '64913248'  => ['DESODORANTES', 12],
+        '64913256'  => ['DESODORANTES', 12],
+        '675757783' => ['JABONES DE TOCADOR', 8],
+        '69639436'  => ['JABONES DE TOCADOR', 16],
+    ];
+
+    expect(Producto::query()->count())->toBe($antes + 9)
+        ->and($otras)->not->toBe([]);
+
+    foreach ($cajas as $codigo => [$tipo, $contenido]) {
+        $producto = Producto::query()->where('codigo', (string) $codigo)->with(['presentaciones', 'tipo'])->sole();
+
+        expect([$producto->proveedor_id, $producto->categoria_id, $producto->tipo?->nombre, $producto->gravado])->toBe([$unilever->id, $general->id, $tipo, true])
+            ->and($producto->presentaciones->pluck('contenido')->sort()->values()->all())->toBe([1, $contenido])
+            // En 0 y sin fijo: el vendedor no la puede agregar hasta que tenga precio.
+            ->and($producto->presentaciones->every(fn (Presentacion $p): bool => (float) $p->precio === 0.0 && (float) $p->costo === 0.0 && ! $p->precio_fijo && ! LineasPedido::seVende($p)))->toBeTrue()
+            ->and(PreciosDeBodega::seVende($producto->id, $oco))->toBeTrue()
+            ->and(StockInfinitoEnBodega::de($oco, [$producto->id]))->toHaveCount(1)
+            ->and(collect($otras)->contains(fn (int $b): bool => PreciosDeBodega::seVende($producto->id, $b)))->toBeFalse();
+    }
+
+    // La HELLMANNS que ya estaba sigue con su precio, y no se le pone stock infinito.
+    expect(round((float) Presentacion::query()->where('producto_id', $hellmanns->id)->where('es_base', true)->sole()->precio, 4))->toBe(29.3452)
+        ->and(StockInfinitoEnBodega::de($oco, [$hellmanns->id]))->toBe([]);
 });
