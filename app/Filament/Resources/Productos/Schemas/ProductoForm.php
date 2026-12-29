@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Productos\Schemas;
 
+use App\Filament\Support\Acceso;
 use App\Models\Categoria;
 use App\Models\Presentacion;
 use App\Models\Producto;
@@ -81,7 +82,8 @@ class ProductoForm
                             ->unique(
                                 ignoreRecord: true,
                                 modifyRuleUsing: fn (Unique $rule, Get $get): Unique => $rule->where('proveedor_id', $get('proveedor_id')),
-                            ),
+                            )
+                            ->validationMessages(['unique' => 'Ese código ya está en el sistema con este proveedor: búsquelo en Productos y precios y enciéndale «Se vende».']),
                         TextInput::make('descripcion')
                             ->label('Descripción')
                             ->required()
@@ -116,8 +118,11 @@ class ProductoForm
                             ->inline(false)
                             ->default(true),
                         Toggle::make('stock_infinito')
-                            ->label('Stock infinito')
-                            ->helperText('Se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (las compras y los conteos sí). Para facturarlo aunque no se haya contado.')
+                            // Lo que crea un encargado es de su bodega (CreateProducto). El del producto vale en todas:
+                            // al editar solo lo ve administración; el encargado pone el suyo en Productos y existencias.
+                            ->visible(fn (string $operation): bool => $operation === 'create' || Acceso::veTodo())
+                            ->label(fn (string $operation): string => self::soloEnSuBodega($operation) ? 'Stock infinito en su bodega' : 'Stock infinito en todas las bodegas')
+                            ->helperText(fn (string $operation): string => 'Se vende sin límite en '.(self::soloEnSuBodega($operation) ? 'su bodega' : 'todas las bodegas').' y sus ventas no mueven la existencia (las compras y los conteos sí). Para facturarlo aunque no se haya contado.')
                             ->inline(false)
                             ->default(false)
                             ->columnSpan(['md' => 2]),
@@ -236,6 +241,14 @@ class ProductoForm
                             ]),
                     ]),
             ]);
+    }
+
+    /**
+     * Lo está creando un encargado: queda solo en su bodega.
+     */
+    private static function soloEnSuBodega(string $operation): bool
+    {
+        return $operation === 'create' && ! Acceso::veTodo();
     }
 
     /**

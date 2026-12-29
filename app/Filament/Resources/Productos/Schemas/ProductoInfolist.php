@@ -77,6 +77,11 @@ class ProductoInfolist
                             ->badge()
                             ->formatStateUsing(fn (bool $state): string => $state ? 'Activo' : 'Inactivo')
                             ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
+                        TextEntry::make('creadoPor.name')
+                            ->label('Creado por')
+                            ->placeholder('Sin dato (venía en el catálogo)')
+                            ->helperText(fn (Producto $record): ?string => $record->created_by === null ? null : $record->created_at?->format('d/m/Y H:i'))
+                            ->visible($verCostos),
                     ]),
 
                 Section::make('Presentaciones y precios ('.($dePrecios === null ? 'los de base del catálogo' : 'en '.ProductoResource::nombreDePrecios($dePrecios)).')')

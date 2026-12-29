@@ -366,7 +366,7 @@ class Existencias extends Page implements HasTable
                     ->deselectRecordsAfterCompletion(),
             ])
             ->emptyStateHeading('No hay productos con eso')
-            ->emptyStateDescription('Si el producto no está en el catálogo, créelo con «Producto nuevo» y después dele entrada.');
+            ->emptyStateDescription('Aquí salen los que se venden en la bodega. Búsquelo en Productos y precios: si ya está, enciéndale «Se vende»; si no, créelo con «Producto nuevo» y después dele entrada.');
     }
 
     /**
@@ -379,7 +379,7 @@ class Existencias extends Page implements HasTable
                 ->label('Producto nuevo')
                 ->icon(Heroicon::OutlinedPlus)
                 ->color('gray')
-                ->tooltip('¿No está en la lista? Créelo en Productos y precios y después dele entrada aquí.')
+                ->tooltip('¿No está en la lista? Búsquelo primero en Productos y precios: puede que ya esté y solo falte encenderle «Se vende».')
                 ->url(fn (): string => ProductoResource::getUrl('create'))
                 ->visible(fn (): bool => ProductoResource::canCreate()),
             Action::make('excel')
@@ -526,7 +526,7 @@ class Existencias extends Page implements HasTable
 
         return match ($sinLimite['de'] ?? null) {
             'bodega'   => 'Toda la bodega está con stock infinito. Toque para quitárselo solo a este producto.',
-            'producto' => 'Con stock infinito en todas las bodegas (se quita en Productos y precios).',
+            'producto' => 'Con stock infinito en todas las bodegas (lo quita administración en Productos y precios).',
             'aqui'     => 'Con stock infinito en esta bodega'.self::desdeYQuien($sinLimite).'. Toque para quitarlo.',
             default    => 'Toque para ponerle stock infinito en esta bodega.',
         };
@@ -580,7 +580,7 @@ class Existencias extends Page implements HasTable
             ->modalDescription(fn (Producto $record): string => "{$record->descripcion} · {$record->codigo}. ".match ($this->estadoDe($record)) {
                 null       => "Solo en {$this->nombreBodega()}; las demás bodegas siguen igual.",
                 'aqui'     => 'Desde ahora cada venta descuenta. Déjelo en lo que hay de verdad: lo que cambie queda en el kárdex como conteo interno.',
-                'producto' => 'Tiene stock infinito en todas las bodegas: se quita en Productos y precios.',
+                'producto' => 'Tiene stock infinito en todas las bodegas: lo quita administración en Productos y precios.',
                 default    => 'Toda la bodega está con stock infinito. A este producto se le quita: desde ahora sus ventas descuentan. Los demás siguen sin límite, cada uno con el suyo, y se les quita igual (uno por uno o marcando varios). Déjelo en lo que hay de verdad: lo que cambie queda en el kárdex como conteo interno.',
             })
             ->modalWidth(Width::Large)

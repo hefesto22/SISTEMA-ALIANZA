@@ -267,9 +267,9 @@ test('un producto con stock infinito solo en una bodega se vende sin límite ah�
     expect(fn () => app(ValidarDespacho::class)->ejecutar($deOtra, [], $this->admin))->toThrow(ReglaNegocioException::class, 'No alcanza');
 });
 
-test('en Productos y precios se enciende el stock infinito de un producto o de varios a la vez; el vendedor no lo ve', function (): void {
+test('en Productos y precios administración enciende el stock infinito de todas las bodegas, de uno o de varios a la vez; el encargado y el vendedor no', function (): void {
     $suave = Producto::factory()->precio(5.0, 7.0)->create();
-    $this->actingAs($this->encargado);
+    $this->actingAs($this->admin);
 
     Livewire::test(ListProductos::class)
         ->assertTableColumnVisible('stock_infinito')
@@ -289,6 +289,16 @@ test('en Productos y precios se enciende el stock infinito de un producto o de v
         ->assertNotified('2 productos vuelven a descontar');
 
     expect([$this->jabon->fresh()?->stock_infinito, $suave->fresh()?->stock_infinito])->toBe([false, false]);
+
+    // El encargado no toca el de las otras bodegas (2026-12-29): pone el de la suya en Productos y existencias.
+    $this->actingAs($this->encargado);
+
+    Livewire::test(ListProductos::class)
+        ->assertTableColumnHidden('stock_infinito')
+        ->assertTableBulkActionHidden('ponerStockInfinito')
+        ->call('updateTableColumnState', 'stock_infinito', (string) $this->jabon->getKey(), true);
+
+    expect($this->jabon->fresh()?->stock_infinito)->toBeFalse();
 
     // El vendedor no entra a Productos y precios (2026-12-03).
     $this->actingAs($this->vendedor);

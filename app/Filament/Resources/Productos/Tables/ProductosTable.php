@@ -44,7 +44,9 @@ use Illuminate\Support\HtmlString;
  * (puesto a mano, las compras no lo cambian) lleva "fijo". Administración y
  * bodega ven además el costo por unidad (con ISV si es gravado) y el
  * interruptor de stock infinito de cada producto (también para varios a la
- * vez: marcarlos y "Stock infinito" arriba).
+ * vez: marcarlos y "Stock infinito" arriba), que vale en todas las bodegas:
+ * solo lo ve administración (2026-12-29). El encargado pone el de la suya
+ * en Inventario → Productos y existencias.
  *
  * Costos y precios son los de la bodega (ListProductos los pone): la del
  * encargado o la que administración escoge en el filtro «Precios» (sin
@@ -69,6 +71,8 @@ class ProductosTable
     public static function configure(Table $table): Table
     {
         $verCostos = ProductoResource::puedeVerCostos();
+        // El stock infinito de aquí vale en todas las bodegas: el encargado no toca el de las otras.
+        $verInfinito = $verCostos && Acceso::veTodo();
 
         return $table
             ->columns([
@@ -158,7 +162,7 @@ class ProductosTable
                     ->tooltip('Encendido: se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (las compras y los conteos sí).')
                     ->onColor('warning')
                     ->alignCenter()
-                    ->visible($verCostos)
+                    ->visible($verInfinito)
                     ->afterStateUpdated(function (Producto $record, bool $state): void {
                         Notification::make()
                             ->title($state ? "Stock infinito: {$record->descripcion}" : "Con inventario: {$record->descripcion}")
@@ -246,7 +250,7 @@ class ProductosTable
                     ->label('Inventario')
                     ->trueLabel('Con stock infinito')
                     ->falseLabel('Con inventario')
-                    ->visible($verCostos),
+                    ->visible($verInfinito),
             ])
             ->recordActions([
                 ActualizarPrecioAction::make()
@@ -277,7 +281,7 @@ class ProductosTable
                 ])
                     ->label('Stock infinito')
                     ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
-                    ->visible($verCostos),
+                    ->visible($verInfinito),
                 self::tipoEnVarios()->visible($verCostos),
             ]);
     }

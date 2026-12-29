@@ -304,7 +304,7 @@ test('el de todas las bodegas solo se explica; con el de la bodega entera el enc
 
     Livewire::test(Existencias::class)
         ->mountTableAction('stockInfinito', $this->jabon)
-        ->assertMountedActionModalSee(['se quita en Productos y precios'])
+        ->assertMountedActionModalSee(['lo quita administración en Productos y precios'])
         ->callMountedAction();
 
     expect(ProductoBodega::query()->count())->toBe(0);

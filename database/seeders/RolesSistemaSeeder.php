@@ -15,7 +15,7 @@ use Spatie\Permission\PermissionRegistrar;
  * Roles de trabajo con sus permisos (formato Shield "Accion:Modelo").
  *
  *  administrador → todo el catálogo, precios, márgenes, promociones, rutas, pedidos, facturación (CAI), compras e inventario de todas las bodegas, reportes y KPIs de todas, comisiones (grupos, metas, cierre y periodo de pago), usuarios y los registros de actividad.
- *  bodega        → actualiza precios, ve historial, arma las rutas y las promociones de su bodega, valida e imprime (factura), registra compras, ajusta la existencia, saca los reportes y KPIs de su bodega, ve las comisiones de sus vendedores y les pone metas. No ve CAI y datos fiscales ni los registros de actividad (2026-12-03).
+ *  bodega        → crea productos (para su bodega), actualiza precios, ve historial, arma las rutas y las promociones de su bodega, valida e imprime (factura), registra compras, ajusta la existencia, saca los reportes y KPIs de su bodega, ve las comisiones de sus vendedores y les pone metas. No ve CAI y datos fiscales ni los registros de actividad (2026-12-03).
  *  vendedor      → ve las promociones vigentes, maneja los clientes de sus rutas, su preventa (ahí ve los precios) y sus metas. No ve Productos y precios ni los registros de actividad (2026-12-03).
  *
  * Ojo: al correrlo de nuevo, los permisos de estos tres roles vuelven a
@@ -61,7 +61,8 @@ class RolesSistemaSeeder extends Seeder
                 ...$this->permisos('Activity', ['viewAny', 'view']),
             ],
             Rol::Bodega->value => [
-                ...$this->permisos('Producto', ['viewAny', 'view', 'update', 'ajustarExistencia']),
+                // Crea el producto que no está: queda a la venta solo en su bodega (2026-12-29).
+                ...$this->permisos('Producto', ['viewAny', 'view', 'create', 'update', 'ajustarExistencia']),
                 ...$this->permisos('Compra', ['viewAny', 'view', 'create']),
                 // Crea el proveedor que no está, desde la compra (2026-12-08).
                 ...$this->permisos('Proveedor', ['viewAny', 'view', 'create']),

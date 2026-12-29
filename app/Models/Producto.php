@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use LogicException;
 
 /**
@@ -48,6 +49,7 @@ use LogicException;
  * @property float|null $margen
  * @property Carbon|null $precio_actualizado_at
  * @property int|null $precio_actualizado_por
+ * @property int|null $created_by quién lo creó en el panel (los que se cargaron con los catálogos, null)
  * @property bool $activo
  * @property bool $stock_infinito se vende sin límite en todas las bodegas y sus ventas no mueven la existencia (App\Domain\Inventario\ModoInventario); el de una sola bodega está en producto_bodega
  * @property Carbon|null $created_at
@@ -57,6 +59,7 @@ use LogicException;
  * @property-read Categoria $categoria
  * @property-read TipoProducto|null $tipo
  * @property-read UnidadMedida $unidadMedida
+ * @property-read User|null $creadoPor
  * @property-read Collection<int, Presentacion> $presentaciones
  * @property-read Collection<int, Existencia> $existencias
  */
@@ -103,6 +106,7 @@ class Producto extends Model
         return [
             'gravado'               => 'boolean',
             'unidad_medida_id'      => 'integer',
+            'created_by'            => 'integer',
             'margen'                => 'float',
             'precio_actualizado_at' => 'datetime',
             'activo'                => 'boolean',
@@ -112,13 +116,17 @@ class Producto extends Model
 
     /**
      * Sin medida escogida, la base es UN. Todo producto nace con su
-     * presentación base (trae 1, sin precio todavía).
+     * presentación base (trae 1, sin precio todavía) y con quién lo creó.
      */
     protected static function booted(): void
     {
         static::creating(function (Producto $producto): void {
             if (empty($producto->unidad_medida_id)) {
                 $producto->unidad_medida_id = UnidadMedida::base()->id;
+            }
+
+            if ($producto->created_by === null && Auth::id() !== null) {
+                $producto->created_by = (int) Auth::id();
             }
         });
 
@@ -233,6 +241,16 @@ class Producto extends Model
     public function actualizadoPor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'precio_actualizado_por');
+    }
+
+    /**
+     * Quién lo creó (aunque ya no esté).
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function creadoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by')->withTrashed();
     }
 
     /**

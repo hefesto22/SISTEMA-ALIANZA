@@ -8,9 +8,11 @@ use App\Domain\Exceptions\ReglaNegocioException;
 use App\Domain\Precios\ActualizarPrecioProducto;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Productos\GuardarPresentaciones;
+use App\Domain\Productos\SoloEnSuBodega;
 use App\Enums\MotivoCambioPrecio;
 use App\Filament\Resources\Productos\ProductoResource;
 use App\Filament\Resources\Productos\Schemas\ProductoForm;
+use App\Filament\Support\Acceso;
 use App\Models\Presentacion;
 use App\Models\Producto;
 use App\Models\User;
@@ -18,15 +20,57 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Support\Facades\Auth;
 
+/**
+ * Producto nuevo. El que crea administración se vende en todas las bodegas;
+ * el que crea un encargado, solo en la suya (SoloEnSuBodega; 2026-12-29).
+ * Queda quién lo creó (productos.created_by). Un precio escrito queda fijo,
+ * como en "Actualizar precio".
+ */
 class CreateProducto extends CreateRecord
 {
     protected static string $resource = ProductoResource::class;
 
+    public function getSubheading(): string
+    {
+        $bodega = self::suBodega();
+
+        return 'Antes de crearlo, búsquelo en Productos y precios por su código y por su nombre. Si ya está, no lo cree otra vez: enciéndale «Se vende».'
+            .($bodega === null ? '' : ' Lo que usted cree queda a su nombre y a la venta solo en '.ProductoResource::nombreDePrecios($bodega).'.');
+    }
+
     /**
-     * Antes de crear: que las presentaciones no se repitan y traigan 2 o más.
+     * La bodega del encargado; null para administración.
+     */
+    private static function suBodega(): ?int
+    {
+        return Acceso::veTodo() ? null : Acceso::usuario()?->bodega_id;
+    }
+
+    /**
+     * El stock infinito que pide un encargado es solo de su bodega (lo pone
+     * afterCreate): el del producto vale en todas.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeCreate(array $data): array
+    {
+        return Acceso::veTodo() ? $data : [...$data, 'stock_infinito' => false];
+    }
+
+    /**
+     * Antes de crear: que las presentaciones no se repitan y traigan 2 o más,
+     * y que el encargado tenga su bodega (ahí se va a vender).
      */
     protected function beforeCreate(): void
     {
+        if (! Acceso::veTodo() && self::suBodega() === null) {
+            Notification::make()->title('Su usuario no tiene bodega: pídale a administración que se la ponga.')->danger()->send();
+
+            $this->halt();
+        }
+
         $datos = $this->data ?? [];
         $error = GuardarPresentaciones::revisar((int) ($datos['unidad_medida_id'] ?? 0), ProductoForm::otras($datos));
 
@@ -48,7 +92,7 @@ class CreateProducto extends CreateRecord
      * por unidad de las otras) × lo que traen, hasta su primera compra. Un
      * precio escrito es el de esa presentación; las demás salen de su costo
      * con el % de utilidad (sin costo, quedan sin precio hasta la primera
-     * compra).
+     * compra). El de un encargado queda solo en su bodega.
      */
     protected function afterCreate(): void
     {
@@ -79,7 +123,7 @@ class CreateProducto extends CreateRecord
 
             foreach ($filas as $fila) {
                 if ($fila['precio'] !== null) {
-                    $precios[$fila['presentacion']->id] = ['precio' => CalculadoraPrecio::aUnidadSinIsv($fila['precio'], $producto->gravado)];
+                    $precios[$fila['presentacion']->id] = ['precio' => CalculadoraPrecio::aUnidadSinIsv($fila['precio'], $producto->gravado), 'fijo' => true];
                 }
             }
 
@@ -97,6 +141,12 @@ class CreateProducto extends CreateRecord
             }
         } catch (ReglaNegocioException $e) {
             Notification::make()->title('El producto se creó, pero falta revisar sus presentaciones o precios')->body($e->getMessage())->warning()->send();
+        }
+
+        $bodega = self::suBodega();
+
+        if ($bodega !== null && $usuario !== null) {
+            app(SoloEnSuBodega::class)->dejar($producto, $bodega, (bool) ($datos['stock_infinito'] ?? false), $usuario);
         }
     }
 
