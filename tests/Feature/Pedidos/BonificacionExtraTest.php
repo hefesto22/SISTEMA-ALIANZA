@@ -15,6 +15,7 @@ use App\Models\Configuracion;
 use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\User;
+use Database\Seeders\VendedorBonificacionesExtraHosanaSeeder;
 use Database\Seeders\VendedorBonificacionesExtraSeeder;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
@@ -132,4 +133,22 @@ test('el seeder deja a LENIN AQUINO como vendedor de bonificaciones, sin bodega 
         ->and($lenin->bonificaciones_extra)->toBeTrue()
         ->and($lenin->hasRole(Rol::Vendedor->value))->toBeTrue()
         ->and(BonificacionExtra::vendedor()?->id)->toBe($lenin->id);
+});
+
+test('en hosana el vendedor de bonificaciones es DISTRIBUIDORA HOSANA: el LENIN AQUINO de código BONIF se renombra y sigue siendo el mismo', function (): void {
+    $this->lenin->forceDelete();
+    $this->seed(VendedorBonificacionesExtraSeeder::class);
+    $antes = User::query()->where('codigo', 'BONIF')->sole();
+
+    $this->seed(VendedorBonificacionesExtraHosanaSeeder::class);
+    $this->seed(VendedorBonificacionesExtraHosanaSeeder::class);
+
+    $vendedor = User::query()->where('codigo', 'BONIF')->sole();
+
+    expect($vendedor->id)->toBe($antes->id)
+        ->and($vendedor->name)->toBe('DISTRIBUIDORA HOSANA')
+        ->and(User::query()->where('name', 'LENIN AQUINO')->exists())->toBeFalse()
+        ->and($vendedor->bonificaciones_extra)->toBeTrue()
+        ->and($vendedor->bodega_id)->toBeNull()
+        ->and(BonificacionExtra::vendedor()?->id)->toBe($vendedor->id);
 });

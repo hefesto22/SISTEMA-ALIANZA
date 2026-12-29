@@ -12,10 +12,12 @@ use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
- * Lenin Aquino, el vendedor de Pedidos → «Bonificación extra» (2026-12-19,
- * pedido del cliente): vendedor sin bodega (sale en todas), marcado como
- * vendedor de bonificaciones extra y activo. Si ya existe (por su nombre) se
- * pone al día y conserva su código; si estaba borrado, se restaura.
+ * Lenin Aquino, el vendedor de Pedidos → «Bonificación extra» de alianza
+ * (2026-12-19, pedido del cliente): vendedor sin bodega (sale en todas),
+ * marcado como vendedor de bonificaciones extra y activo. Si ya existe (por
+ * su nombre; si no, el de código BONIF) se pone al día y conserva su código;
+ * si estaba borrado, se restaura. En hosana es DISTRIBUIDORA HOSANA
+ * (VendedorBonificacionesExtraHosanaSeeder, que solo cambia $nombre).
  *
  * No entra al sistema: el nuevo queda con una contraseña al azar (si algún
  * día hace falta, se le pone en Usuarios). Corrido otra vez no lo repite.
@@ -28,9 +30,14 @@ class VendedorBonificacionesExtraSeeder extends Seeder
 
     public const CODIGO = 'BONIF';
 
+    /** El nombre con que sale en esta instalación. */
+    protected string $nombre = self::NOMBRE;
+
     public function run(): void
     {
-        $usuario = User::withTrashed()->where('name', self::NOMBRE)->first() ?? new User;
+        $usuario = User::withTrashed()->where('name', $this->nombre)->first()
+            ?? User::withTrashed()->where('codigo', self::CODIGO)->first()
+            ?? new User;
 
         if ($usuario->trashed()) {
             $usuario->restore();
@@ -40,7 +47,7 @@ class VendedorBonificacionesExtraSeeder extends Seeder
             $correo = mb_strtolower(self::CODIGO).'@'.User::DOMINIO_INTERNO;
 
             if (User::withTrashed()->where('codigo', self::CODIGO)->orWhere('email', $correo)->exists()) {
-                throw new RuntimeException('El código '.self::CODIGO.' ya es de otro usuario: cree a '.self::NOMBRE.' en Usuarios con otro código.');
+                throw new RuntimeException('El código '.self::CODIGO.' ya es de otro usuario: cree a '.$this->nombre.' en Usuarios con otro código.');
             }
 
             $usuario->forceFill([
@@ -52,7 +59,7 @@ class VendedorBonificacionesExtraSeeder extends Seeder
         }
 
         $usuario->forceFill([
-            'name'                 => self::NOMBRE,
+            'name'                 => $this->nombre,
             'bodega_id'            => null,
             'is_active'            => true,
             'bonificaciones_extra' => true,
