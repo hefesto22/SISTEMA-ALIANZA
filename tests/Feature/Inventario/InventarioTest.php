@@ -1053,7 +1053,7 @@ test('el vendedor ve lo disponible (lo de la bodega menos lo apartado en pedidos
         ->and(LineasPedido::datos($validado)['items'][0]['salio_pres'])->toBe(1);
 });
 
-test('con precio fijo la compra lo pasa a %: sale del costo nuevo con el % que tiene', function (): void {
+test('la compra deja el precio fijo en su monto y ajusta el que va con %', function (): void {
     // La CJ12 fija a L 1,140; la UN sigue con el % de utilidad (20 %).
     $this->caja->forceFill(['precio_fijo' => true, 'precio' => 1140.0])->save();
     contar($this->bodega, $this->caja, 2, $this->admin);
@@ -1072,15 +1072,101 @@ test('con precio fijo la compra lo pasa a %: sale del costo nuevo con el % que t
         ->assertHasNoFormErrors()
         ->assertNotified('Compra registrada, por validar: revísela y dele «Validar compra» para que entre a la bodega');
 
+    // Por validar ya dice qué va a pasar con el precio de venta: L 1,140 + ISV.
+    Livewire::test(ViewCompra::class, ['record' => Compra::query()->sole()->getRouteKey()])->assertSee('Se deja en '.lempiras(1311.0));
+
     validarCompra($this->encargado);
 
-    // 2 cajas a L 1,380 con ISV = L 1,200: (2 × 960 + 2 × 1,200) ÷ 4 = 1,080. La CJ12 deja de ser fija: con su 20 %, 1,350.
-    // La UN (ya era con %) sigue a su costo: 90 → 112.50.
+    // 2 cajas a L 1,380 con ISV = L 1,200: (2 × 960 + 2 × 1,200) ÷ 4 = 1,080. La CJ12 sigue fija en L 1,140.
+    // La UN (con %) sigue a su costo: 90 → 112.50.
     expect(enBodega($this->caja, $this->bodega)->costo)->toBe(1080.0)
-        ->and(enBodega($this->caja, $this->bodega)->precio_fijo)->toBeFalse()
-        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1350.0)
+        ->and(enBodega($this->caja, $this->bodega)->precio_fijo)->toBeTrue()
+        ->and(enBodega($this->caja, $this->bodega)->precio)->toBe(1140.0)
+        ->and(enBodega($this->base, $this->bodega)->precio_fijo)->toBeFalse()
         ->and(enBodega($this->base, $this->bodega)->precio)->toBe(112.5)
-        ->and(Compra::query()->latest('id')->firstOrFail()->items()->sole()->precio_nuevo)->toBe(1350.0);
+        ->and(Compra::query()->latest('id')->firstOrFail()->items()->sole()->precio_nuevo)->toBe(1140.0);
+});
+
+test('en la compra se escoge dejar el precio de venta actual o ajustarlo con el %; al anularla vuelven a como estaban', function (): void {
+    $comprar = function (?string $precio): Compra {
+        $this->actingAs($this->encargado);
+
+        Livewire::test(CreateCompra::class)
+            ->fillForm([
+                'proveedor_id' => $this->proveedor->id,
+                'fecha'        => now()->toDateString(),
+                'lineas'       => [['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 2, 'costo' => 1380.0, 'precio_venta' => $precio]],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        validarCompra($this->encargado);
+
+        return Compra::query()->latest('id')->firstOrFail();
+    };
+    // [precio, fijo] de la CJ12 y de la UN en la bodega.
+    $precios = fn (): array => array_map(fn (Presentacion $presentacion): array => [enBodega($presentacion, $this->bodega)->precio, enBodega($presentacion, $this->bodega)->precio_fijo], [$this->caja, $this->base]);
+
+    // Van con 20 %: L 1,200 y L 100. Se dejan: el costo sube a 1,200 y los dos quedan fijos en lo de hoy.
+    $dejar = $comprar('dejar');
+
+    expect($precios())->toBe([[1200.0, true], [100.0, true]])
+        ->and(enBodega($this->caja, $this->bodega)->costo)->toBe(1200.0)
+        // El % se queda guardado para cuando se quiera ajustar.
+        ->and(enBodega($this->caja, $this->bodega)->margen)->toBe(0.2);
+
+    // La siguiente, ajustados: vuelven a salir del costo con su 20 %.
+    $ajustar = $comprar('ajustar');
+
+    expect($precios())->toBe([[1500.0, false], [125.0, false]]);
+
+    // Se anula la de ajustar: otra vez fijos en su monto. Y la de dejar: con % como al principio.
+    app(AnularCompra::class)->ejecutar($ajustar, $this->encargado, 'No se debía ajustar');
+    expect($precios())->toBe([[1200.0, true], [100.0, true]]);
+
+    app(AnularCompra::class)->ejecutar($dejar, $this->encargado, 'Era de otra factura');
+    expect($precios())->toBe([[1200.0, false], [100.0, false]])
+        ->and(enBodega($this->caja, $this->bodega)->costo)->toBe(960.0);
+
+    // Si después de la compra cambiaron el precio a mano, al anularla se respeta ese.
+    $otra = $comprar('ajustar');
+    app(ActualizarPrecioProducto::class)->ejecutar($this->producto->fresh() ?? $this->producto, MotivoCambioPrecio::Manual, $this->encargado, [$this->caja->id => ['precio' => 1333.0, 'fijo' => true]], bodegaId: $this->bodega->id);
+    app(AnularCompra::class)->ejecutar($otra, $this->encargado, 'Repetida');
+
+    expect($precios()[0])->toBe([1333.0, true]);
+
+    // Solo se acepta dejar o ajustar.
+    Livewire::test(CreateCompra::class)
+        ->fillForm([
+            'proveedor_id' => $this->proveedor->id,
+            'fecha'        => now()->toDateString(),
+            'lineas'       => [['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 1, 'costo' => 1380.0, 'precio_venta' => 'regalar']],
+        ])
+        ->call('create')
+        ->assertHasErrors();
+});
+
+test('al que todavía no tiene precio de venta la compra se lo saca del costo, aunque digan que se deje', function (): void {
+    $this->caja->forceFill(['costo' => 0, 'precio' => 0, 'precio_fijo' => true])->save();
+    $this->base->forceFill(['costo' => 0, 'precio' => 0, 'precio_fijo' => false])->save();
+
+    app(RegistrarCompra::class)->ejecutar($this->bodega, $this->proveedor, [
+        ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 1, 'costo' => 1380.0, 'precio_venta' => 'dejar'],
+    ], $this->admin);
+
+    expect([enBodega($this->caja, $this->bodega)->precio, enBodega($this->caja, $this->bodega)->precio_fijo])->toBe([1500.0, false])
+        ->and([enBodega($this->base, $this->bodega)->precio, enBodega($this->base, $this->bodega)->precio_fijo])->toBe([125.0, false]);
+
+    // En dos medidas: la CJ12 se deja en L 1,200 y la UN, sin precio, sale del costo con las dos líneas (12 a L 100 y 12 a L 80 = 90).
+    $this->caja->forceFill(['precio' => 1200.0])->save();
+
+    app(RegistrarCompra::class)->ejecutar($this->otra, $this->proveedor, [
+        ['producto_id' => $this->producto->id, 'presentacion_id' => $this->base->id, 'cantidad' => 12, 'costo' => 92.0, 'precio_venta' => 'dejar'],
+        ['producto_id' => $this->producto->id, 'presentacion_id' => $this->caja->id, 'cantidad' => 1, 'costo' => 1380.0, 'precio_venta' => 'dejar'],
+    ], $this->admin);
+
+    expect([enBodega($this->caja, $this->otra)->precio, enBodega($this->caja, $this->otra)->precio_fijo])->toBe([1200.0, true])
+        ->and([enBodega($this->base, $this->otra)->costo, enBodega($this->base, $this->otra)->precio, enBodega($this->base, $this->otra)->precio_fijo])->toBe([90.0, 112.5, false]);
 });
 
 test('el buscador de compras solo trae lo que se vende en la bodega de la compra', function (): void {

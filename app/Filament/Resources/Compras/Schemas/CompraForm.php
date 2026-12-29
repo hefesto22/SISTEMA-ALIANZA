@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Compras\Schemas;
 
+use App\Enums\PrecioEnCompra;
 use App\Filament\Schemas\Components\LineasCompra;
 use App\Filament\Support\Acceso;
 use App\Models\Bodega;
@@ -29,7 +30,9 @@ use Filament\Support\Icons\Heroicon;
  * viene en la factura CON ISV (si el producto es gravado), el total de la
  * línea o el costo de cada una: se escribe el que sea más fácil y el otro
  * sale solo (2026-12-29). Abajo dice cómo quedan el costo y el precio de la
- * caja y de la unidad. Si el costo cambia más de 50 % pide confirmarlo.
+ * caja y de la unidad, y ahí se escoge si el precio de venta se deja en el
+ * actual o se ajusta con el %. Si el costo cambia más de 50 % pide
+ * confirmarlo.
  * "Registrar compra" va en la barra del total.
  *
  * El total impreso en la factura (total_factura, opcional) se escribe
@@ -128,11 +131,12 @@ final class CompraForm
 
     /**
      * Las líneas del formulario como las recibe RegistrarCompra: con el
-     * total de la línea si se escribió ese (el costo sale de él).
+     * total de la línea si se escribió ese (el costo sale de él) y lo que se
+     * escogió para el precio de venta (PrecioEnCompra).
      *
      * @param array<string, mixed> $data
      *
-     * @return list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool}>
+     * @return list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null}>
      */
     public static function lineas(array $data): array
     {
@@ -150,6 +154,7 @@ final class CompraForm
                 'costo'           => self::numero($fila['costo'] ?? 0),
                 'total'           => is_numeric($fila['total'] ?? null) ? (float) $fila['total'] : null,
                 'confirmado'      => (bool) ($fila['confirmado'] ?? false),
+                'precio_venta'    => PrecioEnCompra::tryFrom(is_string($fila['precio_venta'] ?? null) ? $fila['precio_venta'] : '')?->value,
             ];
         }
 

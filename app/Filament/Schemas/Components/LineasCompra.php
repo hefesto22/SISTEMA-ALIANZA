@@ -7,6 +7,7 @@ namespace App\Filament\Schemas\Components;
 use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Precios\PreciosDeBodega;
+use App\Enums\PrecioEnCompra;
 use App\Filament\Support\Acceso;
 use App\Models\Configuracion;
 use App\Models\Existencia;
@@ -40,7 +41,10 @@ use Livewire\Attributes\Renderless;
  * compra, en cuánto queda (promedio con lo que había o último, según
  * Configuración) y su precio con su %, con la misma cuenta que
  * RegistrarCompra: el costo es uno por unidad del producto, así que todas
- * sus líneas de la compra lo mueven.
+ * sus líneas de la compra lo mueven. Ahí mismo se escoge, por producto, si
+ * el precio de venta se deja en el actual (queda fijo) o se ajusta con el %
+ * (PrecioEnCompra; 2026-12-29); sin escoger, el fijo se queda y el que va
+ * con % sale del costo.
  *
  * Si el costo cambia más de 25 % avisa y con más de 50 % (error de dedo)
  * hay que marcar «Sí, el costo está bien» para registrar (sinConfirmar()).
@@ -48,9 +52,10 @@ use Livewire\Attributes\Renderless;
  * «total_factura», opcional) y si cuadra; y la barra con el total y
  * "Registrar compra".
  *
- * Estado: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool}>,
+ * Estado: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null}>,
  * igual que lo lee CompraForm::lineas() y lo recibe RegistrarCompra; total
- * solo si se escribió el de la línea.
+ * solo si se escribió el de la línea; precio_venta solo si se escogió (el
+ * mismo en todas las líneas del producto).
  *
  * Si un producto tiene stock infinito en la bodega de la compra (o en todas),
  * debajo de su última fila pide cuánto había de cada presentación antes de la compra
@@ -119,6 +124,7 @@ class LineasCompra extends Field
         $rules["{$statePath}.*.costo"] = ['required', 'numeric', 'min:0.01'];
         $rules["{$statePath}.*.total"] = ['nullable', 'numeric', 'min:0.01'];
         $rules["{$statePath}.*.confirmado"] = ['nullable', 'boolean'];
+        $rules["{$statePath}.*.precio_venta"] = ['nullable', Rule::enum(PrecioEnCompra::class)];
     }
 
     /**

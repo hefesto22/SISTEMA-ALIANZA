@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property float|null $costo_anterior
  * @property float $costo_nuevo
  * @property float $precio_nuevo
+ * @property list<array{presentacion_id: int, antes: float|int, antes_fijo: bool, despues: float|int, despues_fijo: bool}>|null $precios_venta los de cada presentación del producto en la bodega (sin ISV), antes de esta línea y como quedaron: para anular
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Compra $compra
@@ -55,6 +56,7 @@ class CompraItem extends Model
         'costo_anterior',
         'costo_nuevo',
         'precio_nuevo',
+        'precios_venta',
     ];
 
     /**
@@ -75,6 +77,7 @@ class CompraItem extends Model
             'costo_anterior'  => 'float',
             'costo_nuevo'     => 'float',
             'precio_nuevo'    => 'float',
+            'precios_venta'   => 'array',
         ];
     }
 

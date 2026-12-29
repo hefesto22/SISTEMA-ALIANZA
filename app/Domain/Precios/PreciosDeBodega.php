@@ -107,6 +107,25 @@ final class PreciosDeBodega
     }
 
     /**
+     * Todas las presentaciones del producto (también las que ya no se
+     * venden), recién leídas y con los valores de la bodega, por id.
+     *
+     * @return array<int, Presentacion>
+     */
+    public static function deProducto(int $productoId, ?int $bodegaId): array
+    {
+        $presentaciones = [];
+
+        foreach (Presentacion::query()->where('producto_id', $productoId)->orderBy('id')->get() as $presentacion) {
+            $presentaciones[$presentacion->id] = $presentacion;
+        }
+
+        self::aplicar($presentaciones, $bodegaId);
+
+        return $presentaciones;
+    }
+
+    /**
      * El producto con los valores de la bodega en sus presentaciones.
      */
     public static function producto(Producto $producto, ?int $bodegaId): Producto

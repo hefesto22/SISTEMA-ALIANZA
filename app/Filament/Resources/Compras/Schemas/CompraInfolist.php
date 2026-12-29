@@ -6,6 +6,8 @@ namespace App\Filament\Resources\Compras\Schemas;
 
 use App\Domain\Inventario\RegistrarCompra;
 use App\Domain\Precios\CalculadoraPrecio;
+use App\Domain\Precios\PreciosDeBodega;
+use App\Enums\PrecioEnCompra;
 use App\Models\Compra;
 use App\Models\CompraItem;
 use App\Models\Presentacion;
@@ -96,6 +98,7 @@ final class CompraInfolist
                                 TableColumn::make('Entra'),
                                 TableColumn::make('Costo c/u'),
                                 TableColumn::make('Total'),
+                                TableColumn::make('Precio de venta'),
                                 TableColumn::make('Había (stock infinito)'),
                             ])
                             ->schema([
@@ -105,6 +108,7 @@ final class CompraInfolist
                                 TextEntry::make('costo'),
                                 TextEntry::make('total')
                                     ->weight('bold'),
+                                TextEntry::make('precio'),
                                 TextEntry::make('habia'),
                             ]),
                     ]),
@@ -151,7 +155,8 @@ final class CompraInfolist
 
     /**
      * Lo que trae la compra por validar, para verlo: producto, cuánto entra,
-     * costo de la factura, total y, de los de stock infinito, cuánto había.
+     * costo de la factura, total, qué pasa con el precio de venta y, de los
+     * de stock infinito, cuánto había.
      *
      * @return list<array<string, string>>
      */
@@ -164,7 +169,8 @@ final class CompraInfolist
             $ids = [...$ids, ...array_keys($deProducto)];
         }
 
-        $presentaciones = Presentacion::query()->with(['producto', 'unidadMedida'])->whereKey(array_values(array_unique($ids)))->get()->keyBy('id');
+        $presentaciones = Presentacion::query()->with(['producto.categoria', 'unidadMedida'])->whereKey(array_values(array_unique($ids)))->get()->keyBy('id');
+        PreciosDeBodega::aplicar($presentaciones, $compra->bodega_id);
         $filas = [];
 
         foreach ($lineas as $linea) {
@@ -187,10 +193,25 @@ final class CompraInfolist
                 'entra'    => $linea['cantidad'].' '.$presentacion->sigla(),
                 'costo'    => lempiras($linea['costo']),
                 'total'    => lempiras(RegistrarCompra::totalDe($linea)),
+                'precio'   => self::precioDeVenta($presentacion, PrecioEnCompra::tryFrom($linea['precio_venta'] ?? '')),
                 'habia'    => $habiaTexto === [] ? '—' : implode(' + ', $habiaTexto),
             ];
         }
 
         return $filas;
+    }
+
+    /**
+     * «Se deja en L. 438.10» o «Se ajusta con 16 %», con los de la bodega.
+     */
+    private static function precioDeVenta(Presentacion $presentacion, ?PrecioEnCompra $decision): string
+    {
+        $producto = $presentacion->producto;
+
+        if (PrecioEnCompra::seDeja($decision, $presentacion->precio, $presentacion->precio_fijo)) {
+            return 'Se deja en '.lempiras(CalculadoraPrecio::conIsv($presentacion->precio, $producto->gravado));
+        }
+
+        return 'Se ajusta con '.round(($presentacion->margen ?? $producto->margenAplicado()) * 100, 2).' %';
     }
 }

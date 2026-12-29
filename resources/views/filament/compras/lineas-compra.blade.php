@@ -21,8 +21,13 @@
 
     «Cómo queda» (debajo de la última fila de cada producto): la caja y la
     unidad juntas, con el costo de hoy, el de esta compra, en cuánto queda y
-    su precio con su %, con la misma cuenta que RegistrarCompra. El de
-    precio fijo pasa a % con la compra ("era fijo"; 2026-12-19).
+    su precio con la utilidad que deja, con la misma cuenta que
+    RegistrarCompra. Debajo se escoge, por producto (linea.precio_venta;
+    2026-12-29, pedido del cliente), «Dejar el precio actual» (queda fijo) o
+    «Ajustar con 16 %» (sale del costo), y dice en cuánto quedaría con la
+    otra. De entrada, como está cada una: la de precio fijo se queda y la
+    que va con % se ajusta. Si con el precio que queda se vende bajo el
+    costo, lo avisa.
 
     Si el costo cambia más de 25 % contra el de hoy avisa; con más de 50 %
     hay que marcar «Sí, el costo está bien» (linea.confirmado; se desmarca
@@ -170,6 +175,15 @@
             .dark .lc-queda td strong.lc-sube { color: var(--danger-400); }
             .dark .lc-queda td strong.lc-baja { color: var(--success-400); }
             .lc-queda th .lc-ancho { font-weight: 400; }
+            .lc-queda td.lc-bajo { font-weight: 700; color: var(--danger-600); }
+            .dark .lc-queda td.lc-bajo { color: var(--danger-400); }
+
+            /* ¿Qué se hace con el precio de venta? */
+            .lc-venta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-top: 0.45rem; padding-top: 0.5rem; border-top: 1px solid var(--lc-linea); font-size: 0.78rem; }
+            .lc-venta-titulo { font-weight: 600; }
+            .lc-venta-nota { flex: 1 1 14rem; min-width: 0; font-size: 0.74rem; line-height: 1.4; color: var(--lc-tenue); font-variant-numeric: tabular-nums; }
+            .lc-venta-bajo { flex-basis: 100%; font-weight: 600; color: var(--danger-600); }
+            .dark .lc-venta-bajo { color: var(--danger-400); }
             .lc-queda-nota { display: none; margin-top: 0.2rem; font-size: 0.7rem; color: var(--lc-tenue); }
             .lc-queda-nota::first-letter { text-transform: uppercase; }
             .lc-otra { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 0.25rem; font-weight: 600; color: var(--primary-600); }
@@ -519,7 +533,7 @@
                 } else {
                     const ultima = this.lineas.findLastIndex((linea) => Number(linea.producto_id) === Number(p.id))
                     i = ultima >= 0 ? ultima + 1 : this.lineas.length
-                    this.lineas.splice(i, 0, { producto_id: Number(p.id), presentacion_id: Number(pr.id), cantidad: 1, costo: '', total: null, confirmado: false })
+                    this.lineas.splice(i, 0, { producto_id: Number(p.id), presentacion_id: Number(pr.id), cantidad: 1, costo: '', total: null, confirmado: false, precio_venta: this.decision(p.id) })
                 }
 
                 this.avisoProveedor = ''
@@ -584,7 +598,7 @@
                     return
                 }
 
-                this.lineas.splice(i + 1, 0, { producto_id: Number(linea.producto_id), presentacion_id: Number(pr.id), cantidad: 1, costo: '', total: null, confirmado: false })
+                this.lineas.splice(i + 1, 0, { producto_id: Number(linea.producto_id), presentacion_id: Number(pr.id), cantidad: 1, costo: '', total: null, confirmado: false, precio_venta: this.decision(linea.producto_id) })
                 this.resaltar(i + 1)
             },
 
@@ -750,7 +764,74 @@
                 return porUnidad
             },
 
-            {{-- «Cómo queda»: cada presentación del producto (la caja y la unidad) con su costo de hoy, el de esta compra, en cuánto queda y su precio, con ISV si es gravado. --}}
+            {{-- ── Precio de venta: dejar el actual o ajustarlo con el % (App\Enums\PrecioEnCompra) ── --}}
+            {{-- Lo que se escogió para el producto: 'dejar', 'ajustar' o null (cada presentación como está). --}}
+            decision(productoId) {
+                return this.lineas.find((linea) => Number(linea.producto_id) === Number(productoId) && linea.precio_venta)?.precio_venta ?? null
+            },
+
+            decidirPrecio(productoId, decision) {
+                this.lineas.filter((linea) => Number(linea.producto_id) === Number(productoId)).forEach((linea) => { linea.precio_venta = decision })
+            },
+
+            {{-- Si la presentación queda con el precio de hoy. Sin precio todavía no hay cuál dejar (PrecioEnCompra::seDeja). --}}
+            seDeja(productoId, pr) {
+                const decision = this.decision(productoId)
+
+                return Number(pr.precioHoy) > 0 && (decision === null ? Boolean(pr.fijo) : decision === 'dejar')
+            },
+
+            {{-- El botón marcado: 'dejar', 'ajustar' o 'cada' (sin escoger, y unas son fijas y otras con %). --}}
+            modoPrecio(productoId) {
+                const conPrecio = (this.productos[productoId]?.presentaciones ?? []).filter((pr) => Number(pr.precioHoy) > 0)
+                const seDejan = conPrecio.filter((pr) => this.seDeja(productoId, pr)).length
+
+                return seDejan === 0 ? 'ajustar' : (seDejan === conPrecio.length ? 'dejar' : 'cada')
+            },
+
+            tienePrecio(productoId) {
+                return (this.productos[productoId]?.presentaciones ?? []).some((pr) => Number(pr.precioHoy) > 0)
+            },
+
+            porciento(parte) {
+                return String(Math.round(parte * 10000) / 100) + ' %'
+            },
+
+            {{-- «Ajustar con 16 %» o, si cada una tiene el suyo, «Ajustar con su %». --}}
+            textoAjustar(productoId) {
+                const p = this.productos[productoId]
+                const suyos = [...new Set((p?.presentaciones ?? []).map((pr) => this.porciento(Number(pr.margen ?? p.margen))))]
+
+                return 'Ajustar con ' + (suyos.length === 1 ? suyos[0] : 'su %')
+            },
+
+            {{-- Qué pasa con lo escogido y en cuánto quedaría con la otra. --}}
+            notaDePrecio(productoId) {
+                const filas = this.quedan(productoId)
+                const modo = this.modoPrecio(productoId)
+                const lista = (campo) => filas.filter((q) => q[campo] > 0).map((q) => q.sigla + ' ' + this.dinero(q[campo])).join(' · ')
+
+                if (! this.tienePrecio(productoId)) {
+                    return 'Todavía no tiene precio de venta: sale del costo.'
+                }
+
+                if (modo === 'dejar') {
+                    return 'Queda fijo: las compras no lo mueven. Ajustado quedaría en ' + lista('ajustado') + '.'
+                }
+
+                if (modo === 'ajustar') {
+                    return 'Sale del costo nuevo y lo sigue en cada compra. Si lo deja, sigue en ' + lista('precioHoy') + '.'
+                }
+
+                return 'Como está hoy: ' + filas.map((q) => q.sigla + (q.seDeja ? ' es fijo y se queda' : ' va con % y se ajusta')).join('; ') + '.'
+            },
+
+            {{-- Las que con el precio que queda se venden bajo el costo. --}}
+            bajoElCosto(productoId) {
+                return this.quedan(productoId).filter((q) => q.bajo).map((q) => q.sigla).join(' y ')
+            },
+
+            {{-- «Cómo queda»: cada presentación del producto (la caja y la unidad) con su costo de hoy, el de esta compra, en cuánto queda y su precio (el que se deja o el ajustado), con ISV si es gravado. --}}
             quedan(productoId) {
                 const p = this.productos[productoId]
                 const porUnidad = this.costoUnidadFinal(productoId)
@@ -766,18 +847,25 @@
                 return (p.presentaciones ?? []).map((pr) => {
                     const suya = lineas.find((linea) => Number(linea.presentacion_id) === Number(pr.id))
                     const final = this.r4(porUnidad * this.trae(pr))
-                    {{-- El de precio fijo pasa a «Con %» con la compra: sale del costo con su % (RegistrarCompra). --}}
                     const margen = Number(pr.margen ?? p.margen)
+                    const costo = this.redondear(this.conIsv(final, p.gravado))
+                    const ajustado = this.redondear(this.conIsv(this.r4(final / (1 - margen)), p.gravado))
+                    const seDeja = this.seDeja(productoId, pr)
+                    const precio = seDeja ? Number(pr.precioHoy) : ajustado
 
                     return {
                         id: pr.id,
                         sigla: pr.sigla,
                         costoHoy: Number(pr.costoHoy) || 0,
                         compra: this.redondear(suya ? this.decimal(suya.costo) : pagado / compradas * this.trae(pr)),
-                        costo: this.redondear(this.conIsv(final, p.gravado)),
+                        costo,
                         precioHoy: Number(pr.precioHoy) || 0,
-                        precio: this.redondear(this.conIsv(this.r4(final / (1 - margen)), p.gravado)),
-                        pct: String(Math.round(margen * 10000) / 100) + ' %' + (Boolean(pr.fijo) && Number(pr.precioHoy) > 0 ? ' (era fijo)' : ''),
+                        precio,
+                        ajustado,
+                        seDeja,
+                        {{-- La que deja de verdad: con el precio que se queda no es la del %. --}}
+                        utilidad: this.porciento(seDeja ? (precio - costo) / precio : margen),
+                        bajo: precio < costo - 0.005,
                     }
                 })
             },
@@ -1181,12 +1269,23 @@
                                             <td><strong x-bind:class="claseCambio(q.costoHoy, q.costo)" x-text="dinero(q.costo)"></strong></td>
                                             <td class="lc-ancho" x-text="q.precioHoy > 0 ? dinero(q.precioHoy) : '—'"></td>
                                             <td><strong x-bind:class="claseCambio(q.precioHoy, q.precio)" x-text="dinero(q.precio)"></strong></td>
-                                            <td class="lc-ancho" x-text="q.pct"></td>
+                                            <td class="lc-ancho" x-bind:class="{ 'lc-bajo': q.bajo }" x-text="q.utilidad"></td>
                                         </tr>
                                     </template>
                                 </tbody>
                             </table>
                             <div class="lc-queda-nota" x-text="notaDeQueda(linea.producto_id)"></div>
+
+                            {{-- ¿En cuánto se sigue vendiendo? --}}
+                            <div class="lc-venta">
+                                <span class="lc-venta-titulo">Precio de venta</span>
+                                <div class="lc-segmento" role="radiogroup" aria-label="Qué se hace con el precio de venta">
+                                    <button type="button" role="radio" x-bind:class="{ 'lc-activo': modoPrecio(linea.producto_id) === 'dejar' }" x-bind:aria-checked="modoPrecio(linea.producto_id) === 'dejar'" x-bind:disabled="! tienePrecio(linea.producto_id)" x-on:click="decidirPrecio(linea.producto_id, 'dejar')">Dejar el precio actual</button>
+                                    <button type="button" role="radio" x-bind:class="{ 'lc-activo': modoPrecio(linea.producto_id) === 'ajustar' }" x-bind:aria-checked="modoPrecio(linea.producto_id) === 'ajustar'" x-on:click="decidirPrecio(linea.producto_id, 'ajustar')" x-text="textoAjustar(linea.producto_id)"></button>
+                                </div>
+                                <span class="lc-venta-nota" x-text="notaDePrecio(linea.producto_id)"></span>
+                                <span class="lc-venta-bajo" x-show="bajoElCosto(linea.producto_id) !== ''" x-text="'Ojo: con ese precio se vende bajo el costo: ' + bajoElCosto(linea.producto_id) + '.'"></span>
+                            </div>
                         </div>
 
                         {{-- Stock infinito en esta bodega: cuánto había antes de la compra (al registrar se le quita) --}}

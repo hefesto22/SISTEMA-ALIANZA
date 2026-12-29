@@ -10,6 +10,7 @@ use App\Domain\Precios\CalculadoraPrecio;
 use App\Domain\Precios\PreciosDeBodega;
 use App\Enums\MetodoCosto;
 use App\Enums\MotivoCambioPrecio;
+use App\Enums\PrecioEnCompra;
 use App\Enums\TipoMovimiento;
 use App\Models\Bodega;
 use App\Models\Compra;
@@ -54,12 +55,13 @@ use Illuminate\Support\Facades\DB;
  *      - último: el de compra.
  *    Todas las presentaciones quedan con ese costo por unidad × lo que
  *    traen: una CJ24 a 240 y una CJ18 a 189 dan el mismo jabón a 10.21.
- * 3. El precio de cada presentación se recalcula con su % de utilidad
- *    (ActualizarPrecioProducto, que deja el historial): siempre cubre su
- *    costo. El de precio fijo pasa a "Con %" con el % que tiene (el suyo o
- *    el del producto o su categoría): desde la compra sale del costo
- *    (2026-12-19, pedido del cliente; antes se quedaba fijo y solo cambiaba
- *    el costo).
+ * 3. El precio de cada presentación (ActualizarPrecioProducto, que deja el
+ *    historial): la que va con % se recalcula con el suyo y la de precio
+ *    fijo se queda en su monto, solo cambia el costo. En la compra se
+ *    puede escoger otra cosa por producto (precio_venta, PrecioEnCompra;
+ *    2026-12-29, pedido del cliente): dejar el precio de hoy, que queda
+ *    fijo, o ajustarlo con el %, que queda "Con %". Del 2026-12-19 al
+ *    2026-12-29 el fijo siempre pasaba a "Con %".
  * 4. Suma a la existencia de esa presentación en ESA bodega y deja el
  *    renglón en el kárdex.
  *
@@ -81,7 +83,7 @@ use Illuminate\Support\Facades\DB;
  * el 2026-12-19 igual: pasa a ser de cada bodega donde se vende (en las
  * demás se sigue vendiendo sin límite) y en la de la compra se quita así.
  *
- * @phpstan-type LineaDeCompra array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total?: float|null, confirmado?: bool}
+ * @phpstan-type LineaDeCompra array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total?: float|null, confirmado?: bool, precio_venta?: string|null}
  */
 final class RegistrarCompra
 {
@@ -210,8 +212,11 @@ final class RegistrarCompra
             // compra y un despacho al mismo tiempo bloquean en el mismo orden.
             usort($lineas, fn (array $a, array $b): int => [$a['producto_id'], $a['presentacion_id']] <=> [$b['producto_id'], $b['presentacion_id']]);
 
+            // Antes de que entre ninguna: así vale lo mismo para todas las líneas del producto.
+            $precios = self::preciosDeVenta($lineas, $bodega->id);
+
             foreach ($lineas as $linea) {
-                $item = $this->linea($compra, $bodega, $proveedor, $linea, $metodo, $usuario);
+                $item = $this->linea($compra, $bodega, $proveedor, $linea, $precios[$linea['producto_id']] ?? [], $metodo, $usuario);
                 $subtotal += $item->subtotal;
                 $isv += $item->isv;
             }
@@ -231,7 +236,7 @@ final class RegistrarCompra
     /**
      * Lo que trae la compra por validar, como lo recibe validar().
      *
-     * @return array{0: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool}>, 1: array<int, array<int, int>>}
+     * @return array{0: list<array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null}>, 1: array<int, array<int, int>>}
      */
     public static function delBorrador(Compra $compra): array
     {
@@ -251,6 +256,7 @@ final class RegistrarCompra
                 'costo'           => is_numeric($linea['costo'] ?? null) ? (float) $linea['costo'] : 0.0,
                 'total'           => is_numeric($linea['total'] ?? null) ? (float) $linea['total'] : null,
                 'confirmado'      => ($linea['confirmado'] ?? false) === true,
+                'precio_venta'    => is_string($linea['precio_venta'] ?? null) ? $linea['precio_venta'] : null,
             ];
         }
 
@@ -271,7 +277,7 @@ final class RegistrarCompra
      *
      * @param LineaDeCompra $linea
      *
-     * @return array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool}
+     * @return array{producto_id: int, presentacion_id: int, cantidad: int, costo: float, total: float|null, confirmado: bool, precio_venta: string|null}
      */
     public static function alDia(array $linea): array
     {
@@ -284,6 +290,7 @@ final class RegistrarCompra
             'costo'           => $total > 0 && $linea['cantidad'] > 0 ? round($total / $linea['cantidad'], 4) : $linea['costo'],
             'total'           => $total > 0 ? $total : null,
             'confirmado'      => $linea['confirmado'] ?? false,
+            'precio_venta'    => $linea['precio_venta'] ?? null,
         ];
     }
 
@@ -445,6 +452,34 @@ final class RegistrarCompra
     }
 
     /**
+     * Qué se hace con el precio de venta de cada producto de la compra, como
+     * se escogió (PrecioEnCompra): [producto => [presentación => si queda
+     * fijo en el que tiene]]. La que no queda fija sale del costo con su %.
+     *
+     * @param list<LineaDeCompra> $lineas
+     *
+     * @return array<int, array<int, array{fijo: bool}>>
+     */
+    private static function preciosDeVenta(array $lineas, int $bodegaId): array
+    {
+        $decisiones = [];
+
+        foreach ($lineas as $linea) {
+            $decisiones[$linea['producto_id']] ??= PrecioEnCompra::tryFrom($linea['precio_venta'] ?? '');
+        }
+
+        $precios = [];
+
+        foreach ($decisiones as $productoId => $decision) {
+            foreach (PreciosDeBodega::deProducto($productoId, $bodegaId) as $id => $presentacion) {
+                $precios[$productoId][$id] = ['fijo' => PrecioEnCompra::seDeja($decision, $presentacion->precio, $presentacion->precio_fijo)];
+            }
+        }
+
+        return $precios;
+    }
+
+    /**
      * Costo (sin ISV) con que queda cuando entran $entran a $costoEntra y
      * había $existencia (en la bodega) a $costoActual. Las
      * cantidades pesan igual en cualquier medida: unidades con costos de la
@@ -461,8 +496,9 @@ final class RegistrarCompra
 
     /**
      * @param LineaDeCompra $linea
+     * @param array<int, array{fijo: bool}> $precios si cada presentación del producto queda con precio fijo (preciosDeVenta())
      */
-    private function linea(Compra $compra, Bodega $bodega, Proveedor $proveedor, array $linea, MetodoCosto $metodo, User $usuario): CompraItem
+    private function linea(Compra $compra, Bodega $bodega, Proveedor $proveedor, array $linea, array $precios, MetodoCosto $metodo, User $usuario): CompraItem
     {
         $producto = Producto::query()->with('categoria')->lockForUpdate()->findOrFail($linea['producto_id']);
 
@@ -504,13 +540,21 @@ final class RegistrarCompra
         $costoAnterior = $producto->precio_actualizado_at === null ? null : $presentacion->costo;
         $costoNuevo = self::costoNuevo($metodo, $hay, $presentacion->costo, $unidades, $costoCompra);
 
-        // El precio fijo pasa a "Con %": desde la compra sale del costo con el % que tiene.
-        $conPorcentaje = array_fill_keys(array_map(intval(...), Presentacion::query()->where('producto_id', $producto->id)->pluck('id')->all()), ['fijo' => false]);
+        // Cómo estaban los precios de venta: se guarda por si se anula la compra.
+        $antes = PreciosDeBodega::deProducto($producto->id, $bodega->id);
 
-        $this->precios->ejecutar($producto, MotivoCambioPrecio::Compra, $usuario, $conPorcentaje, "COMPRA {$compra->numero} · {$bodega->nombre}", costos: [$presentacion->id => $costoNuevo], bodegaId: $bodega->id);
+        $this->precios->ejecutar($producto, MotivoCambioPrecio::Compra, $usuario, $precios, "COMPRA {$compra->numero} · {$bodega->nombre}", costos: [$presentacion->id => $costoNuevo], bodegaId: $bodega->id);
         $presentacion->refresh();
         PreciosDeBodega::aplicar([$presentacion], $bodega->id);
         $presentacion->setRelation('producto', $producto);
+        $despues = PreciosDeBodega::deProducto($producto->id, $bodega->id);
+        $preciosVenta = [];
+
+        foreach ($antes as $id => $suya) {
+            $quedo = $despues[$id] ?? $suya;
+            $preciosVenta[] = ['presentacion_id' => $suya->id, 'antes' => $suya->precio, 'antes_fijo' => $suya->precio_fijo, 'despues' => $quedo->precio, 'despues_fijo' => $quedo->precio_fijo];
+        }
+
         PreciosDeBodega::marcar($bodega->id, [$producto->id], true);
 
         $this->mover->ejecutar($bodega->id, $presentacion, $cantidad, TipoMovimiento::Compra, $usuario, compraId: $compra->id, costo: $costoCompra, nota: "COMPRA {$compra->numero}");
@@ -534,6 +578,7 @@ final class RegistrarCompra
             'costo_anterior'  => $costoAnterior,
             'costo_nuevo'     => $presentacion->costo,
             'precio_nuevo'    => $presentacion->precio,
+            'precios_venta'   => $preciosVenta,
         ]);
     }
 }
