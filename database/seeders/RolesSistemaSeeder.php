@@ -85,6 +85,10 @@ class RolesSistemaSeeder extends Seeder
             Rol::Promociones->value => [
                 ...$this->permisos('Promocion', ['viewAny', 'view', 'create', 'update', 'delete']),
             ],
+            // La factura mensual de servicios a Jaremar (2026-12-30): ni administración la ve.
+            Rol::FacturasJaremar->value => [
+                ...$this->permisos('FacturaServicio', ['viewAny', 'view', 'create', 'update']),
+            ],
             Rol::Vendedor->value => [
                 ...$this->permisos('Cliente', ['viewAny', 'view', 'create', 'update']),
                 ...$this->permisos('Pedido', ['viewAny', 'view', 'create', 'update', 'delete']),

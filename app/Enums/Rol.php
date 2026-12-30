@@ -13,6 +13,8 @@ namespace App\Enums;
  *  Promociones   → pone las promociones y los planes del proveedor de todas
  *                  las bodegas (2026-12-16, pedido del cliente: solo Sophia,
  *                  administración y el super admin las ponen).
+ *  Facturas a Jaremar → hace la factura mensual de servicios a Jaremar, solo
+ *                  en alianza (2026-12-30, pedido del cliente: solo Sophia).
  */
 enum Rol: string
 {
@@ -20,4 +22,5 @@ enum Rol: string
     case Bodega = 'bodega';
     case Vendedor = 'vendedor';
     case Promociones = 'promociones';
+    case FacturasJaremar = 'facturas_jaremar';
 }

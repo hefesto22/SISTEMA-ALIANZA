@@ -9,6 +9,7 @@ use App\Models\ComisionPeriodo;
 use App\Models\Compra;
 use App\Models\Devolucion;
 use App\Models\Factura;
+use App\Models\FacturaServicio;
 use App\Models\MovimientoInventario;
 use App\Models\Pedido;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +41,8 @@ final class LimpiarMovimientos
         'comision_facturas',
         'comision_liquidaciones',
         'comision_periodos',
+        'factura_servicio_items',
+        'facturas_servicio',
         'facturas',
         'movimientos_inventario',
         'existencias',
@@ -102,6 +105,13 @@ final class LimpiarMovimientos
 
         if ($delSar !== []) {
             return 'Hay facturas de un CAI del SAR ('.implode(', ', $delSar).')';
+        }
+
+        /** @var list<string> $servicios */
+        $servicios = FacturaServicio::query()->where('cai', '!=', Cai::PRUEBA)->orderBy('numero')->limit(5)->pluck('numero')->all();
+
+        if ($servicios !== []) {
+            return 'Hay facturas a Jaremar de un CAI del SAR ('.implode(', ', $servicios).')';
         }
 
         /** @var list<string> $notas */

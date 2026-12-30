@@ -120,7 +120,7 @@ class Cai extends Model
         });
 
         static::updating(function (Cai $cai): void {
-            if ($cai->isDirty('rango_desde') && ! $cai->facturas()->exists()) {
+            if ($cai->isDirty('rango_desde') && ! $cai->estaUsado()) {
                 $cai->siguiente = $cai->rango_desde;
             }
         });
@@ -142,6 +142,24 @@ class Cai extends Model
     public function facturas(): HasMany
     {
         return $this->hasMany(Factura::class);
+    }
+
+    /**
+     * Las de servicios a Jaremar: toman su número del mismo correlativo.
+     *
+     * @return HasMany<FacturaServicio, $this>
+     */
+    public function facturasServicio(): HasMany
+    {
+        return $this->hasMany(FacturaServicio::class);
+    }
+
+    /**
+     * Si ya salió alguna factura con él: no se borra ni se le cambia el rango.
+     */
+    public function estaUsado(): bool
+    {
+        return $this->facturas()->exists() || $this->facturasServicio()->exists();
     }
 
     /**

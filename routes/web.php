@@ -22,6 +22,7 @@ declare(strict_types=1);
 use App\Http\Controllers\FaviconController;
 use App\Http\Controllers\ImprimirCargaController;
 use App\Http\Controllers\ImprimirDevolucionController;
+use App\Http\Controllers\ImprimirFacturaServicioController;
 use App\Http\Controllers\ImprimirOrdenDeCambioController;
 use App\Http\Controllers\ImprimirPedidoController;
 use App\Http\Controllers\ImprimirPedidosController;
@@ -68,6 +69,11 @@ Route::middleware(['panel:admin', Authenticate::class, AuthenticateSession::clas
     // Nota de crédito o constancia de una devolución.
     Route::get('devoluciones/{devolucion}/imprimir', ImprimirDevolucionController::class)
         ->name('devoluciones.imprimir');
+
+    // Factura de servicios a Jaremar (Facturas a Jaremar, en alianza).
+    Route::get('facturas-jaremar/{factura}/imprimir', ImprimirFacturaServicioController::class)
+        ->whereNumber('factura')
+        ->name('facturas-jaremar.imprimir');
 
     // Órdenes de cambio (?ids=1,2,3): lo que se le lleva al cliente por un cambio por cambio.
     Route::get('cambios/imprimir', ImprimirOrdenDeCambioController::class)

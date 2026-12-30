@@ -62,7 +62,7 @@ class CaiResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        $usado = fn (?Cai $record): bool => $record !== null && $record->facturas()->exists();
+        $usado = fn (?Cai $record): bool => $record !== null && $record->estaUsado();
 
         return $schema
             ->columns(3)

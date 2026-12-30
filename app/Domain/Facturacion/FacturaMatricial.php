@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace App\Domain\Facturacion;
 
 use App\Domain\Creditos\CuentaDelCliente;
+use App\Models\Bodega;
 use App\Models\DatosFiscales;
+use App\Models\Factura;
+use App\Models\FacturaServicio;
 use App\Models\Pedido;
 use App\Models\Ruta;
+use App\Models\UnidadMedida;
 use App\Support\NumeroALetras;
 use Illuminate\Support\Str;
 
@@ -33,6 +37,10 @@ use Illuminate\Support\Str;
  * tabla. Todas menos la última terminan con "Continua en la pagina N"; los
  * totales y las firmas van en la última. Un producto (con sus notas) nunca
  * queda partido entre dos formas.
+ *
+ * La factura de servicios a Jaremar (FacturaServicio, 2026-12-30), que no
+ * sale de un pedido, va con el mismo formato: un renglón por sede y, en
+ * lugar de la ruta y el pedido, solo el vendedor.
  *
  * Ajustes en config/escp.php.
  */
@@ -66,11 +74,11 @@ final class FacturaMatricial
      *
      * @return list<list<string>>
      */
-    public function paginas(Pedido $pedido): array
+    public function paginas(Pedido|FacturaServicio $documento): array
     {
-        ['titulos' => $titulos, 'renglones' => $renglones] = $this->tabla($pedido);
-        $pie = $this->pie($pedido);
-        $encabezado = $this->encabezado($pedido);
+        ['titulos' => $titulos, 'renglones' => $renglones] = $documento instanceof Pedido ? $this->tabla($documento) : $this->tablaDeServicio($documento);
+        $pie = $this->pie($documento);
+        $encabezado = $this->encabezado($documento);
 
         if (count($encabezado) + count($titulos) + self::cuantas($renglones) + count($pie) <= $this->caben) {
             return [[...$encabezado, ...$titulos, ...array_merge(...$renglones), ...$pie]];
@@ -81,7 +89,7 @@ final class FacturaMatricial
         // cliente; todas menos la última terminan con "Continua en la pagina N".
         $hojas = [];
         $hoja = [];
-        $espacio = $this->caben - count($this->encabezado($pedido, 'Pagina 99 de 99')) - count($titulos) - 1;
+        $espacio = $this->caben - count($this->encabezado($documento, 'Pagina 99 de 99')) - count($titulos) - 1;
 
         foreach ($renglones as $renglon) {
             if ($hoja !== [] && self::cuantas($hoja) + count($renglon) > $espacio) {
@@ -105,7 +113,7 @@ final class FacturaMatricial
 
         foreach ($hojas as $i => $productos) {
             $numero = 'Pagina '.($i + 1).' de '.$total;
-            $lineas = $i === 0 ? $this->encabezado($pedido, $numero) : [$this->continuacion($pedido, $numero)];
+            $lineas = $i === 0 ? $this->encabezado($documento, $numero) : [$this->continuacion($documento, $numero)];
 
             if ($productos !== []) {
                 $lineas = [...$lineas, ...$titulos, ...array_merge(...$productos)];
@@ -219,41 +227,98 @@ final class FacturaMatricial
      *
      * @return list<string>
      */
-    private function encabezado(Pedido $pedido, string $pagina = ''): array
+    private function encabezado(Pedido|FacturaServicio $documento, string $pagina = ''): array
+    {
+        return $documento instanceof Pedido ? $this->encabezadoDePedido($documento, $pagina) : $this->encabezadoDeServicio($documento, $pagina);
+    }
+
+    /**
+     * El negocio: el nombre, la dirección, RTN, teléfono y correo, y la raya con el establecimiento.
+     *
+     * @return list<string>
+     */
+    private function emisor(Bodega $bodega): array
     {
         $f = $this->fiscales;
-        $factura = $pedido->factura;
         $razon = $f->razon_social ?: $f->nombreParaMostrar();
         $comercial = filled($f->nombre_comercial) && $f->nombre_comercial !== $razon ? $f->nombre_comercial : null;
 
-        $bodega = $pedido->bodega;
         $municipio = $bodega->municipio !== null && ! str_contains(mb_strtoupper($bodega->nombre), mb_strtoupper($bodega->municipio->nombre)) ? $bodega->municipio->etiqueta() : null;
         $establecimiento = self::juntar([$bodega->nombre, $bodega->direccion, $municipio], ', ');
 
-        $lineas = [
+        return [
             ...$this->centrado($razon),
             ...$this->centrado(self::limpio($f->direccion), parejo: true),
             ...$this->centrado(self::juntar([$comercial, filled($f->rtn) ? 'RTN: '.$f->rtn : null, filled($f->telefono) ? 'Tel: '.$f->telefono : null, filled($f->correo) ? 'Correo: '.$f->correo : null]), parejo: true),
             ...$this->divisor('Establecimiento: '.$establecimiento, '='),
         ];
+    }
 
+    /**
+     * La factura: número y fecha, CAI y su fecha límite, y el rango con el sello y la página a su derecha.
+     *
+     * @return list<string>
+     */
+    private function autorizacion(Factura|FacturaServicio $factura, string $pagina): array
+    {
+        $sello = match (true) {
+            ! $factura->exists      => 'VISTA PREVIA',
+            $factura->estaAnulada() => 'ANULADA',
+            ! $this->firmado        => 'COPIA - SIN VALOR FISCAL',
+            default                 => '',
+        };
+
+        return [
+            ...$this->ladoALado("FACTURA No. {$factura->numero}".($factura->exists ? '' : ' (se confirma al imprimir)'), 'Fecha: '.$factura->fecha_emision->format('d/m/Y h:i A')),
+            ...$this->ladoALado("CAI: {$factura->cai}", 'Fecha limite de emision: '.$factura->fecha_limite->format('d/m/Y')),
+            ...$this->ladoALado("Rango autorizado: {$factura->rango_desde} al {$factura->rango_hasta}", self::juntar([$sello, $pagina], ' - ')),
+        ];
+    }
+
+    /**
+     * Si sustituye a una anulada: cuál, y qué hacer con esa hoja.
+     *
+     * @return list<string>
+     */
+    private function sustituye(Factura|FacturaServicio|null $anulada): array
+    {
+        return $anulada === null ? [] : $this->renglon("Sustituye a la factura No. {$anulada->numero}, ANULADA el ".$anulada->anulada_at?->format('d/m/Y').'. Retire esa hoja al cliente y marquela ANULADA.');
+    }
+
+    /**
+     * El de la factura a Jaremar: como el de las demás, sin ruta ni pedido.
+     *
+     * @return list<string>
+     */
+    private function encabezadoDeServicio(FacturaServicio $factura, string $pagina): array
+    {
+        return [
+            ...$this->emisor($factura->bodega),
+            ...$this->autorizacion($factura, $pagina),
+            ...$this->divisor('Cliente', '-'),
+            ...$this->ladoALado(str_pad('Cliente:', self::ETIQUETA).self::limpio($factura->cliente_nombre), 'RTN: '.$factura->cliente_rtn.'   Tel: '.($factura->cliente_telefono ?: '-')),
+            ...$this->conEtiqueta('Direccion:', (string) $factura->cliente_direccion),
+            ...$this->ladoALado(str_pad('Vendedor:', self::ETIQUETA).self::limpio($factura->vendedor), 'Pago: CONTADO'),
+            ...$this->sustituye($factura->reemplazaA),
+            ...$this->exonerado(),
+        ];
+    }
+
+    /**
+     * El de un pedido: con factura o, si todavía no tiene, el del pedido.
+     *
+     * @return list<string>
+     */
+    private function encabezadoDePedido(Pedido $pedido, string $pagina): array
+    {
+        $factura = $pedido->factura;
+        $lineas = $this->emisor($pedido->bodega);
         $cliente = $pedido->cliente;
         $total = $factura->total ?? $pedido->total;
         $receptor = $factura !== null ? Receptor::deFactura($factura) : Receptor::para($cliente, (float) $total);
 
         if ($factura !== null) {
-            $sello = match (true) {
-                ! $factura->exists => 'VISTA PREVIA',
-                ! $this->firmado   => 'COPIA - SIN VALOR FISCAL',
-                default            => '',
-            };
-
-            $lineas = [
-                ...$lineas,
-                ...$this->ladoALado("FACTURA No. {$factura->numero}".($factura->exists ? '' : ' (se confirma al imprimir)'), 'Fecha: '.$factura->fecha_emision->format('d/m/Y h:i A')),
-                ...$this->ladoALado("CAI: {$factura->cai}", 'Fecha limite de emision: '.$factura->fecha_limite->format('d/m/Y')),
-                ...$this->ladoALado("Rango autorizado: {$factura->rango_desde} al {$factura->rango_hasta}", self::juntar([$sello, $pagina], ' - ')),
-            ];
+            $lineas = [...$lineas, ...$this->autorizacion($factura, $pagina)];
         } else {
             $lineas = [
                 ...$lineas,
@@ -293,14 +358,8 @@ final class FacturaMatricial
             $lineas = [...$lineas, ...$this->renglon('Fuera de ruta: '.$pedido->motivo_fuera_ruta)];
         }
 
-        $anulada = $factura?->reemplazaA;
-
-        if ($anulada !== null) {
-            $lineas = [...$lineas, ...$this->renglon("Sustituye a la factura No. {$anulada->numero}, ANULADA el ".$anulada->anulada_at?->format('d/m/Y').'. Retire esa hoja al cliente y marquela ANULADA.')];
-        }
-
         if ($factura !== null) {
-            $lineas = [...$lineas, ...$this->exonerado()];
+            $lineas = [...$lineas, ...$this->sustituye($factura->reemplazaA), ...$this->exonerado()];
         }
 
         return $lineas;
@@ -311,17 +370,22 @@ final class FacturaMatricial
      * el cliente y "(continuacion)", con la página a la derecha. Siempre una
      * sola línea: si no cabe, el nombre del cliente se acorta.
      */
-    private function continuacion(Pedido $pedido, string $pagina): string
+    private function continuacion(Pedido|FacturaServicio $documento, string $pagina): string
     {
-        $factura = $pedido->factura;
-        $documento = self::ascii($factura !== null ? "FACTURA No. {$factura->numero}" : 'PEDIDO No. '.$pedido->numero);
-        $receptor = $factura !== null ? Receptor::deFactura($factura) : Receptor::para($pedido->cliente, (float) $pedido->total);
-        $nombre = self::ascii(self::limpio($receptor->nombre));
-        $izquierda = $documento.'   (continuacion)';
+        $factura = $documento instanceof Pedido ? $documento->factura : $documento;
+        $titulo = self::ascii($factura !== null ? "FACTURA No. {$factura->numero}" : 'PEDIDO No. '.$documento->numero);
+        $receptor = match (true) {
+            $factura instanceof FacturaServicio => $factura->cliente_nombre,
+            $factura !== null                   => Receptor::deFactura($factura)->nombre,
+            $documento instanceof Pedido        => Receptor::para($documento->cliente, (float) $documento->total)->nombre,
+            default                             => '',
+        };
+        $nombre = self::ascii(self::limpio($receptor));
+        $izquierda = $titulo.'   (continuacion)';
         $cabe = $this->ancho - strlen($pagina) - 2 - strlen($izquierda) - strlen('   Cliente: ');
 
         if ($cabe >= 8 && $nombre !== '') {
-            $izquierda = $documento.'   Cliente: '.rtrim(substr($nombre, 0, $cabe)).'   (continuacion)';
+            $izquierda = $titulo.'   Cliente: '.rtrim(substr($nombre, 0, $cabe)).'   (continuacion)';
         }
 
         $espacio = $this->ancho - strlen($izquierda) - strlen($pagina);
@@ -373,6 +437,43 @@ final class FacturaMatricial
             $conDescuento = $conDescuento || $renglon->descuento() != 0.0;
         }
 
+        return $this->armarTabla($filas, $notas, $conDescuento);
+    }
+
+    /**
+     * La de la factura a Jaremar: una unidad por sede, con su subtotal de precio.
+     *
+     * @return array{titulos: list<string>, renglones: list<list<string>>}
+     */
+    private function tablaDeServicio(FacturaServicio $factura): array
+    {
+        $filas = [];
+
+        foreach ($factura->items as $item) {
+            $filas[] = [
+                'cj'          => '',
+                'un'          => '1 '.UnidadMedida::BASE,
+                'codigo'      => self::ascii($item->codigo),
+                'descripcion' => self::ascii(self::limpio($item->descripcion)),
+                'precio'      => number_format($item->subtotal, 2),
+                'descuento'   => number_format(0, 2),
+                'isv'         => number_format($item->isv, 2),
+                'total'       => number_format($item->total, 2),
+                'letra'       => 'G',
+            ];
+        }
+
+        return $this->armarTabla($filas, array_fill(0, count($filas), []), conDescuento: false);
+    }
+
+    /**
+     * @param list<array<string, string>> $filas
+     * @param list<list<string>> $notas las de cada fila
+     *
+     * @return array{titulos: list<string>, renglones: list<list<string>>}
+     */
+    private function armarTabla(array $filas, array $notas, bool $conDescuento): array
+    {
         $columnas = ['cj' => 'Bulto', 'un' => 'Unid.', 'codigo' => 'Codigo', 'precio' => 'P.Unit', 'descuento' => 'Desc.', 'isv' => 'ISV', 'total' => 'Total', 'letra' => ''];
 
         if (! $conDescuento) {
@@ -455,16 +556,19 @@ final class FacturaMatricial
      *
      * @return list<string>
      */
-    private function pie(Pedido $pedido): array
+    private function pie(Pedido|FacturaServicio $documento): array
     {
-        $factura = $pedido->factura;
+        $pedido = $documento instanceof Pedido ? $documento : null;
+        $factura = $documento instanceof Pedido ? $documento->factura : $documento;
 
-        [$exento, $gravado] = $factura !== null
-            ? [$factura->importe_exento, $factura->importe_gravado]
-            : EmitirFactura::importes($pedido);
-        $descuento = $factura->descuento ?? $pedido->descuento;
-        $isv = $factura->isv ?? $pedido->isv;
-        $total = $factura->total ?? $pedido->total;
+        [$exento, $gravado, $descuento] = match (true) {
+            $factura instanceof FacturaServicio => [0.0, $factura->importe_gravado, 0.0],
+            $factura !== null                   => [$factura->importe_exento, $factura->importe_gravado, $factura->descuento],
+            $pedido !== null                    => [...EmitirFactura::importes($pedido), $pedido->descuento],
+            default                             => [0.0, 0.0, 0.0],
+        };
+        $isv = $factura->isv ?? $documento->isv;
+        $total = $factura->total ?? $documento->total;
 
         $importes = [
             ['Importe Exonerado:', 0.0],
@@ -501,15 +605,15 @@ final class FacturaMatricial
         $izquierda = max(self::DESCRIPCION_MINIMA, $this->ancho - $bloque - 2);
         $grupos = [];
 
-        if (filled($pedido->notas)) {
+        if (filled($pedido?->notas)) {
             $grupos[] = ['Observaciones:', ...array_map(fn (string $parte): string => '  '.$parte, self::partir(self::ascii(self::limpio($pedido->notas)), $izquierda - 2))];
         }
 
-        $grupos[] = self::partirTodas(['G = gravado 15%, E = exento', RenglonFactura::leyenda(RenglonFactura::delPedido($pedido, $pedido->estaValidado()))], $izquierda);
+        $grupos[] = self::partirTodas(['G = gravado 15%, E = exento', $pedido !== null ? RenglonFactura::leyenda(RenglonFactura::delPedido($pedido, $pedido->estaValidado())) : 'UN = unidad'], $izquierda);
 
         if ($factura !== null) {
             $grupos[] = self::partirTodas([$this->fiscales->leyenda ?: 'La Factura Es Un Derecho, Exijala', 'Original: Cliente - Copia: Emisor'], $izquierda);
-        } elseif (! $pedido->estaValidado()) {
+        } elseif ($pedido !== null && ! $pedido->estaValidado()) {
             $grupos[] = self::partirTodas(['Pedido pendiente: cantidades pedidas y precios de hoy; bodega confirma al validar.'], $izquierda);
         }
 

@@ -38,6 +38,6 @@ class CaiPolicy
 
     public function delete(AuthUser $authUser, Cai $cai): bool
     {
-        return $authUser->can('Delete:Cai') && ! $cai->facturas()->exists();
+        return $authUser->can('Delete:Cai') && ! $cai->estaUsado();
     }
 }

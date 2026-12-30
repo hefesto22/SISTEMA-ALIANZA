@@ -106,6 +106,7 @@ class User extends Authenticatable implements FilamentUser
             Rol::Bodega->value,
             Rol::Vendedor->value,
             Rol::Promociones->value,
+            Rol::FacturasJaremar->value,
         ]);
     }
 

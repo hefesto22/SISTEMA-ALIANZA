@@ -177,7 +177,8 @@ final class UsuariosDeBodega
                 }
 
                 $usuario->save();
-                $usuario->syncRoles(self::roles($persona));
+                // Facturas a Jaremar no viene en la lista (la da el super admin): si la tiene, se le queda.
+                $usuario->syncRoles([...self::roles($persona), ...($usuario->hasRole(Rol::FacturasJaremar->value) ? [Rol::FacturasJaremar->value] : [])]);
             }
 
             foreach ($plan['borrar'] as $usuario) {

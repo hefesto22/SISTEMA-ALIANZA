@@ -221,10 +221,10 @@ class UserForm
         $query = Role::query()->orderBy('name');
 
         if ($usuario === null || ! $usuario->esSuperAdmin()) {
-            $query->where('name', '!=', Utils::getSuperAdminName());
+            $query->whereNotIn('name', self::soloDelSuperAdmin());
         }
 
-        $orden = array_flip([Rol::Administrador->value, Rol::Bodega->value, Rol::Vendedor->value, Rol::Promociones->value]);
+        $orden = array_flip([Rol::Administrador->value, Rol::Bodega->value, Rol::Vendedor->value, Rol::Promociones->value, Rol::FacturasJaremar->value]);
         $roles = $query->get()->sortBy(fn (Role $rol): int => $orden[(string) $rol->getAttribute('name')] ?? 9);
         $opciones = [];
 
@@ -281,8 +281,8 @@ class UserForm
     }
 
     /**
-     * Los roles que puede asignar quien edita: todos menos super admin,
-     * salvo que él mismo sea super admin.
+     * Los roles que puede asignar quien edita: todos menos super admin y
+     * Facturas a Jaremar, salvo que él mismo sea super admin.
      *
      * @param Builder<Model> $query
      *
@@ -294,7 +294,17 @@ class UserForm
 
         return $usuario !== null && $usuario->esSuperAdmin()
             ? $query
-            : $query->where('name', '!=', Utils::getSuperAdminName());
+            : $query->whereNotIn('name', self::soloDelSuperAdmin());
+    }
+
+    /**
+     * Los roles que solo da el super admin.
+     *
+     * @return list<string>
+     */
+    private static function soloDelSuperAdmin(): array
+    {
+        return [Utils::getSuperAdminName(), Rol::FacturasJaremar->value];
     }
 
     private static function esElMismo(?User $record): bool
