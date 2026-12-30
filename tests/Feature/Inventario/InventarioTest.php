@@ -13,6 +13,7 @@ use App\Domain\Pedidos\RecalcularPedido;
 use App\Domain\Pedidos\ValidarDespacho;
 use App\Domain\Precios\ActualizarPrecioProducto;
 use App\Domain\Precios\PreciosDeBodega;
+use App\Domain\Productos\GuardarPresentaciones;
 use App\Enums\EstadoPedido;
 use App\Enums\MetodoCosto;
 use App\Enums\MotivoCambioPrecio;
@@ -991,6 +992,47 @@ test('un costo que cambia más de 50 % no se registra hasta confirmar que está 
     $this->caja->forceFill(['costo' => 0])->save();
 
     expect($sinConfirmar(9999.0))->toBe([]);
+});
+
+test('un producto recién creado, todavía sin costo, llega a la compra con su % de utilidad: el suyo o el de su categoría', function (): void {
+    $this->producto->categoria->forceFill(['margen' => 0.16])->save();
+    $this->actingAs($this->admin);
+
+    $crear = function (string $codigo, ?float $margen): void {
+        $nuevo = Producto::query()->create([
+            'proveedor_id'     => $this->proveedor->id,
+            'categoria_id'     => $this->producto->categoria_id,
+            'codigo'           => $codigo,
+            'descripcion'      => "GALLETA NUEVA {$codigo}",
+            'unidad_medida_id' => $this->producto->unidad_medida_id,
+            'margen'           => $margen,
+            'gravado'          => true,
+            'activo'           => true,
+        ]);
+        app(GuardarPresentaciones::class)->ejecutar($nuevo, true, [
+            ['id' => null, 'unidad_medida_id' => $this->caja->unidad_medida_id, 'contenido' => 12, 'activo' => true, 'costo' => null, 'precio' => null],
+        ]);
+    };
+    $crear('NUEVA-22', 0.22);
+    $crear('NUEVA-CAT', null);
+
+    $buscar = function (string $codigo): array {
+        /** @var list<array<string, mixed>> $resultados */
+        $resultados = Livewire::test(CreateCompra::class)
+            ->fillForm(['bodega_id' => $this->bodega->id, 'proveedor_id' => $this->proveedor->id])
+            ->instance()
+            ->callSchemaComponentMethod('form.lineas', 'buscarProductos', ['buscar' => $codigo]);
+
+        return $resultados[0];
+    };
+
+    expect(array_column($buscar('NUEVA-22')['presentaciones'], 'margen'))->toBe([0.22, 0.22])
+        ->and(array_column($buscar('NUEVA-22')['presentaciones'], 'costoHoy'))->toBe([0.0, 0.0])
+        ->and(array_column($buscar('NUEVA-CAT')['presentaciones'], 'margen'))->toBe([0.16, 0.16]);
+
+    // En la línea sale desde que entra, sin esperar el costo.
+    expect((string) file_get_contents(resource_path('views/filament/compras/lineas-compra.blade.php')))
+        ->toContain('x-show="! sigue(i)" x-text="\'Utilidad \' + utilidadDe(productos[linea.producto_id])"');
 });
 
 test('en la vista de las líneas de la compra no hay comillas dobles dentro de x-data: cierran el atributo y la lista sale como texto', function (): void {

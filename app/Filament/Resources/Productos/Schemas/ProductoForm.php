@@ -100,13 +100,15 @@ class ProductoForm
                         TextInput::make('margen')
                             ->label('% de utilidad propio')
                             ->placeholder('El de la categoría')
+                            ->helperText('Solo si es otro que el de la categoría. Vacío o en 0, usa el de la categoría.')
                             ->numeric()
                             ->minValue(0)
                             ->maxValue(99.99)
                             ->step(0.01)
                             ->suffix('%')
                             ->formatStateUsing(fn (mixed $state): ?float => is_numeric($state) ? round((float) $state * 100, 2) : null)
-                            ->dehydrateStateUsing(fn (mixed $state): ?float => is_numeric($state) ? round((float) $state / 100, 4) : null),
+                            // El 0 no es un % propio: con él se vendería al costo (2026-12-30). Para eso está «Con %» en Actualizar precio.
+                            ->dehydrateStateUsing(fn (mixed $state): ?float => is_numeric($state) && (float) $state > 0 ? round((float) $state / 100, 4) : null),
                         Toggle::make('gravado')
                             ->label('Paga ISV')
                             ->helperText('Apagado = exento.')

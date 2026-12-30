@@ -40,6 +40,11 @@
     que va con % se ajusta. Si con el precio que queda se vende bajo el
     costo, lo avisa.
 
+    El % de utilidad sale en la línea desde que entra el producto, también
+    sin costo todavía (2026-12-30, pedido del cliente: al producto recién
+    creado no se le veía): el suyo o el de su categoría y, con el costo
+    escrito, el que de verdad queda (utilidadDe()). En el buscador también.
+
     Si el costo cambia más de 25 % contra el de hoy avisa; con más de 50 %
     hay que marcar «Sí, el costo está bien» (linea.confirmado; se desmarca
     si el costo cambia) y sin eso no se registra
@@ -161,6 +166,8 @@
             .lc-sub .lc-baja { color: var(--success-600); }
             .dark .lc-sub .lc-sube { color: var(--danger-400); }
             .dark .lc-sub .lc-baja { color: var(--success-400); }
+            .lc-sub .lc-utilidad { font-weight: 700; color: var(--primary-600); }
+            .dark .lc-sub .lc-utilidad { color: var(--primary-300); }
             .lc-aviso-costo { font-weight: 600; color: var(--warning-600); }
             .dark .lc-aviso-costo { color: var(--warning-400); }
             .lc-pista { color: var(--danger-600); font-weight: 600; }
@@ -973,6 +980,27 @@
                 return String(Math.round(parte * 10000) / 100) + ' %'
             },
 
+            {{-- El % de utilidad del producto: «22 %» o, si no es el mismo en todas, «CJ12 24 % · UN 22 %». Con el costo escrito, el que queda; sin él, el suyo (o el de su categoría) y, si su precio es fijo, el que deja con el costo de hoy. --}}
+            utilidadDe(p) {
+                const quedan = this.quedan(p?.id)
+                const suyas = (p?.presentaciones ?? []).map((pr) => {
+                    const queda = quedan.find((q) => Number(q.id) === Number(pr.id))
+                    const precio = Number(pr.precioHoy)
+
+                    if (queda) {
+                        return [pr.sigla, queda.utilidad]
+                    }
+
+                    if (this.seDeja(p.id, pr)) {
+                        return [pr.sigla, Number(pr.costoHoy) > 0 ? this.porciento((precio - Number(pr.costoHoy)) / precio) : 'según su precio fijo (' + this.dinero(precio) + ')']
+                    }
+
+                    return [pr.sigla, this.porciento(Number(pr.margen ?? p.margen))]
+                })
+
+                return new Set(suyas.map(([, utilidad]) => utilidad)).size === 1 ? suyas[0][1] : suyas.map((suya) => suya.join(' ')).join(' · ')
+            },
+
             {{-- «Ajustar con 16 %» o, si cada una tiene el suyo, «Ajustar con su %». --}}
             textoAjustar(productoId) {
                 const p = this.productos[productoId]
@@ -1000,6 +1028,13 @@
                 }
 
                 return 'Como está hoy: ' + filas.map((q) => q.sigla + (q.seDeja ? ' es fijo y se queda' : ' va con % y se ajusta')).join('; ') + '.'
+            },
+
+            {{-- Si alguna sale del costo con 0 %: se vendería sin ganar nada. --}}
+            sinUtilidad(productoId) {
+                const p = this.productos[productoId]
+
+                return (p?.presentaciones ?? []).some((pr) => ! this.seDeja(productoId, pr) && Number(pr.margen ?? p.margen) <= 0)
             },
 
             {{-- Las que con el precio que queda se venden bajo el costo. --}}
@@ -1304,7 +1339,7 @@
                     <button type="button" class="lc-resultado" x-on:click="agregar(p)">
                         <span>
                             <span class="lc-resultado-nombre" x-text="p.descripcion"></span>
-                            <span class="lc-resultado-meta" x-text="p.codigo + ' · ' + (p.presentaciones ?? []).map((pr) => pr.sigla).join(' · ') + (p.gravado ? '' : ' · exento') + (p.infinito === 'aqui' ? ' · ∞ stock infinito en esta bodega' : (p.infinito === 'todas' ? ' · ∞ stock infinito' : ''))"></span>
+                            <span class="lc-resultado-meta" x-text="p.codigo + ' · ' + (p.presentaciones ?? []).map((pr) => pr.sigla).join(' · ') + (p.gravado ? '' : ' · exento') + ' · utilidad ' + utilidadDe(p) + (p.infinito === 'aqui' ? ' · ∞ stock infinito en esta bodega' : (p.infinito === 'todas' ? ' · ∞ stock infinito' : ''))"></span>
                             <span class="lc-resultado-otro" x-show="p.deOtro" x-text="'De ' + (p.proveedorNombre ?? 'otro proveedor') + ': al registrar queda que este proveedor también lo vende'"></span>
                         </span>
                         <span class="lc-resultado-costo">
@@ -1417,6 +1452,7 @@
                         {{-- Código, la cuenta para revisarla contra la factura y, sin costo todavía, a cuánto está hoy --}}
                         <div class="lc-sub">
                             <span x-show="! sigue(i)" x-text="meta(linea)"></span>
+                            <span class="lc-utilidad" x-show="! sigue(i)" x-text="'Utilidad ' + utilidadDe(productos[linea.producto_id])"></span>
                             <span x-show="cuenta(linea) !== ''" title="El «sin ISV» es el precio unitario que trae la factura; si la línea trae descuento, aquí sale menor porque ya va restado"><b x-text="cuenta(linea)"></b></span>
                             <span x-show="deHoy(linea) !== ''" x-text="deHoy(linea)"></span>
                             <span class="lc-pista" x-show="linea.costo === ''">Escriba el total de la línea o el costo de cada una</span>
@@ -1503,6 +1539,7 @@
                                     <button type="button" role="radio" x-bind:class="{ 'lc-activo': modoPrecio(linea.producto_id) === 'ajustar' }" x-bind:aria-checked="modoPrecio(linea.producto_id) === 'ajustar'" x-on:click="decidirPrecio(linea.producto_id, 'ajustar')" x-text="textoAjustar(linea.producto_id)"></button>
                                 </div>
                                 <span class="lc-venta-nota" x-text="notaDePrecio(linea.producto_id)"></span>
+                                <span class="lc-venta-bajo" x-show="sinUtilidad(linea.producto_id)">Ojo: con 0 % se vende al costo, sin ganancia. Póngale su % en Productos y precios → Actualizar.</span>
                                 <span class="lc-venta-bajo" x-show="bajoElCosto(linea.producto_id) !== ''" x-text="'Ojo: con ese precio se vende bajo el costo: ' + bajoElCosto(linea.producto_id) + '.'"></span>
                             </div>
                         </div>

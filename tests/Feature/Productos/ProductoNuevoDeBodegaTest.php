@@ -3,14 +3,18 @@
 declare(strict_types=1);
 
 use App\Domain\Inventario\StockInfinitoEnBodega;
+use App\Domain\Precios\ActualizarPrecioProducto;
 use App\Domain\Precios\PreciosDeBodega;
+use App\Enums\MotivoCambioPrecio;
 use App\Enums\Rol;
+use App\Filament\Resources\Compras\Pages\CreateCompra;
 use App\Filament\Resources\Productos\Pages\CreateProducto;
 use App\Filament\Resources\Productos\Pages\EditProducto;
 use App\Filament\Resources\Productos\Pages\ListProductos;
 use App\Filament\Resources\Productos\Pages\ViewProducto;
 use App\Models\Bodega;
 use App\Models\Categoria;
+use App\Models\PrecioBodega;
 use App\Models\Producto;
 use App\Models\UnidadMedida;
 use App\Models\User;
@@ -99,6 +103,78 @@ test('el encargado crea un producto: se vende solo en su bodega, con sus precios
         ->and($producto->fresh()?->created_by)->toBe($this->encargado->id)
         ->and(enBodega($caja, $this->bodega)->precio)->toBe(1200.0)
         ->and(PreciosDeBodega::seVende($producto->id, $this->otra->id))->toBeFalse();
+});
+
+test('el % que se cambia en la ficha llega a la bodega que llevaba el de antes: la compra ya no lo trae con el viejo', function (): void {
+    $this->actingAs($this->encargado);
+    $undoRepeaterFake = Repeater::fake();
+    $margenes = fn (Producto $producto, Bodega $bodega): array => [enBodega(presentacion($producto, 12), $bodega)->margen, enBodega(presentacion($producto), $bodega)->margen];
+    $editar = fn (Producto $producto, ?float $margen) => Livewire::test(EditProducto::class, ['record' => $producto->getRouteKey()])
+        ->fillForm(['margen' => $margen])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    // Sin costo ni precio, como lo crea bodega; con 0 en el % propio vale el de la categoría.
+    $datos = [...$this->datos, 'margen' => 0];
+    $datos['otras'][0]['costo'] = $datos['otras'][0]['precio'] = null;
+    Livewire::test(CreateProducto::class)->fillForm($datos)->call('create')->assertHasNoFormErrors();
+    $producto = Producto::query()->where('codigo', 'NUE-001')->sole();
+
+    expect($producto->margen)->toBeNull()
+        ->and($margenes($producto, $this->bodega))->toBe([0.16, 0.16]);
+
+    // Lo cambia en la ficha: su bodega también.
+    $editar($producto, 22);
+    expect($producto->fresh()?->margen)->toBe(0.22)->and($margenes($producto, $this->bodega))->toBe([0.22, 0.22]);
+
+    $resultados = Livewire::test(CreateCompra::class)
+        ->fillForm(['proveedor_id' => $producto->proveedor_id])
+        ->instance()
+        ->callSchemaComponentMethod('form.lineas', 'buscarProductos', ['buscar' => 'NUE-001']);
+    expect(array_column($resultados[0]['presentaciones'], 'margen'))->toBe([0.22, 0.22]);
+
+    // Con costo y «Con %», el precio de su bodega sale con el nuevo: 960 ÷ 0.8.
+    app(ActualizarPrecioProducto::class)->ejecutar($producto->fresh(), MotivoCambioPrecio::Compra, $this->encargado, costos: [presentacion($producto, 12)->id => 960.0], bodegaId: $this->bodega->id);
+    $editar($producto, 20);
+    expect(enBodega(presentacion($producto, 12), $this->bodega)->precio)->toBe(1200.0);
+
+    // El que la bodega puso a mano en la caja se queda.
+    app(ActualizarPrecioProducto::class)->ejecutar($producto->fresh(), MotivoCambioPrecio::Manual, $this->encargado, [presentacion($producto, 12)->id => ['margen' => 0.10]], bodegaId: $this->bodega->id);
+    $editar($producto, 25);
+    expect($margenes($producto, $this->bodega))->toBe([0.10, 0.25]);
+
+    // Administración: la bodega que ya le tiene precio es responsable del suyo; la que todavía no, toma el nuevo.
+    PreciosDeBodega::copiarBase($this->otra->id, [$producto->id]);
+    $admin = User::factory()->create();
+    $admin->assignRole(Rol::Administrador->value);
+    $this->actingAs($admin);
+    $editar($producto, 30);
+    $undoRepeaterFake();
+
+    expect($margenes($producto, $this->bodega))->toBe([0.10, 0.25])
+        ->and($margenes($producto, $this->otra))->toBe([0.30, 0.30]);
+});
+
+test('los que ya habían quedado con 0 % en la bodega toman el de su ficha, sin mover precios ni los que sí tienen costo', function (): void {
+    $crear = function (string $codigo, ?float $propio): Producto {
+        $producto = Producto::factory()->precio(80.0, 100.0)->create(['categoria_id' => $this->categoria->id, 'proveedor_id' => $this->categoria->proveedor_id, 'codigo' => $codigo, 'margen' => $propio]);
+        PreciosDeBodega::copiarBase($this->bodega->id, [$producto->id]);
+
+        return $producto;
+    };
+    $sinCosto = $crear('CERO-1', null);
+    $fijo = $crear('CERO-2', 0.20);
+    $conCosto = $crear('CERO-3', null);
+    PrecioBodega::query()->update(['margen' => 0, 'precio_fijo' => false]);
+    PrecioBodega::query()->whereIn('presentacion_id', $sinCosto->presentaciones->modelKeys())->update(['costo' => 0, 'precio' => 0]);
+    PrecioBodega::query()->whereIn('presentacion_id', $fijo->presentaciones->modelKeys())->update(['precio_fijo' => true]);
+
+    (require database_path('migrations/2026_12_31_910000_margen_en_cero_toma_el_de_la_ficha.php'))->up();
+
+    expect(enBodega(presentacion($sinCosto), $this->bodega)->margen)->toBe(0.16)
+        ->and(enBodega(presentacion($fijo), $this->bodega)->margen)->toBe(0.20)
+        ->and(enBodega(presentacion($fijo), $this->bodega)->precio)->toBe(100.0)
+        ->and(enBodega(presentacion($conCosto), $this->bodega)->margen)->toBe(0.0);
 });
 
 test('un código que ya está con ese proveedor no se crea otra vez: dice que lo busque y lo encienda', function (): void {

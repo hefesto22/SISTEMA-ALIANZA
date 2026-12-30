@@ -47,6 +47,9 @@ use Livewire\Attributes\Renderless;
  * (PrecioEnCompra; 2026-12-29); sin escoger, el fijo se queda y el que va
  * con % sale del costo.
  *
+ * Desde que entra el producto, aunque no tenga costo todavía, la línea dice
+ * su % de utilidad: el suyo o el de su categoría (2026-12-30).
+ *
  * Arriba del buscador se dice si los precios de la factura ya traen el ISV o
  * vienen sin él (campo hermano «sin_isv», 2026-12-29: hay facturas que lo
  * suman hasta abajo); de entrada, como vino la última de ese proveedor
