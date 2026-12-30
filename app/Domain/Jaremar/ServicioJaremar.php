@@ -32,7 +32,7 @@ final class ServicioJaremar
         'DALI0002' => 'SANTA BÁRBARA',
         'DALI0001' => 'COPÁN',
         'DALI0003' => 'OCOTEPEQUE',
-        'DALI0004' => 'YAM',
+        'DALI0004' => 'INTIBUCÁ',
     ];
 
     public const CLIENTE = 'GRUPO JAREMAR DE HONDURAS S.A. DE C.V.';

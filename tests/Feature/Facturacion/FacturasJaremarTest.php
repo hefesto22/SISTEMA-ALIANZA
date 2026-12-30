@@ -92,6 +92,7 @@ test('se imprime en la LX-350 con el mismo formato que las demás facturas', fun
         ->assertSeeText('Bulto Unid. Codigo')
         ->assertSeeText('OTROS SERVICIOS DE OPERACION')
         ->assertSeeText('SANTA BARBARA - NOV-2026')
+        ->assertSeeText('INTIBUCA - NOV-2026')
         ->assertSeeText('Pago: CONTADO')
         ->assertSeeText('Fin del Detalle de la Factura')
         ->assertSeeText('SON: UN MILLON CUATROCIENTOS VEINTITRES MIL CIENTO SESENTA Y SEIS LEMPIRAS CON 40/100')
