@@ -141,7 +141,8 @@ test('Sophia escribe las ventas, ve si cuadra con la hoja, y factura e imprime d
 
     $pagina = Livewire::test(CreateFacturaJaremar::class)
         ->assertOk()
-        ->assertSet('mes', '2026-11')
+        ->assertSet('mes', '2026-12')
+        ->set('mes', '2026-11')
         ->assertSet('tarifas.DALI0001', '10.5')
         ->assertSee('Escríbalo para comparar');
 
@@ -168,7 +169,7 @@ test('Sophia escribe las ventas, ve si cuadra con la hoja, y factura e imprime d
     expect(FacturaServicio::query()->sole()->total)->toBe(1423166.4);
 
     // El mismo mes otra vez: avisa.
-    Livewire::test(CreateFacturaJaremar::class)->assertSee('ya tiene factura');
+    Livewire::test(CreateFacturaJaremar::class)->assertDontSee('ya tiene factura')->set('mes', '2026-11')->assertSee('ya tiene factura');
 
     $factura = FacturaServicio::query()->sole();
 

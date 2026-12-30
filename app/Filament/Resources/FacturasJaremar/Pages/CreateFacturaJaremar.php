@@ -54,7 +54,7 @@ class CreateFacturaJaremar extends Page
 
     public function mount(): void
     {
-        $this->mes = ServicioJaremar::mesQueToca()->format('Y-m');
+        $this->mes = ServicioJaremar::mesActual()->format('Y-m');
         $this->ventas = array_map(fn (): string => '', ServicioJaremar::SEDES);
         $this->tarifas = array_map(fn (float $tarifa): string => (string) $tarifa, ServicioJaremar::tarifas());
     }

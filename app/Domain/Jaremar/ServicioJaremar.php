@@ -143,11 +143,11 @@ final class ServicioJaremar
     }
 
     /**
-     * El mes que toca: el que ya terminó.
+     * El mes con el que abre Nueva factura: en el que se está.
      */
-    public static function mesQueToca(): CarbonImmutable
+    public static function mesActual(): CarbonImmutable
     {
-        return CarbonImmutable::today()->startOfMonth()->subMonth();
+        return CarbonImmutable::today()->startOfMonth();
     }
 
     /**
@@ -157,7 +157,7 @@ final class ServicioJaremar
      */
     public static function meses(): array
     {
-        $este = CarbonImmutable::today()->startOfMonth();
+        $este = self::mesActual();
         $meses = [];
 
         for ($i = 0; $i <= 6; $i++) {

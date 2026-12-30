@@ -2,8 +2,9 @@
     Nueva factura a Jaremar
     (App\Filament\Resources\FacturasJaremar\Pages\CreateFacturaJaremar; diseño
     aprobado el 2026-12-30): el mes, la venta de cada sede en el orden de la
-    hoja, el total de la hoja para comparar y "Ver factura". Los montos se
-    escriben con o sin comas; al salir de la casilla se acomodan.
+    hoja, el total de la hoja para comparar y "Ver factura". Los montos van
+    llevando las comas de miles mientras se escriben; al salir de la casilla
+    quedan con sus centavos.
 --}}
 @php
     $c = $this->cuentas();
@@ -71,7 +72,7 @@
         .jar-total strong { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
     </style>
 
-    {{-- acomodar: "3113349" queda "3,113,349.00" al salir de la casilla. --}}
+    {{-- acomodar: "3,113,349" queda "3,113,349.00" al salir de la casilla. --}}
     <div
         class="jar"
         x-data="{
@@ -139,6 +140,7 @@
                                     aria-label="Venta para pago de {{ $s['sede'] }}"
                                     placeholder="0.00"
                                     wire:model.live.debounce.350ms="ventas.{{ $codigo }}"
+                                    x-mask:dynamic="$money($input)"
                                     x-on:blur="acomodar($el)"
                                     @disabled($this->facturada)
                                     @if ($loop->first) autofocus @endif
@@ -186,6 +188,7 @@
                         class="jar-campo jar-monto"
                         placeholder="0.00"
                         wire:model.live.debounce.350ms="hoja"
+                        x-mask:dynamic="$money($input)"
                         x-on:blur="acomodar($el)"
                         @disabled($this->facturada)
                     >
